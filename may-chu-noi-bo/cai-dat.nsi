@@ -6,7 +6,7 @@ SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 
 !ifndef VER
-  !define VER "1.0.6"
+  !define VER "1.0.7"
 !endif
 !define TEN "Phần mềm quản lý nhân sự (máy chủ nội bộ)"
 !define SVC "QuanLyNhanSu"

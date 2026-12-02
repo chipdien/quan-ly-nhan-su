@@ -24098,6 +24098,8 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     BN_LOAI0.forEach(function (d) { if (!B.loai.some(function (x) { return x.id === d.id; })) { var c = JSON.parse(JSON.stringify(d)); c.goc = 1; c.bat = d.off ? 0 : 1; c.nhac = [15, 3]; c.nhan = { vai: [], ng: [] }; delete c.off; B.loai.push(c); } });
     B.loai.forEach(function (x) { var d = BN_LOAI0.filter(function (z) { return z.id === x.id; })[0]; if (d) { ['mauGoc', 'can', 'phat', 'land', 'tn', 'noiBo', 'bb'].forEach(function (k) { if (!x.sua || !x.sua[k]) x[k] = d[k]; }); } });
     if (u.source === 'sample' && !B.mau1) bnSample(u, B);
+    // 1.0.7 (02/12/2026): ngày bắt đầu theo dõi – kỳ có hạn cuối trước ngày này mà chưa có bản nộp thì không tính quá hạn
+    if (B.tu === undefined && u.source !== 'sample') { B.tu = HR.isoToday(); B._tuMoi = 1; }
     return B;
   }
   function bnSave(u, txt) { var B = bnOf(u); B.v = (B.v || 0) + 1; u.ver = (u.ver || 0) + 1; saveUnits(); if (txt) log('Báo cáo cơ quan nhà nước (' + shortUnit(u.name) + '): ' + txt); }
@@ -24123,9 +24125,11 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
   function bnOfKey(u, key) { return bnOf(u).ds.filter(function (x) { return x.key === key; }).sort(function (a, b) { return cmp(b.tao, a.tao); }); }
   function bnNop(u, key) { return bnOfKey(u, key).filter(function (x) { return x.tt === 'nop'; })[0] || null; }
   function bnDraft(u, key) { return bnOfKey(u, key).filter(function (x) { return x.tt !== 'nop'; })[0] || null; }
+  function bnSkip(u, K) { var tu = bnOf(u).tu; return !!(tu && K.last < tu); }
   function bnState(u, K) {
     var nop = bnNop(u, K.key), dr = bnDraft(u, K.key), R = refDate(), n = bnDays(R, K.last), nh = Math.max.apply(null, (K.L.nhac || [15]).concat([0]));
     if (nop) { var tre = nop.nop && nop.nop.ngay && nop.nop.ngay > K.last; return { c: tre ? 'warn' : 'ok', t: 'Đã nộp ' + bnVn(nop.nop && nop.nop.ngay) + (tre ? ' · trễ hạn' : ''), nop: nop, dr: dr, n: n, done: 1 }; }
+    if (bnSkip(u, K)) return { c: 'mute', t: 'Trước khi theo dõi', dr: dr, n: n, skip: 1 };
     if (n < 0) return { c: 'bad', t: 'Quá hạn ' + (-n) + ' ngày', dr: dr, n: n };
     if (n <= nh) return { c: n <= Math.min.apply(null, K.L.nhac || [3]) ? 'bad' : 'warn', t: n === 0 ? 'Hạn cuối hôm nay' : 'Còn ' + n + ' ngày', dr: dr, n: n };
     return { c: 'mute', t: 'Chưa đến hạn', dr: dr, n: n };
@@ -24136,7 +24140,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     try {
       var R = refDate(), Y = +R.slice(0, 4);
       [Y, Y + 1].forEach(function (yy) { bnKysDue(u, yy).forEach(function (K) {
-        if (bnNop(u, K.key)) return; var n = bnDays(R, K.last), nh = Math.max.apply(null, (K.L.nhac || [15]).concat([0])); if (n > nh || n < -30) return;
+        if (bnNop(u, K.key) || bnSkip(u, K)) return; var n = bnDays(R, K.last), nh = Math.max.apply(null, (K.L.nhac || [15]).concat([0])); if (n > nh || n < -30) return;
         var dr = bnDraft(u, K.key), lv = n < 0 ? 'gap' : n <= Math.min.apply(null, K.L.nhac || [3]) ? 'gap' : 'canh';
         out.push({ kind: 'bcnn', level: lv, id: '', name: '', dept: 'Báo cáo cơ quan nhà nước', unit: u.name, unitId: u.id, title: K.L.ngan + ' – ' + K.lbl,
           detail: (n < 0 ? 'Quá hạn ' + (-n) + ' ngày' : n === 0 ? 'Hạn cuối hôm nay' : 'Còn ' + n + ' ngày') + ' (' + (K.e.truoc ? 'trước ngày ' : 'hạn ') + bnVn(K.han) + ') · nơi nhận: ' + K.L.noi.split(';')[0] + (dr ? ' · đang soạn' : ' · chưa lập'), key: u.id + '|bcnn|' + K.key, due: K.last, days: n, sources: [] });
@@ -24340,30 +24344,47 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
   PAGES.bcnn = function () {
     var us = selUnits().length ? selUnits() : S.units; if (!us.length) return pageHead('Báo cáo cơ quan nhà nước') + noData('dữ liệu');
     var f = ps('bn', { tab: 'lich', u: '', y: '', loai: '', ky: '' }), u = us.filter(function (x) { return x.id === f.u; })[0] || us[0]; f.u = u.id;
-    var B = bnOf(u), R = refDate(), Y = +(f.y || R.slice(0, 4)); f.y = String(Y);
+    var B = bnOf(u), R = refDate(), Y = +(f.y || R.slice(0, 4));
+    if (B._tuMoi) { delete B._tuMoi; u.ver = (u.ver || 0) + 1; saveUnits(); }
     var head = pageHead('Báo cáo cơ quan nhà nước', 'Lịch nộp, soạn và lưu báo cáo định kỳ về lao động gửi Sở Nội vụ, Sở Y tế, Trung tâm Kiểm soát bệnh tật… · nhắc trước hạn ở Việc cần xử lý · ' + BN_CAP + (u.source === 'sample' ? ' · <b>dữ liệu mẫu</b>' : '') + '.',
       '<button class="btn" data-act="bn-tab" data-id="tl">' + ic('caidat', 15) + 'Thiết lập loại báo cáo</button><button class="btn btn-primary" data-act="bn-moi">' + ic('td_plus', 15) + 'Tạo báo cáo mới</button>');
     var pick = us.length > 1 ? '<div class="seg" style="margin-bottom:12px">' + us.map(function (x) { return '<button class="' + (x.id === u.id ? 'on' : '') + '" data-act="bn-u" data-id="' + x.id + '">' + esc(shortUnit(x.name)) + '</button>'; }).join('') + '</div>' : '';
     var nopN = B.ds.filter(function (x) { return x.tt === 'nop'; }).length;
     var tabs = '<div class="tl-tabs">' + [['lich', 'Lịch nộp'], ['mau', 'Kho mẫu báo cáo'], ['kho', 'Kho báo cáo đã nộp (' + nopN + ')'], ['tl', 'Thiết lập']].map(function (t) { return '<button class="' + (f.tab === t[0] ? 'on' : '') + '" data-act="bn-tab" data-id="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
-    var body = f.tab === 'mau' ? bnPageMau(u, f) : f.tab === 'kho' ? bnPageKho(u, f) : f.tab === 'tl' ? bnPageTl(u, f) : bnPageLich(u, f, Y);
+    var body = f.tab === 'mau' ? bnPageMau(u, f) : f.tab === 'kho' ? bnPageKho(u, f) : f.tab === 'tl' ? bnPageTl(u, f) : (f.y ? bnPageLich(u, f, Y) : bnPageSap(u, f));
     return head + pick + tabs + body;
   };
   ACTS['bn-tab'] = function (a, id) { ps('bn', {}).tab = id; render(); };
   ACTS['bn-u'] = function (a, id) { ps('bn', {}).u = id; render(); };
   function bnPageLich(u, f, Y) {
     var R = refDate(), Ks = bnKysDue(u, Y), st = Ks.map(function (K) { return { K: K, s: bnState(u, K) }; });
-    var nDone = st.filter(function (x) { return x.s.done; }).length, nQua = st.filter(function (x) { return !x.s.done && x.s.n < 0; }).length, nSap = st.filter(function (x) { return !x.s.done && x.s.n >= 0 && x.s.c !== 'mute'; }).length, off = bnOf(u).loai.filter(function (L) { return !L.bat; });
-    var yrs = '<select class="input" id="bnY" style="width:auto" aria-label="Năm nộp">' + [Y + 1, Y, Y - 1, Y - 2].map(function (y) { return '<option value="' + y + '"' + (y === Y ? ' selected' : '') + '>Lịch nộp năm ' + y + '</option>'; }).join('') + '</select>';
+    var nDone = st.filter(function (x) { return x.s.done; }).length, nQua = st.filter(function (x) { return !x.s.done && !x.s.skip && x.s.n < 0; }).length, nSap = st.filter(function (x) { return !x.s.done && x.s.n >= 0 && x.s.c !== 'mute'; }).length, nSkip = st.filter(function (x) { return x.s.skip; }).length, off = bnOf(u).loai.filter(function (L) { return !L.bat; });
+    var yrs = bnYSel(f.y);
     var kpi = '<div class="bn-kpi"><div><b>' + Ks.length + '</b><span>kỳ báo cáo có hạn nộp trong năm ' + Y + '</span></div><div class="k-ok"><b>' + nDone + '</b><span>đã nộp</span></div><div class="' + (nSap ? 'k-warn' : '') + '"><b>' + nSap + '</b><span>sắp đến hạn (trong mức nhắc)</span></div><div class="' + (nQua ? 'k-bad' : '') + '"><b>' + nQua + '</b><span>quá hạn chưa nộp</span></div></div>';
-    var rows = st.map(function (x) {
+    var rows = bnRows(st);
+    var tb = bnTb(rows, 'Không có kỳ báo cáo nào có hạn nộp trong năm ' + Y + '.');
+    var note = bnNote(u, off, nSkip ? nSkip + ' kỳ có hạn trước ngày bắt đầu theo dõi ' + bnVn(bnOf(u).tu) + ' – không tính quá hạn.' : '');
+    return '<div class="bl-bar" style="margin-bottom:12px">' + yrs + '</div>' + kpi + note + tb;
+  }
+  function bnYSel(v) { var Y = +refDate().slice(0, 4); return '<select class="input" id="bnY" style="width:auto" aria-label="Chọn lịch nộp"><option value=""' + (!v ? ' selected' : '') + '>Sắp tới cần nộp</option>' + [Y + 1, Y, Y - 1, Y - 2].map(function (y) { return '<option value="' + y + '"' + (String(y) === v ? ' selected' : '') + '>Lịch nộp năm ' + y + '</option>'; }).join('') + '</select>'; }
+  function bnTb(rows, empty) { return '<div class="card bn-tbl"><table class="tbl"><thead><tr><th>Hạn nộp</th><th>Báo cáo</th><th>Kỳ</th><th>Nơi nhận</th><th>Tình trạng</th><th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="6" class="faint" style="text-align:center;padding:20px">' + empty + '</td></tr>') + '</tbody></table></div>'; }
+  function bnNote(u, off, extra) { return '<div class="notice" style="margin:12px 0">' + ic('info') + '<div><b>Cách dùng:</b> bấm <b>Lập báo cáo</b> → chọn cách tạo (tự điền số liệu / mẫu có sẵn / bản trống / tải mẫu của đơn vị) → sửa trong trình soạn → tải Word, Excel hoặc in → nộp theo kênh của cơ quan nhận → bấm <b>Đánh dấu đã nộp</b>, tải lên bản scan có ký đóng dấu để lưu vào kho. Nhắc trước hạn hiện ở <a href="#viec" data-go="viec">Việc cần xử lý</a>.' + (extra ? ' ' + extra + ' Đổi ngày bắt đầu theo dõi ở tab Thiết lập.' : '') + (off.length ? ' Đang tắt: ' + off.map(function (L) { return esc(L.ngan); }).join(', ') + ' – bật ở tab Thiết lập.' : '') + '</div></div>'; }
+  // mặc định: các kỳ tiếp theo cần nộp (chưa nộp, hạn cuối trong 12 tháng tới; kỳ quá hạn sau ngày bắt đầu theo dõi đứng đầu)
+  function bnPageSap(u, f) {
+    var R = refDate(), Y = +R.slice(0, 4), end = bnAdd(R, 365), B = bnOf(u), off = B.loai.filter(function (L) { return !L.bat; });
+    var all = bnKysDue(u, Y).concat(bnKysDue(u, Y + 1)).map(function (K) { return { K: K, s: bnState(u, K) }; });
+    var st = all.filter(function (x) { return !x.s.done && !x.s.skip && x.K.last <= end; });
+    var nQua = st.filter(function (x) { return x.s.n < 0; }).length, nSap = st.filter(function (x) { return x.s.n >= 0 && x.s.c !== 'mute'; }).length, nDone = all.filter(function (x) { return x.s.done && +x.K.han.slice(0, 4) === Y; }).length, nSkip = all.filter(function (x) { return x.s.skip; }).length, gan = st.filter(function (x) { return x.s.n >= 0; })[0];
+    var kpi = '<div class="bn-kpi"><div><b>' + st.length + '</b><span>kỳ cần nộp trong 12 tháng tới</span></div><div class="' + (gan && gan.s.c !== 'mute' ? 'k-warn' : '') + '"><b style="font-size:18px">' + (gan ? (gan.K.e.truoc ? 'Trước ' : '') + bnVn(gan.K.han) : '–') + '</b><span>' + (gan ? 'hạn gần nhất: ' + esc(gan.K.L.ngan) : 'chưa có kỳ sắp tới') + '</span></div><div class="' + (nSap ? 'k-warn' : '') + '"><b>' + nSap + '</b><span>sắp đến hạn (trong mức nhắc)</span></div><div class="' + (nQua ? 'k-bad' : '') + '"><b>' + nQua + '</b><span>quá hạn chưa nộp</span></div><div class="k-ok"><b>' + nDone + '</b><span>đã nộp, hạn trong năm ' + Y + '</span></div></div>';
+    var note = bnNote(u, off, B.tu ? 'Kỳ có hạn trước ngày bắt đầu theo dõi ' + bnVn(B.tu) + ' không tính quá hạn' + (nSkip ? ' (' + nSkip + ' kỳ, xem ở Lịch nộp từng năm).' : '.') : '');
+    return '<div class="bl-bar" style="margin-bottom:12px">' + bnYSel('') + '</div>' + kpi + note + bnTb(bnRows(st), 'Không có kỳ báo cáo nào cần nộp trong 12 tháng tới.');
+  }
+  function bnRows(st) {
+    return st.map(function (x) {
       var K = x.K, s = x.s, L = K.L, a = s.nop ? '<button class="btn btn-sm" data-act="bn-xem" data-id="' + s.nop.id + '">Xem bản đã nộp</button>' : s.dr ? '<button class="btn btn-sm btn-primary" data-act="bn-xem" data-id="' + s.dr.id + '">Mở bản đang soạn</button>' : '<button class="btn btn-sm' + (s.c !== 'mute' ? ' btn-primary' : '') + '" data-act="bn-lap" data-id="' + esc(K.key) + '">Lập báo cáo</button>';
       return '<tr><td class="nowrap"><b>' + (K.e.truoc ? 'Trước ' : '') + bnVn(K.han) + '</b>' + (K.e.truoc ? '<small class="faint" style="display:block">hạn cuối ' + bnVn(K.last) + '</small>' : '') + '</td><td><b>' + esc(L.ngan) + '</b>' + (L.bb ? '' : ' ' + bnTag('mute', 'không bắt buộc')) + (L.noiBo ? ' ' + bnTag('info', 'nội bộ') : '') + '<small class="faint" style="display:block">' + esc(L.mauGoc) + '</small></td>' +
         '<td class="nowrap">' + esc(K.lbl) + '<small class="faint" style="display:block">số liệu ' + bnVn(K.tu) + ' – ' + bnVn(K.den) + '</small></td><td class="bn-noi">' + esc(L.noi) + '</td><td class="nowrap">' + bnTag(s.c === 'mute' ? 'mute' : s.c, s.t) + (s.dr && !s.nop ? '<small class="faint" style="display:block">bản đang soạn ' + esc(s.dr.sua || s.dr.tao || '') + '</small>' : '') + '</td><td class="nowrap">' + a + '</td></tr>';
     }).join('');
-    var tb = '<div class="card bn-tbl"><table class="tbl"><thead><tr><th>Hạn nộp</th><th>Báo cáo</th><th>Kỳ</th><th>Nơi nhận</th><th>Tình trạng</th><th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="6" class="faint" style="text-align:center;padding:20px">Không có kỳ báo cáo nào có hạn nộp trong năm ' + Y + '.</td></tr>') + '</tbody></table></div>';
-    var note = '<div class="notice" style="margin:12px 0">' + ic('info') + '<div><b>Cách dùng:</b> bấm <b>Lập báo cáo</b> → chọn cách tạo (tự điền số liệu / mẫu có sẵn / bản trống / tải mẫu của đơn vị) → sửa trong trình soạn → tải Word, Excel hoặc in → nộp theo kênh của cơ quan nhận → bấm <b>Đánh dấu đã nộp</b>, tải lên bản scan có ký đóng dấu để lưu vào kho. Nhắc trước hạn hiện ở <a href="#viec" data-go="viec">Việc cần xử lý</a>.' + (off.length ? ' Đang tắt: ' + off.map(function (L) { return esc(L.ngan); }).join(', ') + ' – bật ở tab Thiết lập.' : '') + '</div></div>';
-    return '<div class="bl-bar" style="margin-bottom:12px">' + yrs + '</div>' + kpi + note + tb;
   }
   function bnPageKho(u, f) {
     var B = bnOf(u), L0 = B.loai, list = B.ds.filter(function (x) { return x.tt === 'nop' && (!f.loai || x.loai === f.loai) && (!f.ky || String(x.y) === f.ky); }).sort(function (a, b) { return cmp((b.nop || {}).ngay, (a.nop || {}).ngay); });
@@ -24393,8 +24414,10 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     var cds = {}; (u.data.NV || []).forEach(function (e) { var c = bnCd(u, e, refDate()); if (c) cds[c] = (cds[c] || 0) + 1; });
     var t3 = '<div class="card card-pad"><div class="card-head"><div><h3>Mẫu 01/PLI – nhóm vị trí việc làm và nghề nặng nhọc theo chức danh</h3><p>Phần mềm tự điền cột (8)–(11) theo nhóm đã chọn; chưa chọn thì đoán theo chức vụ, trình độ và tô màu ô để kiểm tra. Nghề nặng nhọc, độc hại: ghi tên nghề theo danh mục của Bộ (để trống nếu không thuộc).</p></div><button class="btn btn-sm btn-primary" data-act="bn-vt">Lưu</button></div><div class="bn-tbl"><table class="tbl"><thead><tr><th>Chức danh</th><th>Số người</th><th>Nhóm vị trí việc làm</th><th>Nghề nặng nhọc, độc hại (nếu có)</th></tr></thead><tbody>' +
       Object.keys(cds).sort(function (a, b) { return a.localeCompare(b, 'vi'); }).map(function (c) { var cur = B.vt[c] || ''; return '<tr><td><b>' + esc(c) + '</b></td><td style="text-align:center">' + cds[c] + '</td><td><select class="input" data-bnvt="' + esc(c) + '"><option value="">Tự đoán theo chức vụ, trình độ</option>' + BN_VT.map(function (v) { return '<option value="' + v[0] + '"' + (cur === v[0] ? ' selected' : '') + '>' + v[1] + '</option>'; }).join('') + '</select></td><td><input class="input" data-bnnn="' + esc(c) + '" value="' + esc(B.nn[c] || '') + '"></td></tr>'; }).join('') + '</tbody></table></div></div>';
-    return t1 + t2 + t3;
+    var t0 = '<div class="card card-pad"><div class="card-head"><div><h3>Bắt đầu theo dõi hạn nộp</h3><p>Kỳ có hạn cuối trước ngày này mà chưa có bản nộp trên phần mềm thì không tính quá hạn, không nhắc ở Việc cần xử lý (thường là các kỳ đã nộp trước khi dùng phần mềm). Để trống = tính tất cả.</p></div><div style="display:flex;gap:8px;align-items:center">' + dateInput('bnTu', B.tu || '') + '<button class="btn btn-sm btn-primary" data-act="bn-tu">Lưu</button></div></div></div>';
+    return t0 + t1 + t2 + t3;
   }
+  ACTS['bn-tu'] = function () { var u = bnU(), B = bnOf(u), v = ($('#bnTu') || {}).value || '', iso = v.trim() ? HR.parseVn(v) : ''; if (v.trim() && !iso) { toast('Nhập ngày dạng dd/mm/yyyy', 'err'); return; } B.tu = iso || ''; bnSave(u, iso ? 'bắt đầu theo dõi hạn nộp từ ' + bnVn(iso) : 'bỏ ngày bắt đầu theo dõi hạn nộp'); toast('Đã lưu ngày bắt đầu theo dõi', 'ok'); render(); };
   document.addEventListener('change', function (e) { var c = e.target.closest && e.target.closest('[data-bnon]'); if (!c) return; var u = bnU(), L = bnLoai(u, c.getAttribute('data-bnon')); if (!L) return; L.bat = c.checked ? 1 : 0; bnSave(u, (L.bat ? 'bật ' : 'tắt ') + L.ngan); render(); toast((L.bat ? 'Đã bật: ' : 'Đã tắt: ') + L.ngan, 'ok'); });
   ACTS['bn-info'] = function () { var u = bnU(), B = bnOf(u), o = {}; $$('[data-bni]').forEach(function (i) { o[i.getAttribute('data-bni')] = i.value.trim(); }); var c = coInfo(u); ['ten', 'dc', 'dt', 'dd', 'cv'].forEach(function (k) { if (o[k] === (c[k] || '')) o[k] = ''; }); B.info = o; bnSave(u, 'lưu thông tin đơn vị trên báo cáo'); toast('Đã lưu thông tin đơn vị', 'ok'); render(); };
   ACTS['bn-vt'] = function () { var u = bnU(), B = bnOf(u); B.vt = {}; B.nn = {}; $$('[data-bnvt]').forEach(function (s) { if (s.value) B.vt[s.getAttribute('data-bnvt')] = s.value; }); $$('[data-bnnn]').forEach(function (i) { if (i.value.trim()) B.nn[i.getAttribute('data-bnnn')] = i.value.trim(); }); bnSave(u, 'lưu nhóm vị trí việc làm, nghề nặng nhọc theo chức danh'); toast('Đã lưu', 'ok'); render(); };
@@ -24534,7 +24557,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
   // kỳ mặc định: kỳ gần nhất chưa nộp còn trong 30 ngày qua hoặc sắp tới; không có thì kỳ vừa qua gần nhất
   function bnKyDef(u, L) {
     var R = refDate(), Y = +R.slice(0, 4), all = [Y - 1, Y, Y + 1].reduce(function (a, y) { return a.concat(bnKys(L, y)); }, []).sort(function (a, b) { return cmp(a.han, b.han); });
-    var open = all.filter(function (K) { return !bnState(u, K).done && K.last >= bnAdd(R, -30); })[0];
+    var open = all.filter(function (K) { var t = bnState(u, K); return !t.done && !t.skip && K.last >= bnAdd(R, -30); })[0];
     return open || all.filter(function (K) { return K.han <= R; }).pop() || all[0];
   }
   function bnPickHtml(u, L, K) {
