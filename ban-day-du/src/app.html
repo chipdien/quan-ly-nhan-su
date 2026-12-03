@@ -1387,6 +1387,7 @@ function nvView(st) {
   var HSo = st.ho_so || {}, HS = st.hs || null, ten = (HS && HS.ten) || st.me.ten, cty = st.cty || (HS && HS.cty) || HSo.cty || st.ten_cty || '', phNew = (st.phieu || []).filter(function (p) { return !p.xem_at; });
   var L = st.lich, DU = st.duyet || [], K = khMap(HS), MS = monthStats(st, HS, HSo), LE = leMap(HS), av = myAv(st);
   var TABS = [['home', 'Home'], ['lich', 'Lịch'], ['cong', 'Công'], ['don', 'Đơn'], ['luong', 'Lương'], ['hoc', 'Học']]; // 12/11 17:42: thêm tab Học (Đào tạo nội bộ)
+  var AN = st.app_an || []; TABS = TABS.filter(function (x) { return AN.indexOf(x[0]) < 0; }); // 1.0.8: công ty ẩn mục ở Cài đặt phần mềm quản trị
   if (NVT.tab !== 'toi' && !TABS.some(function (x) { return x[0] === NVT.tab; })) NVT.tab = 'home';
   var T = NVT.tab, hh = +q.h, chao = hh < 11 ? 'Chào buổi sáng' : hh < 13 ? 'Chào buổi trưa' : hh < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
   var caHom = ''; if (L) { var rr = L.d.filter(function (x) { return x.ngay === L.hom_nay; })[0]; if (rr) caHom = lParts(L, rr.ca).map(function (x) { var sm = x.kh ? 0 : lSom(x, q.wd), a0 = x.kh ? null : lMin(x.vao); return x.kh ? x.ten : lShort(x) + ' ' + (x.vao || '') + '–' + (x.ra || '') + (sm && a0 !== null ? ' (có mặt ' + lM2(a0 - sm) + ')' : ''); }).join(' + '); }
@@ -1425,6 +1426,7 @@ function nvView(st) {
     if (L && L.mo && L.mo.length) tasks.push(nvTask('lich', 'lich', 'acc', 'Đăng ký lịch làm ' + lDM(L.mo[0].a) + '–' + lDM(L.mo[0].b), 'Hạn đăng ký ' + lDM(L.mo[0].han)));
     if (phNew.length) tasks.push(nvTask('luong', 'luong', 'inf', 'Phiếu lương tháng ' + (+phNew[0].ym.slice(5)) + ' đã có', 'Chưa xem · bấm để xem chi tiết'));
     var donCho = (st.don || []).filter(function (d) { return d.trang_thai === 'Chờ duyệt' && !d.mau; }); if (donCho.length) tasks.push(nvTask('don', 'don', 'mut', 'Đơn của bạn chờ duyệt', esc(donCho[0].loai + ' ' + vnD(donCho[0].tu).slice(0, 5) + (donCho.length > 1 ? ' và ' + (donCho.length - 1) + ' đơn khác' : ''))));
+    tasks = tasks.filter(function (t) { var m = /data-tab="(\w+)"/.exec(t); return !m || AN.indexOf(m[1]) < 0; }); // 1.0.8: bỏ việc trỏ tới mục đã ẩn
     var more = NVT.more ? tasks.length : 3;
     h += '<div class="hb hb-task">';
     h += '<div class="nvx-sec nvx-row"><span>Việc cần làm' + (tasks.length ? ' (' + tasks.length + ')' : '') + '</span>' + (tasks.length > 3 ? '<button type="button" class="lnk" id="more">' + (NVT.more ? 'Thu gọn' : 'Xem tất cả') + '</button>' : '') + '</div>' + (tasks.length ? tasks.slice(0, more).join('') : '<div class="nvx-card nvx-empty">' + ni('check', 20) + '<span>Không có việc nào cần làm.</span></div>');
