@@ -3532,7 +3532,7 @@ var HRR = (function (HR) {
       var nw = hasL ? num(x['Mức lương mới']) : old; if (!nw) return;
       (by[id] = L).push({ 'Số quyết định': x['Số phụ lục'], 'Ngày quyết định': x['Ngày ký'] || '', 'Ngày hiệu lực': x['Ngày hiệu lực'], 'Mã NV': id, 'Họ và tên': x['Họ và tên'] || '', 'Phòng ban': plHas(x, 'Phòng ban') ? x['Phòng ban mới'] : (h ? h['Phòng ban'] || '' : ''), 'Chức danh': plHas(x, 'Chức danh') ? x['Chức danh mới'] : (h ? h['Chức danh'] || '' : ''),
         'Lương cũ': old, 'Lương mới': nw, 'Mức tăng': nw - old, 'Tỷ lệ tăng (%)': old && nw !== old ? Math.round((nw - old) / old * 1000) / 10 : '', 'Phụ cấp chức vụ': hasP ? num(x['Phụ cấp chức vụ mới']) : '', 'Lương hiệu suất mục tiêu': hasH ? num(x['Lương hiệu suất mới']) : '',
-        'Lý do': 'Phụ lục HĐ ' + (x['Số hợp đồng'] || '') + (x['Lý do'] ? ' – ' + x['Lý do'] : ''), _pl: 1, _hd: x['Số hợp đồng'] });
+        'Lý do': 'Phụ lục HĐ ' + (x['Số hợp đồng'] || '') + (x['Lý do'] ? ' – ' + x['Lý do'] : ''), _pl: 1, _hd: h ? x['Số hợp đồng'] : '' }); // 1.0.8: phụ lục lập khi chưa có HĐ trong phần mềm → áp dụng theo ngày hiệu lực; nhập HĐ cùng số thì gắn theo HĐ
       srt(id);
     });
     return by;
@@ -13363,7 +13363,7 @@ if (typeof module !== 'undefined') module.exports = XW;
       var extra = o.k === 'late' && s.late === 'fine' ? '<div class="notice bad" style="margin-top:6px">' + ic('info') + '<div><b>Sai quy định:</b> trừ tiền phạt đi muộn vi phạm BLLĐ Điều 127.2 – phần mềm vẫn tính theo lựa chọn của đơn vị nhưng cảnh báo đỏ trên bảng lương từng người.</div></div>' + '<div class="lg-late"><div class="seg lg-seg" role="group" aria-label="Cách tính">' + [['lan', 'Theo số lần'], ['phut', 'Theo số phút']].map(function (x) { var on = (s.lateMode || 'lan') === x[0]; return '<button type="button" class="' + (on ? 'on' : '') + '" data-act="lg-opt" data-id="lateMode|' + x[0] + '">' + (on ? '✓ ' : '') + x[1] + '</button>'; }).join('') + '</div>' +
         '<div class="lg-late-g">' + [['lateFine', 'Mức trừ', fmtInt(+s.lateFine || 0), '', (s.lateMode || 'lan') === 'phut' ? 'đ/phút' : 'đ/lần'], ['lateCapD', 'Tối đa mỗi ngày', +s.lateCapD ? fmtInt(+s.lateCapD) : '', 'không giới hạn', 'đ/ngày'], ['lateCapM', 'Tối đa mỗi tháng', +s.lateCapM ? fmtInt(+s.lateCapM) : '', 'không giới hạn', 'đ/tháng']].map(function (x) { return '<label><span>' + x[1] + '</span><span class="lg-in"><input class="input lg-num" data-lgo="' + x[0] + '" value="' + x[2] + '" inputmode="numeric" placeholder="' + x[3] + '" aria-label="' + x[1] + '"><em>' + x[4] + '</em></span></label>'; }).join('') + '</div></div>' : ''; // 16:26 10/11 anh: 3 ô cùng hàng, nhãn trên – đơn vị sau ô
       if (o.k === 'ccNhac') extra = '<div style="margin-top:6px">Hạn duyệt: trước ngày <select class="input" data-lgo="ccHan" aria-label="Hạn duyệt" style="width:auto;max-width:130px;display:inline-block">' + Array.from({ length: 28 }, function (x, i) { return '<option value="' + (i + 1) + '"' + ((s.ccHan || 15) === i + 1 ? ' selected' : '') + '>' + (i + 1) + (i + 1 === 15 ? ' (mặc định)' : '') + '</option>'; }).join('') + '</select> hằng tháng</div>';
-      return '<tr><td><b title="' + esc(o.law) + '">' + esc(o.t) + '</b>' + (o.sh ? '<div class="lg-law" title="' + esc(o.law) + '">' + esc(o.sh) + '</div>' : '') + '</td><td>' + seg + extra + '</td></tr>';
+      return '<tr id="lgopt-' + o.k + '"><td><b title="' + esc(o.law) + '">' + esc(o.t) + '</b>' + (o.sh ? '<div class="lg-law" title="' + esc(o.law) + '">' + esc(o.sh) + '</div>' : '') + '</td><td>' + seg + extra + '</td></tr>';
     }).join('');
     var opt = '<div class="card card-pad"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap"><div><h3 style="margin:0">Lựa chọn của ' + esc(shortUnit(u.name)) + '</h3>' + (nonDef ? '<p class="lg-law" style="margin:2px 0 8px">Đang khác mặc định: <b>' + nonDef + '</b> mục</p>' : '<div style="height:8px"></div>') + '</div><button class="btn btn-sm" data-act="lg-opt-def" data-id="' + (only ? only.join(',') : '') + '"' + (nonDef ? '' : ' disabled') + '>Về mặc định</button></div><div class="tbl-wrap" style="max-height:none"><table class="tbl lg-bt lg-opt"><tbody>' + rows + '</tbody></table></div></div>';
     return { opt: opt, law: lgTabLaw(u) };
@@ -23405,6 +23405,8 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     { k: 'khac', t: 'Khác', c: 'Nội dung khác', d: 'Tự ghi điều, khoản sửa đổi' }];
   var PL_BY = {}; PL_IT.forEach(function (x) { PL_BY[x.k] = x; });
   function plKs(x) { var L = HRR.plItems(x); return PL_IT.filter(function (it) { return L.indexOf(it.t) >= 0; }).map(function (it) { return it.k; }); }
+  // 1.0.8: HĐ gốc của phụ lục; phụ lục lập khi chưa có HĐ trong phần mềm → HĐ tạm từ hồ sơ để in / tải Word
+  function plHdOf(u, x) { if (!x) return null; var h = hdIndex(u)[x['Số hợp đồng']]; if (h) return h; var e = nvIndex(u)[x['Mã NV']] || {}; return { 'Số hợp đồng': x['Số hợp đồng'] || '', 'Mã NV': x['Mã NV'], 'Họ và tên': x['Họ và tên'] || e['Họ và tên'] || '', 'Phòng ban': e['Phòng ban'] || '', 'Chức danh': e['Chức danh công việc'] || '', 'Loại hợp đồng': 'Hợp đồng lao động', 'Ngày ký': '', 'Ngày hiệu lực': '', 'Mức lương theo HĐ': x['Mức lương cũ'] || '', _tam: 1 }; }
   function plIndex(u) { var o = {}; (u.data.PL || []).forEach(function (x) { o[x['Số phụ lục']] = x; }); return o; }
   function plOfHd(u, no) { return HRR.plOf(u.data)[no] || []; }
   function plSym() { return String(S.settings.plSym || 'PL').replace(/[^0-9A-Za-zÀ-ỹĐđ._\/]/g, '') || 'PL'; }
@@ -23416,10 +23418,10 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
   }
   function plHdSt(u, x, r) {
     var h = hdIndex(u)[x['Số hợp đồng']], a = HR.dnum(x['Ngày hiệu lực']);
-    if (!h) return 'Không thấy HĐ gốc'; if (a !== null && a > r) return 'Chưa hiệu lực';
+    if (!h) return x['Ghi chú'] && /chưa có HĐ/.test(x['Ghi chú']) ? 'HĐ chưa nhập vào phần mềm' : 'Không thấy HĐ gốc'; if (a !== null && a > r) return 'Chưa hiệu lực';
     var st = HRR.contractState(h, r); return st === 'Đã chấm dứt' || st === 'Đã hết hạn' ? 'Hết hiệu lực theo HĐ' : 'Đang hiệu lực';
   }
-  function plTag(st) { return '<span class="tag ' + (st === 'Đang hiệu lực' ? 'tag-ok' : st === 'Chưa hiệu lực' ? 'tag-info' : 'tag-mute') + '">' + esc(st) + '</span>'; }
+  function plTag(st) { return '<span class="tag ' + (st === 'Đang hiệu lực' ? 'tag-ok' : st === 'Chưa hiệu lực' ? 'tag-info' : st === 'HĐ chưa nhập vào phần mềm' ? 'tag-warn' : 'tag-mute') + '">' + esc(st) + '</span>'; }
   function plVal(it, v) { if (v === '' || v == null) return '—'; return it.n ? fmtInt(v) + ' đ' : String(v); }
   function plSum(x) { return plKs(x).map(function (k) { var it = PL_BY[k]; if (k === 'khac') return 'Khác: ' + (x['Nội dung khác'] || ''); return it.t + ': ' + plVal(it, x[it.c + ' cũ']) + ' → ' + plVal(it, x[it.c + ' mới']); }).join('; '); }
   function plOkHd(h, r) { var st = HRR.contractState(h, r); return st === 'Đang hiệu lực' || st === 'Chưa hiệu lực'; }
@@ -23431,7 +23433,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     return '<h3 class="sec-h">Phụ lục hợp đồng</h3><div class="card card-pad pl-so"><div class="card-head"><div><h3>' + rows.length + ' phụ lục</h3><p>Mỗi phụ lục gắn với 1 hợp đồng · từ ngày hiệu lực, lương, phụ cấp, chức danh theo phụ lục tự dùng ở Cơ cấu nhân sự, Bảng lương, BHXH, hồ sơ (Điều 22 BLLĐ)</p></div><span class="link-row" style="margin:0"><button class="btn btn-sm" data-act="pl-imp">' + ic('up', 14) + 'Nhập phụ lục đã ký</button><button class="btn btn-sm btn-primary" data-act="pl-new">+ Lập phụ lục</button></span></div>' +
       (rows.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="l">Số phụ lục</th><th class="l">Người lao động</th><th class="l">Hợp đồng gốc</th><th>Ngày ký</th><th>Hiệu lực</th><th class="l">Nội dung sửa đổi</th><th>Tình trạng</th><th>Bản ký</th><th></th></tr></thead><tbody>' + rows.map(function (z) {
         var x = z.x, u = z.u, k = esc(x['Số phụ lục']), n = khoCount(u, x['Mã NV'], 'hd', x['Số phụ lục']);
-        return '<tr><td class="l"><button class="lnk mono" data-act="plhd-view" data-u="' + u.id + '" data-id="' + k + '">' + k + '</button>' + (x['Nguồn'] === HD_SRC_KY ? ' <em class="op-kiem">nhập từ bản ký</em>' : '') + '</td><td class="l">' + personLink(u, x['Mã NV'], x['Họ và tên'] || x['Mã NV']) + (isMulti() ? '<small class="cell-sub">' + esc(shortUnit(u.name)) + '</small>' : '') + '</td><td class="l"><button class="lnk mono" data-act="hd-view" data-u="' + u.id + '" data-k="' + esc(x['Số hợp đồng']) + '">' + esc(x['Số hợp đồng']) + '</button></td><td>' + vn(x['Ngày ký']) + '</td><td>' + vn(x['Ngày hiệu lực']) + '</td><td class="l pl-sum">' + esc(plSum(x)) + '</td><td>' + plTag(plHdSt(u, x, r)) + '</td><td><button type="button" class="kho-btn' + (n ? '' : ' empty') + '" data-act="kho" data-k="hd" data-u="' + u.id + '" data-id="' + esc(x['Mã NV']) + '" data-ref="' + k + '">' + ic('folder', 15) + (n ? n + ' file' : 'Chưa có') + '</button></td><td><span class="hd-acts">' + (x['Nguồn'] === HD_SRC_KY ? '' : '<button class="btn btn-sm" data-act="pl-doc" data-u="' + u.id + '" data-id="' + k + '">Văn bản</button>') + '<button class="btn btn-sm" data-act="pl-edit" data-u="' + u.id + '" data-id="' + k + '">Sửa</button></span></td></tr>';
+        return '<tr><td class="l"><button class="lnk mono" data-act="plhd-view" data-u="' + u.id + '" data-id="' + k + '">' + k + '</button>' + (x['Nguồn'] === HD_SRC_KY ? ' <em class="op-kiem">nhập từ bản ký</em>' : '') + '</td><td class="l">' + personLink(u, x['Mã NV'], x['Họ và tên'] || x['Mã NV']) + (isMulti() ? '<small class="cell-sub">' + esc(shortUnit(u.name)) + '</small>' : '') + '</td><td class="l">' + (hdIndex(u)[x['Số hợp đồng']] ? '<button class="lnk mono" data-act="hd-view" data-u="' + u.id + '" data-k="' + esc(x['Số hợp đồng']) + '">' + esc(x['Số hợp đồng']) + '</button>' : '<span class="mono">' + esc(x['Số hợp đồng'] || '—') + '</span><small class="cell-sub">chưa có HĐ trong phần mềm</small>') + '</td><td>' + vn(x['Ngày ký']) + '</td><td>' + vn(x['Ngày hiệu lực']) + '</td><td class="l pl-sum">' + esc(plSum(x)) + '</td><td>' + plTag(plHdSt(u, x, r)) + '</td><td><button type="button" class="kho-btn' + (n ? '' : ' empty') + '" data-act="kho" data-k="hd" data-u="' + u.id + '" data-id="' + esc(x['Mã NV']) + '" data-ref="' + k + '">' + ic('folder', 15) + (n ? n + ' file' : 'Chưa có') + '</button></td><td><span class="hd-acts">' + (x['Nguồn'] === HD_SRC_KY ? '' : '<button class="btn btn-sm" data-act="pl-doc" data-u="' + u.id + '" data-id="' + k + '">Văn bản</button>') + '<button class="btn btn-sm" data-act="pl-edit" data-u="' + u.id + '" data-id="' + k + '">Sửa</button></span></td></tr>';
       }).join('') + '</tbody></table></div>' : '<p class="muted" style="margin:0">Chưa có phụ lục. Tăng lương, đổi chức danh, thêm phụ cấp… cho người đang có hợp đồng: bấm <b>+ Lập phụ lục</b> (hoặc nút <b>+ Phụ lục</b> ở từng dòng Sổ hợp đồng).</p>') + '</div>';
   }
 
@@ -23483,7 +23485,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
   function plSrc(u, x, tp) { var d = hdDocOf(u, { 'Số hợp đồng': x['Số phụ lục'] }); return d ? d.html : tplDoc(tp); }
   function plXml(u, x, h, tp) { var V = plVals(u, x, h), L = signLbl(tp); return tplDocx(plSrc(u, x, tp), V, [L[0][0], L[0][1], V.ho_ten], [L[1][0], L[1][1], V.nguoi_dai_dien]); }
   ACTS['pl-doc'] = function (a, k) {
-    var u = unitById(a.getAttribute('data-u')), x = plIndex(u)[k], h = x && hdIndex(u)[x['Số hợp đồng']]; if (!x || !h) return;
+    var u = unitById(a.getAttribute('data-u')), x = plIndex(u)[k], h = x && plHdOf(u, x); if (!x || !h) return;
     if (x['Nguồn'] === HD_SRC_KY) { openKho(u, x['Mã NV'], 'hd', k); return; }
     var tp = plTplPick(u, x, h); if (!tp) { toast('Chưa có mẫu phụ lục', 'err', 'Thêm mẫu ở Hợp đồng → Kho hợp đồng mẫu, chọn loại áp dụng "Phụ lục hợp đồng".'); return; }
     try { var name = plDocName(x); saveDocx(plXml(u, x, h, tp), name); log('Tải văn bản phụ lục ' + k + ' theo mẫu "' + tp.ten + '"'); toast('Đã tạo ' + name, 'ok', 'Theo mẫu "' + tp.ten + '". Rà lại nội dung trước khi in, ký.'); } catch (er) { showErr('Chưa tạo được văn bản phụ lục', er); }
@@ -23517,7 +23519,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     if (!u) { toast('Chưa có dữ liệu công ty', 'err'); return; }
     plForm(u, no, null, pre);
   };
-  ACTS['pl-edit'] = function (a, k) { var u = unitById(a.getAttribute('data-u')), x = plIndex(u)[k]; if (x) plForm(u, x['Số hợp đồng'], x); };
+  ACTS['pl-edit'] = function (a, k) { var u = unitById(a.getAttribute('data-u')), x = plIndex(u)[k]; if (!x) return; if (!hdIndex(u)[x['Số hợp đồng']]) { toast('Phụ lục chưa gắn với HĐ trong phần mềm', 'err', 'Nhập / tải HĐ ' + (x['Số hợp đồng'] || 'đã ký') + ' lên ở Hợp đồng (đúng số HĐ) rồi sửa phụ lục.'); return; } plForm(u, x['Số hợp đồng'], x); };
   function plForm(u, no, x, pre, att) {
     var isNew = !x, R = refDate(), r = HR.dnum(R), h = no ? hdIndex(u)[no] : null;
     pre = pre || {};
@@ -23658,7 +23660,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
   }
   // lập xong → in / tải Word → tải bản ký lên (như sau khi lập HĐ)
   function plAfter(u, no) {
-    var x = plIndex(u)[no], h = x && hdIndex(u)[x['Số hợp đồng']]; if (!x || !h) return; var tp = plTplPick(u, x, h);
+    var x = plIndex(u)[no], h = x && plHdOf(u, x); if (!x || !h) return; var tp = plTplPick(u, x, h);
     var m = modal('Đã lập phụ lục ' + no, x['Họ và tên'] + ' · thuộc ' + h['Loại hợp đồng'] + ' ' + h['Số hợp đồng'], '<ol class="hd-steps"><li id="ps1"><span class="n">1</span><div><b>In hoặc tải văn bản</b><p>Điền sẵn theo mẫu “' + esc(tp ? tp.ten : '') + '”: ghi rõ điều khoản cũ → mới và ngày hiệu lực (Điều 22 BLLĐ).</p><span class="link-row" style="margin:6px 0 0"><button class="btn btn-sm btn-primary" id="psPr">' + ic('td_print', 14) + 'In phụ lục</button><button class="btn btn-sm" id="psWd">' + ic('dl', 14) + 'Tải Word (.docx)</button></span></div></li>' +
       '<li id="ps2"><span class="n">2</span><div><b>Ký rồi tải bản đã ký lên</b><p>Lưu vào Kho hợp đồng đã ký, gắn với số phụ lục.</p><span class="link-row" style="margin:6px 0 0"><button class="btn btn-sm" id="psUp">' + ic('up', 14) + 'Tải bản đã ký lên</button></span></div></li>' +
       '<li id="ps3"><span class="n">3</span><div><b>Xong</b><p>Từ ngày hiệu lực, lương, phụ cấp, chức danh theo phụ lục được dùng ở Cơ cấu nhân sự, Bảng lương, BHXH, hồ sơ.</p></div></li></ol><div class="link-row" style="justify-content:flex-end;margin-top:12px"><button class="btn" data-close>Đóng</button></div>');
@@ -23750,18 +23752,18 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
           (vd 01/01/2027 – NĐ 399/2026/NĐ-CP), thiếu bao nhiêu, chi phí công ty tăng thêm; lập phụ lục HĐ hàng loạt
           (dùng lại phụ lục 1.0.6 → tự ghi Lịch sử lương), in / tải Word cả loạt; lương nhập tay ở Cơ cấu nhân sự được cập nhật theo.
        2. Báo tăng, giảm, điều chỉnh (bhtg): lập danh sách cần khai theo tháng (tăng / giảm người tham gia, tăng / giảm mức đóng)
-          từ HĐ, phụ lục, lịch sử lương, nghỉ việc; sửa được từng dòng; điền vào file mẫu hồ sơ 600 của EFY-eBHXH
-          (nút "Lấy file mẫu" trong EFY → tải lên 1 lần) để kế toán Nạp file mẫu → kiểm tra → Xuất tờ khai.
-          Không có file mẫu EFY vẫn tải được danh sách Excel để nhập tay vào phần mềm kê khai khác.
+          từ HĐ, phụ lục, lịch sử lương, nghỉ việc; sửa được từng dòng. 03/12 15:43 (anh) 2 cách kê khai: (a) phần mềm kê khai
+          bên thứ ba (EFY, AMIS…) → kê khai trên phần mềm đó theo danh sách + Excel; (b) cổng dịch vụ công BHXH → lập tờ khai D02-LT
+          ngay trên phần mềm (soạn như Excel, tải Excel đúng bố cục mẫu, in, lưu bản đã nộp). Bỏ tải / nạp file mẫu EFY.
      Căn cứ: BLLĐ 2019 Điều 90 khoản 2 (lương theo công việc không thấp hơn lương tối thiểu), Điều 22 (phụ lục HĐ);
        mức tối thiểu lấy từ bảng Lương tối thiểu vùng ở Thiết lập tính lương; mẫu D02-LT theo QĐ 366/QĐ-BHXH ngày 29/4/2026.
-     Dữ liệu: u.bh.tg[ym] = { rows: [...], at, nop: { at, by, note } } · u.bh.cfg.efy = { fid, ten, size, at } (file mẫu EFY trong kho, kho 'bhmau')
+     Dữ liệu: u.bh.tg[ym] = { rows: [...], at, nop: { at, by, tk } } · u.bh.cfg.kk = 'pm' | 'cong' · u.bh.tk = [tờ khai D02-LT] (bản đã nộp: kho 'bhtk')
      ===================================================================== */
   (function () {
     var j = MODS.map(function (m) { return m.id; }).indexOf('bhtl'); if (j < 0) j = MODS.length;
     MODS.splice(j, 0,
       { id: 'bhltt', g: 'lg', p: 'bhxh', t: 'Rà soát lương tối thiểu vùng', st: 'ok', k: 'luong toi thieu vung ra soat dieu chinh luong nghi dinh 399 phu luc hang loat 2027' },
-      { id: 'bhtg', g: 'lg', p: 'bhxh', t: 'Báo tăng, giảm, điều chỉnh', st: 'ok', k: 'bao tang bao giam dieu chinh muc dong bhxh d02-lt efy ebhxh nap file mau ho so 600 ke khai' });
+      { id: 'bhtg', g: 'lg', p: 'bhxh', t: 'Báo tăng, giảm, điều chỉnh', st: 'ok', k: 'bao tang bao giam dieu chinh muc dong bhxh d02-lt ebhxh to khai d02-lt cong dich vu congu ho so 600 ke khai' });
     IC.bhltt = '<path d="M4 19.5h16"/><path d="M6 16V11"/><path d="M10 16V8"/><path d="M14 16v-5"/><path d="M18 16V6"/><path d="M3.5 9.5 20.5 5"/>';
     IC.bhtg = '<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z"/><path d="M14 3.5V8h4"/><path d="M12 11v6"/><path d="M9 14h6"/>';
   })();
@@ -23797,7 +23799,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     var hl = HR.dnum(c['Ngày hiệu lực']), het = HR.dnum(c['Ngày hết hạn']); if (hl !== null && het !== null && het - hl < 28) return null; // HĐ dưới 1 tháng: không thuộc diện đóng bắt buộc
     return c;
   }
-  // tỷ lệ đóng tổng (người lao động + công ty) – cột "Tỷ lệ đóng" của EFY
+  // tỷ lệ đóng tổng (người lao động + công ty) – cột "Tỷ lệ đóng" trên phần mềm kê khai
   function dcRate(u, iso) { var T = lgAt('tl', iso).v || {}, s = lgOf(u); return Math.round(((+T.nlXh || 0) + (+T.nlYt || 0) + (+T.nlTn || 0) + (+T.dnOm || 0) + (+T.dnHt || 0) + (+T.dnYt || 0) + (+T.dnTn || 0) + (+s.tnld || 0)) * 100) / 100; }
   // chi phí công ty theo mức lương đóng BH (đóng BHXH + BHYT + BHTN + TNLĐ + KPCĐ)
   function dcDnCost(u, iso, base) {
@@ -23851,7 +23853,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     var picked = R.rows.filter(function (r) { return f.sel[r.id] && !r.part && !r.het && r.st !== 'nosal' && r.st !== 'hour' && r.st !== 'done' && dcNew(f, r) > r.B.cb; });
     var costL = 0, costB = 0; picked.forEach(function (r) { var nw = dcNew(f, r), dl = nw - r.B.cb; costL += dl; costB += dcDnCost(u, f.moc, r.B.base + dl) - dcDnCost(u, f.moc, r.B.base); });
     var bar = '<div class="bh-bar">' + dcUnitsBar(u, 'dcl-u') + '<label class="vc-lbl" for="dclMoc">Mốc áp dụng</label><select class="input" id="dclMoc" style="width:auto">' + L.map(function (x) { return '<option value="' + x.f + '"' + (x.f === f.moc ? ' selected' : '') + '>Từ ' + dcVn(x.f) + ' – ' + esc(String(x.s || '').split(' Điều')[0]) + '</option>'; }).join('') + '</select>' +
-      '<span class="tag tag-info">' + DC_VUNG[vg] + ': ' + bhM(ltOld) + ' → <b>' + bhM(R.ltM) + '</b> đ/tháng</span><a href="#congthuc" class="faint" data-act="lg-tab" data-id="ct" style="font-size:13px">Đổi vùng ›</a></div>';
+      '<span class="tag tag-info">' + DC_VUNG[vg] + ': ' + bhM(ltOld) + ' → <b>' + bhM(R.ltM) + '</b> đ/tháng</span><button type="button" class="lnk faint" data-act="dcl-vung" style="font-size:13px">Đổi vùng ›</button></div>';
     var kpi = '<div class="bh-kpi c5">' + bhKt(R.rows.length, 'Người đang làm được rà soát', '', 'dcl-flt', 'all') + bhKt(cnt('need'), 'Thấp hơn mức mới – cần điều chỉnh', cnt('need') ? 'bad' : 'ok', 'dcl-flt', 'need') + bhKt(cnt('done'), 'Đã điều chỉnh từ mốc này', 'ok', 'dcl-flt', 'done') + bhKt(cnt('nosal') + cnt('hour'), 'Thiếu số liệu – kiểm tra tay', cnt('nosal') + cnt('hour') ? 'warn' : '', 'dcl-flt', 'chk') + bhKt(bhM(costL + costB), 'Công ty chi thêm / tháng (lương + BH, KPCĐ)', '', '', '') + '</div>';
     var how = '<div class="card card-pad"><h3 style="margin:0 0 8px">Cách điều chỉnh</h3><div class="dcl-mode"><label><input type="radio" name="dclMode" value="min"' + (f.mode !== 'pct' ? ' checked' : '') + '> <span><b>Chỉ nâng người thấp hơn mức mới</b>, lên đúng ' + bhM(R.ltM) + ' đ</span></label>' +
       '<label><input type="radio" name="dclMode" value="pct"' + (f.mode === 'pct' ? ' checked' : '') + '> <span><b>Tăng theo tỷ lệ</b> cho người được chọn <input class="input" id="dclPct" inputmode="decimal" value="' + esc(String(f.pct)) + '" style="width:64px;display:inline-block"> % · làm tròn lên đến <select class="input" id="dclRd" style="width:auto;display:inline-block">' + [[1000, '1.000 đ'], [10000, '10.000 đ'], [50000, '50.000 đ'], [100000, '100.000 đ']].map(function (x) { return '<option value="' + x[0] + '"' + (+f.rd === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select> – ai vẫn thấp hơn mức mới thì lấy bằng mức mới</span></label></div>' +
@@ -23868,7 +23870,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
             '<td class="r" title="' + esc(r.B.src) + '">' + cur + (r.part ? '<small class="faint" style="display:block">' + (r.B.unitH ? bhM(r.B.unitH) + ' đ/giờ (tối thiểu ' + bhM(r.ltH) + ')' : 'bán thời gian') + '</small>' : '') + '</td><td class="r">' + (r.B.cd ? bhM(r.B.cd) : '—') + '</td><td class="r">' + (r.st === 'need' && r.need ? '<b class="bad">' + bhM(r.need) + '</b>' : '—') + '</td>' +
             '<td class="r">' + (can ? '<input class="input dcl-nw" inputmode="numeric" data-dcn="' + esc(r.id) + '" value="' + (nw > r.B.cb ? fmtInt(nw) : '') + '" aria-label="Lương mới ' + esc(r.name) + '">' : '—') + '</td><td class="r">' + (add ? bhM(add) : '—') + '</td><td class="c"><span class="tag ' + (r.het ? 'tag-warn' : ST[r.st][0]) + '">' + (r.het ? 'Cần ký HĐ mới' : ST[r.st][1]) + '</span>' + (r.het ? '<small class="faint" style="display:block">HĐ ' + esc(r.c['Số hợp đồng'] || '') + (r.het !== '?' ? ' hết hạn ' + dcVn(lgIso(r.het)) : ' hết hiệu lực') + ' trước mốc – ký HĐ mới với mức lương từ ' + bhM(r.ltM) + ' đ</small>' : '') + (r.st === 'done' ? '<small class="faint" style="display:block">' + esc(r.B.src) + '</small>' : '') + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '<p class="muted" style="margin:0">Không có ai trong nhóm này.</p>') + '</div>';
-    var next = '<div class="notice">' + ic('info') + '<div>Sau khi lập phụ lục: <b>in hoặc tải Word</b> để ký → tải bản ký lên ở Hợp đồng → sang <a href="#bhtg" data-act="dcl-go-tg">Báo tăng, giảm, điều chỉnh</a> tháng ' + dcMy(f.moc.slice(0, 7)) + ' để lập danh sách <b>Tăng mức đóng</b> và file nạp vào phần mềm kê khai BHXH.</div></div>';
+    var next = '<div class="notice">' + ic('info') + '<div>Sau khi lập phụ lục: <b>in hoặc tải Word</b> để ký → tải bản ký lên ở Hợp đồng → sang <a href="#bhtg" data-act="dcl-go-tg">Báo tăng, giảm, điều chỉnh</a> tháng ' + dcMy(f.moc.slice(0, 7)) + ' để lập danh sách <b>Tăng mức đóng</b>, kê khai trên phần mềm kê khai BHXH hoặc lập tờ khai D02-LT.</div></div>';
     return pageHead('Rà soát lương tối thiểu vùng', 'Ai có mức lương theo HĐ thấp hơn lương tối thiểu vùng từ <b>' + dcVn(f.moc) + '</b>, cần nâng bao nhiêu, công ty chi thêm bao nhiêu – lập phụ lục hợp đồng cho cả loạt của <b>' + esc(shortUnit(u.name)) + '</b>.') + bar + kpi + how + tbl + next;
   };
   BINDS.bhltt = function () {
@@ -23881,6 +23883,9 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     var all = $('#dclAll'); if (all) { var cs = $$('[data-dcl]'); all.checked = cs.length && cs.every(function (c) { return c.checked; }); all.addEventListener('change', function () { cs.forEach(function (c) { f.sel[c.getAttribute('data-dcl')] = all.checked ? 1 : 0; }); render(); }); }
     $$('[data-dcn]').forEach(function (el) { dcMoneyIn(el); el.addEventListener('change', function () { var id = el.getAttribute('data-dcn'), v = dcNum(el.value); f.ed[id] = v; if (v) f.sel[id] = 1; render(); }); });
   };
+  // Đổi vùng → Thiết lập tính lương, tab Tỷ lệ & công thức, cuộn tới dòng Vùng lương tối thiểu (03/12 15:43 anh)
+  ACTS['dcl-vung'] = function () { var f = ps('lg', { tab: 'kh', u: '', ym: '', pick: null }); f.tab = 'ct'; f.u = PS.dcl.u; go('congthuc'); dcFocus('lgopt-vung'); };
+  function dcFocus(id) { var n = 0; (function t() { var el = document.getElementById(id); if (el) { setTimeout(function () { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('dc-flash'); setTimeout(function () { el.classList.remove('dc-flash'); }, 2600); }, 80); return; } if (++n < 30) setTimeout(t, 100); })(); }
   ACTS['dcl-u'] = function (a, id) { PS.dcl.u = id; PS.dcl.sel = null; render(); };
   ACTS['dcl-flt'] = function (a, id) { if (id) { PS.dcl.flt = id; render(); } };
   ACTS['dcl-go-tg'] = function () { var f = ps('dctg', { u: '', ym: '' }); f.u = PS.dcl.u; f.ym = PS.dcl.moc.slice(0, 7); go('bhtg'); };
@@ -23895,36 +23900,41 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     var f = PS.dcl, u = dcUnit('dcl'), R = dcRows(u, f.moc);
     var picked = R.rows.filter(function (r) { return f.sel[r.id] && !r.part && !r.het && r.st !== 'nosal' && r.st !== 'hour' && r.st !== 'done' && dcNew(f, r) > r.B.cb; });
     if (!picked.length) { toast('Chưa chọn người cần điều chỉnh', 'err'); return; }
+    var noHd = picked.filter(function (r) { return !r.c; }).length;
     var lido = 'Điều chỉnh mức lương theo mức lương tối thiểu vùng áp dụng từ ' + dcVn(f.moc) + (R.L.s ? ' (' + String(R.L.s).split(' Điều')[0].split(' (')[0] + ')' : '');
     var body = '<p class="muted" style="margin:0 0 10px">Mỗi người 1 phụ lục gắn với HĐ đang hiệu lực, mục thay đổi <b>Mức lương</b>. Phụ lục tự ghi Lịch sử lương; lương cơ bản nhập tay ở Cơ cấu nhân sự (tháng chưa duyệt) được cập nhật theo.</p><div class="form-grid">' + dbox('dclK', todayIso(), 'Ngày ký') + dbox('dclE', f.moc, 'Ngày hiệu lực') + '</div>' +
+      dcTplSel(u) + (noHd ? '<div class="notice warn" style="margin:0 0 10px">' + ic('info') + '<div><b>' + noHd + ' người chưa có hợp đồng trong phần mềm</b> – vẫn lập được phụ lục. Ghi số HĐ đã ký (bản giấy) để phụ lục ghi đúng HĐ gốc; sau này nhập / tải HĐ lên ở <b>Hợp đồng</b> với đúng số đó, phụ lục tự gắn vào. Để trống thì phụ lục đánh số theo mã nhân viên.</div></div>' : '') +
       '<div class="field"><label for="dclLd">Lý do (ghi vào phụ lục)</label><textarea class="input" id="dclLd" rows="2">' + esc(lido) + '</textarea></div>' +
-      '<div class="tbl-wrap" style="max-height:260px"><table class="tbl"><thead><tr><th>Họ và tên</th><th>Hợp đồng</th><th class="r">Lương cũ</th><th class="r">Lương mới</th></tr></thead><tbody>' + picked.map(function (r) { return '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.c ? r.c['Số hợp đồng'] : '— chưa có HĐ') + '</td><td class="r">' + bhM(r.B.cb) + '</td><td class="r"><b>' + bhM(dcNew(f, r)) + '</b></td></tr>'; }).join('') + '</tbody></table></div>' +
+      '<div class="tbl-wrap" style="max-height:260px"><table class="tbl"><thead><tr><th>Họ và tên</th><th>Hợp đồng</th><th class="r">Lương cũ</th><th class="r">Lương mới</th></tr></thead><tbody>' + picked.map(function (r) { return '<tr><td>' + esc(r.name) + '</td><td>' + (r.c ? esc(r.c['Số hợp đồng']) : '<input class="input dcl-hdno" data-hdno="' + esc(r.id) + '" placeholder="Số HĐ đã ký (nếu có)" aria-label="Số HĐ đã ký của ' + esc(r.name) + '"><small class="faint" style="display:block">chưa có HĐ trong phần mềm</small>') + '</td><td class="r">' + bhM(r.B.cb) + '</td><td class="r"><b>' + bhM(dcNew(f, r)) + '</b></td></tr>'; }).join('') + '</tbody></table></div>' +
       '<div class="link-row" style="justify-content:flex-end;margin-top:12px"><button class="btn" data-close>Hủy</button><button class="btn btn-primary" id="dclOk">Lập ' + picked.length + ' phụ lục</button></div>';
     var m = modal('Lập phụ lục điều chỉnh lương hàng loạt', shortUnit(u.name) + ' · ' + picked.length + ' người', body); bindDbox($('#dclK', m)); bindDbox($('#dclE', m));
     $('#dclOk', m).addEventListener('click', function () {
-      var K = $('#dclK', m)._get(), E = $('#dclE', m)._get(), ld = $('#dclLd', m).value.trim();
+      var K = $('#dclK', m)._get(), E = $('#dclE', m)._get(), ld = $('#dclLd', m).value.trim(), tpId = $('#dclTp', m) ? $('#dclTp', m).value : '', hdIn = {};
+      $$('[data-hdno]', m).forEach(function (el) { hdIn[el.getAttribute('data-hdno')] = el.value.trim(); });
       if (!K) { toast('Ngày ký chưa đúng', 'err', 'Nhập dd/mm/yyyy.'); return; } if (!E) { toast('Ngày hiệu lực chưa đúng', 'err', 'Nhập dd/mm/yyyy.'); return; }
       if (E < K) { toast('Ngày hiệu lực trước ngày ký', 'err', 'Phụ lục có hiệu lực từ ngày ký trở đi.'); return; }
-      var done = [], skip = [], cc = [], ccSkip = [], mx = 0, r0 = HR.dnum(E), ymE = E.slice(0, 7);
+      var done = [], skip = [], cc = [], ccSkip = [], noHdDone = [], mx = 0, r0 = HR.dnum(E), ymE = E.slice(0, 7);
       (u.data.PL || []).forEach(function (z) { mx = Math.max(mx, +z['STT'] || 0); });
       picked.forEach(function (r) {
         var h = HRR.currentContract(HRR.contractsOf(u.data)[r.id], r0), nw = dcNew(f, r);
-        if (!h) { skip.push(r.name + ' (chưa có HĐ – lập quyết định điều chỉnh lương ở Lịch sử lương)'); return; }
-        var st = HRR.contractState(h, r0); if (st === 'Đã hết hạn' || st === 'Đã chấm dứt') { skip.push(r.name + ' (HĐ ' + h['Số hợp đồng'] + ' ' + st.toLowerCase() + ' trước ngày hiệu lực – cần ký HĐ mới)'); return; }
-        var old = dcSal(u, r.id, E), oldCb = old.sal ? +old.sal.amount || 0 : r.B.cb, no = plNextNo(u, h['Số hợp đồng']);
-        var row = { 'STT': ++mx, 'Số phụ lục': no, 'Số hợp đồng': h['Số hợp đồng'], 'Mã NV': r.id, 'Họ và tên': r.name, 'Ngày ký': K, 'Ngày hiệu lực': E, 'Mục thay đổi': 'Mức lương', 'Mức lương cũ': oldCb, 'Mức lương mới': nw, 'Lý do': ld, 'Mẫu PL': '', 'Ngày lập': todayIso(), 'Nguồn': 'Rà soát lương tối thiểu vùng' };
-        editRow(u, 'PL', no, row, 'Lập phụ lục ' + no + ' (rà soát lương tối thiểu vùng) cho HĐ ' + h['Số hợp đồng'] + ' (' + r.name + ') hiệu lực ' + dcVn(E) + ': Mức lương ' + fmtInt(oldCb) + ' → ' + fmtInt(nw));
-        done.push(no);
+        if (h) { var st = HRR.contractState(h, r0); if (st === 'Đã hết hạn' || st === 'Đã chấm dứt') { skip.push(r.name + ' (HĐ ' + h['Số hợp đồng'] + ' ' + st.toLowerCase() + ' trước ngày hiệu lực – cần ký HĐ mới)'); return; } }
+        // 03/12 15:43 (anh): chưa có HĐ trong phần mềm vẫn lập phụ lục – ghi số HĐ đã ký nếu có, tải HĐ lên sau thì phụ lục tự gắn theo số HĐ
+        var hdNo = h ? h['Số hợp đồng'] : (hdIn[r.id] || ''), old = dcSal(u, r.id, E), oldCb = old.sal ? +old.sal.amount || 0 : r.B.cb, no = plNextNo(u, hdNo || r.id);
+        var row = { 'STT': ++mx, 'Số phụ lục': no, 'Số hợp đồng': hdNo, 'Mã NV': r.id, 'Họ và tên': r.name, 'Ngày ký': K, 'Ngày hiệu lực': E, 'Mục thay đổi': 'Mức lương', 'Mức lương cũ': oldCb, 'Mức lương mới': nw, 'Lý do': ld, 'Mẫu PL': tpId, 'Ngày lập': todayIso(), 'Nguồn': 'Rà soát lương tối thiểu vùng' };
+        if (!h) row['Ghi chú'] = 'Lập khi chưa có HĐ trong phần mềm' + (hdNo ? ' (HĐ ' + hdNo + ')' : '') + ' – nhập / tải HĐ lên ở Hợp đồng';
+        editRow(u, 'PL', no, row, 'Lập phụ lục ' + no + ' (rà soát lương tối thiểu vùng) cho ' + (h ? 'HĐ ' + hdNo : hdNo ? 'HĐ ' + hdNo + ' (chưa có trong phần mềm)' : 'người chưa có HĐ trong phần mềm') + ' (' + r.name + ') hiệu lực ' + dcVn(E) + ': Mức lương ' + fmtInt(oldCb) + ' → ' + fmtInt(nw));
+        done.push(no); if (!h) noHdDone.push(r.name);
         // lương cơ bản nhập tay ở Cơ cấu nhân sự: cập nhật từ tháng hiệu lực (tháng đã duyệt giữ nguyên, báo lại)
         if (old.ov) { var c0 = lgccOf(u, ymE); if (c0 && c0.duyet) ccSkip.push(r.name); else { lgccEnsure(u, ymE); }
           Object.keys(u.lgcc || {}).filter(function (k) { return k >= ymE; }).forEach(function (k) { var c = u.lgcc[k]; if (c.duyet) { if (ccSkip.indexOf(r.name) < 0) ccSkip.push(r.name); return; } var Ee = c.emp[r.id] || (c.emp[r.id] = JSON.parse(JSON.stringify(lgEmpM(u, lgOf(u), k, r.id)))); if (Ee.cb == null || Ee.cb === '' || +Ee.cb < nw) { Ee.cb = nw; if (cc.indexOf(r.name) < 0) cc.push(r.name); } }); }
       });
       if (done.length) { PS.dcl.ed = {}; PS.dcl.sel = null; commitEdits(); log('Rà soát lương tối thiểu vùng (' + u.name + '): lập ' + done.length + ' phụ lục hiệu lực ' + dcVn(E)); }
       m.close();
-      var msg = '<p style="margin:0 0 8px">Đã lập <b>' + done.length + '</b> phụ lục, hiệu lực ' + dcVn(E) + '. Lịch sử lương đã ghi mức mới.' + (cc.length ? ' Lương cơ bản ở Cơ cấu nhân sự đã cập nhật cho ' + cc.length + ' người.' : '') + '</p>' +
+      var msg = (done.length ? '<p style="margin:0 0 8px">Đã lập <b>' + done.length + '</b> phụ lục, hiệu lực ' + dcVn(E) + '. Lịch sử lương đã ghi mức mới.' + (cc.length ? ' Lương cơ bản ở Cơ cấu nhân sự đã cập nhật cho ' + cc.length + ' người.' : '') + '</p>' : '') +
+        (noHdDone.length ? '<div class="notice">' + ic('info') + '<div>' + esc(noHdDone.join(', ')) + ': phụ lục lập khi <b>chưa có hợp đồng trong phần mềm</b>. Khi có, vào Hợp đồng → nhập / tải HĐ đã ký lên với đúng số HĐ đã ghi để phụ lục gắn vào HĐ.</div></div>' : '') +
         (ccSkip.length ? '<div class="notice warn">' + ic('info') + '<div>Cơ cấu nhân sự tháng đã duyệt không tự sửa: ' + esc(ccSkip.join(', ')) + ' – mở lại bảng cơ cấu để cập nhật lương cơ bản.</div></div>' : '') +
         (skip.length ? '<div class="notice warn">' + ic('info') + '<div><b>Chưa lập được ' + skip.length + ' người:</b><br>' + skip.map(esc).join('<br>') + '</div></div>' : '') +
-        (done.length ? '<ol class="hd-steps"><li><span class="n">1</span><div><b>In hoặc tải Word cả loạt</b><p>Theo mẫu phụ lục trong Kho hợp đồng mẫu.</p><span class="link-row" style="margin:6px 0 0"><button class="btn btn-sm btn-primary" id="dcPr">' + ic('td_print', 14) + 'In ' + done.length + ' phụ lục</button><button class="btn btn-sm" id="dcWd">' + ic('dl', 14) + 'Tải Word (.zip)</button></span></div></li><li><span class="n">2</span><div><b>Ký rồi tải bản ký lên</b><p>Ở Hợp đồng → từng phụ lục → Tải bản đã ký lên.</p></div></li><li><span class="n">3</span><div><b>Báo điều chỉnh mức đóng BHXH</b><p>Báo tăng, giảm, điều chỉnh → tháng ' + dcMy(ymE) + '.</p><span class="link-row" style="margin:6px 0 0"><button class="btn btn-sm" id="dcTg">Mở Báo tăng, giảm, điều chỉnh</button></span></div></li></ol>' : '') +
+        (done.length ? '<ol class="hd-steps"><li><span class="n">1</span><div><b>In hoặc tải Word cả loạt</b><p>Theo mẫu đã chọn' + (tpId ? ' “' + esc((plTpls(u).filter(function (t) { return t.id === tpId; })[0] || {}).ten || '') + '”' : '') + ' – sửa mẫu ở Hợp đồng → Kho hợp đồng mẫu.</p><span class="link-row" style="margin:6px 0 0"><button class="btn btn-sm btn-primary" id="dcPr">' + ic('td_print', 14) + 'In ' + done.length + ' phụ lục</button><button class="btn btn-sm" id="dcWd">' + ic('dl', 14) + 'Tải Word (.zip)</button></span></div></li><li><span class="n">2</span><div><b>Ký rồi tải bản ký lên</b><p>Ở Hợp đồng → từng phụ lục → Tải bản đã ký lên.</p></div></li><li><span class="n">3</span><div><b>Báo điều chỉnh mức đóng BHXH</b><p>Báo tăng, giảm, điều chỉnh → tháng ' + dcMy(ymE) + '.</p><span class="link-row" style="margin:6px 0 0"><button class="btn btn-sm" id="dcTg">Mở Báo tăng, giảm, điều chỉnh</button></span></div></li></ol>' : '') +
         '<div class="link-row" style="justify-content:flex-end;margin-top:12px"><button class="btn" data-close>Đóng</button></div>';
       var m2 = modal(done.length ? 'Đã lập ' + done.length + ' phụ lục' : 'Chưa lập được phụ lục', shortUnit(u.name), msg);
       var pr = $('#dcPr', m2); if (pr) pr.addEventListener('click', function () { dcPlPrint(u, done); });
@@ -23932,7 +23942,10 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
       var tg = $('#dcTg', m2); if (tg) tg.addEventListener('click', function () { m2.close(); var g = ps('dctg', { u: '', ym: '' }); g.u = u.id; g.ym = ymE; go('bhtg'); });
     });
   };
-  function dcPlPick(u, no) { var x = plIndex(u)[no], h = x && hdIndex(u)[x['Số hợp đồng']], tp = x && h ? plTplPick(u, x, h) : null; return x && h && tp ? { x: x, h: h, tp: tp } : null; }
+  function dcPlPick(u, no) { var x = plIndex(u)[no], h = x && plHdOf(u, x), tp = x && h ? plTplPick(u, x, h) : null; return x && h && tp ? { x: x, h: h, tp: tp } : null; }
+  // ô chọn mẫu phụ lục (Kho hợp đồng mẫu, loại "Phụ lục hợp đồng") – mặc định mẫu phần mềm tự chọn
+  function dcTplSel(u) { var L = plTpls(u), auto = plTplPick(u, null, null); if (!L.length) return '<div class="notice warn" style="margin:0 0 10px">' + ic('info') + '<div>Chưa có mẫu phụ lục – vẫn lập được phụ lục; muốn in / tải Word thì thêm mẫu ở <b>Hợp đồng → Kho hợp đồng mẫu</b> (loại áp dụng "Phụ lục hợp đồng").</div></div>';
+    return '<div class="field"><label for="dclTp">Mẫu phụ lục <span class="faint">(quản lý ở Hợp đồng → Kho hợp đồng mẫu)</span></label><select class="input" id="dclTp">' + L.map(function (t) { return '<option value="' + esc(t.id) + '"' + (auto && t.id === auto.id ? ' selected' : '') + '>' + esc(t.ten || t.id) + (auto && t.id === auto.id ? ' (mặc định)' : '') + '</option>'; }).join('') + '</select></div>'; }
   function dcPlPrint(u, nos) {
     var parts = nos.map(function (no) { var P = dcPlPick(u, no); return P ? tplHtml(plSrc(u, P.x, P.tp), plVals(u, P.x, P.h), false) : ''; }).filter(Boolean);
     if (!parts.length) { toast('Chưa có mẫu phụ lục', 'err', 'Thêm mẫu loại "Phụ lục hợp đồng" ở Kho hợp đồng mẫu.'); return; }
@@ -23947,9 +23960,9 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
   }
 
   /* =====================================================================
-     2. BÁO TĂNG, GIẢM, ĐIỀU CHỈNH – file nạp EFY-eBHXH (hồ sơ 600)
+     2. BÁO TĂNG, GIẢM, ĐIỀU CHỈNH – kê khai trên phần mềm kê khai BHXH hoặc lập tờ khai D02-LT nộp qua cổng dịch vụ công
      ===================================================================== */
-  // danh mục theo file mẫu EFY (sheet DM_TongHop): sheet → hình thức → phương án
+  // danh mục hình thức → phương án (mã phương án theo danh mục kê khai BHXH, đối chiếu file mẫu hồ sơ 600 của EFY)
   var DC_EFY = {
     tang: { sh: 'D02-LT-TANG', t: 'Tăng', hf: { 'Tăng người tham gia': ['TM-Tăng mới chưa có số sổ', 'TD-Tăng đến đã có số sổ, di chuyển trong địa bàn tỉnh', 'TC-Tăng chuyển đã có số sổ, di chuyển từ tỉnh khác đến', 'TH-Tăng mới HĐLĐ từ 1 tháng đến dưới 03 tháng', 'AD-Tăng nguyên lương', 'AT-Truy đóng theo MLCS tại thời điểm', 'ON(ts)-Tăng nghỉ thai sản đi làm lại', 'ON(om)-Tăng nghỉ ốm đi làm lại', 'ON(kl)-Tăng nghỉ không lương đi làm lại'], 'Tăng BHYT': ['TT-Tăng BHYT', 'TY-Tham gia BHYT cao hơn'], 'Tăng BHTN': ['TN-Tăng BHTN'], 'Tăng BHTNLĐ, BNN': ['TL-Tăng tham gia TNLĐ,BNN'] } },
     giam: { sh: 'D02-LT-GIAM', t: 'Giảm', hf: { 'Giảm người tham gia': ['GH1-Giảm hẳn (Chấm dứt HĐLĐ/Chuyển công tác)', 'GH2-Giảm hẳn (Nghỉ hưu)', 'GH3-Giảm hẳn (Khi đang nghỉ ốm/thai sản/không lương)', 'GH4-Giảm hẳn (Do chết)', 'GC-Giảm do chuyển tỉnh', 'GD-Giảm do chuyển đơn vị ', 'SB-Giảm nguyên lương', 'OF-Nghỉ ốm', 'KL-Nghỉ không lương', 'TS-Nghỉ thai sản'], 'Giảm BHYT': ['TU-Giảm BHYT'], 'Giảm BHTN': ['GN-Giảm BHTN'], 'Giảm BHTNLĐ, BNN': ['GL-Giảm BHTNLĐ,BNN'] } },
@@ -23984,9 +23997,11 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
   PAGES.bhtg = function () {
     var f = ps('dctg', { u: '', ym: '' }), u = dcUnit('dctg'); if (!u) return pageHead('Báo tăng, giảm, điều chỉnh') + noData('dữ liệu');
     lgStyle(); var ms = dcTgMonths(u); if (ms.indexOf(f.ym) < 0) f.ym = dcTgDef(u); if (ms.indexOf(f.ym) < 0) ms.push(f.ym);
-    var ym = f.ym, G = dcTgGet(u, ym), rows = G.rows || [], cf = bhW(u).cfg, efy = cf.efy;
+    var ym = f.ym, G = dcTgGet(u, ym), rows = G.rows || [], kk = dcKk(u);
     var bar = '<div class="bh-bar">' + dcUnitsBar(u, 'dctg-u') + '<select class="input" id="dctgYm" style="width:auto" aria-label="Tháng">' + ms.slice().reverse().map(function (m) { return '<option value="' + m + '"' + (m === ym ? ' selected' : '') + '>' + bhYmTxt(m) + (dcTgW(u)[m] && dcTgW(u)[m].nop ? ' · đã nộp' : '') + '</option>'; }).join('') + '</select>' +
       (G.nop ? '<span class="tag tag-ok">Đã nộp ' + esc(G.nop.at) + '</span>' : G.auto ? '<span class="tag tag-info">Gợi ý tự động – chưa lưu</span>' : '<span class="tag tag-warn">Đã lưu, chưa nộp</span>') + '</div>';
+    var how = '<div class="card card-pad"><div class="dct-kk-h"><h3 style="margin:0">Đơn vị kê khai BHXH bằng cách nào?</h3><span class="faint" style="font-size:13px">Chọn 1 lần cho ' + esc(shortUnit(u.name)) + ', đổi lúc nào cũng được</span></div><div class="dct-kk" role="group" aria-label="Cách kê khai">' +
+      ['pm', 'cong'].map(function (k) { return '<button type="button" class="dct-kk-o' + (kk === k ? ' on' : '') + '" aria-pressed="' + (kk === k) + '" data-act="dctg-kk" data-id="' + k + '"><b>' + (kk === k ? '✓ ' : '') + DC_KK[k][0] + '</b><span>' + DC_KK[k][1] + '</span></button>'; }).join('') + '</div></div>';
     var n = { tang: 0, giam: 0, dc: 0 }; rows.forEach(function (r) { if (r.on) n[r.k]++; });
     var kpi = '<div class="bh-kpi c5">' + bhKt(n.tang, 'Báo tăng', n.tang ? 'ok' : '') + bhKt(n.dc, 'Điều chỉnh mức đóng', n.dc ? 'warn' : '') + bhKt(n.giam, 'Báo giảm', n.giam ? 'bad' : '') + bhKt(rows.filter(function (r) { return r.on && dcMiss(r).length; }).length, 'Dòng còn thiếu thông tin', rows.some(function (r) { return r.on && dcMiss(r).length; }) ? 'bad' : 'ok') + bhKt(dcRate(u, dcLast(ym)) + '%', 'Tỷ lệ đóng (NLĐ + công ty)', '') + '</div>';
     var hf = function (r) { var H = DC_EFY[r.k].hf; return '<select class="input" data-tgf="hf" data-k="' + esc(r.key) + '">' + Object.keys(H).map(function (h) { return '<option' + (h === r.hf ? ' selected' : '') + '>' + esc(h) + '</option>'; }).join('') + '</select>'; };
@@ -24000,17 +24015,188 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
         '<td><small>' + esc(r.why || '') + '</small>' + (r.vb && r.vb.so ? '<small class="faint" style="display:block">Văn bản: ' + esc(r.vb.so) + (r.vb.ky ? ' ký ' + dcVn(r.vb.ky) : '') + '</small>' : '') + (miss.length && r.on ? '<small class="bad" style="display:block">Thiếu: ' + esc(miss.join(', ')) + '</small>' : '') + '</td>' +
         '<td class="c"><button class="btn btn-sm btn-ghost" data-act="dctg-del" data-id="' + esc(r.key) + '" title="Bỏ dòng" aria-label="Bỏ dòng">' + ic('trash', 14) + '</button></td></tr>';
     }).join('') : '<tr><td></td><td colspan="8" class="faint">Không có</td></tr>'); };
-    var tbl = '<div class="card card-pad"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 8px"><h3 style="margin:0">Danh sách cần khai ' + bhYmTxt(ym).toLowerCase() + '</h3><div class="link-row" style="margin:0"><button class="btn btn-sm" data-act="dctg-add">' + ic('td_plus', 14) + 'Thêm người</button><button class="btn btn-sm" data-act="dctg-re">Lấy lại gợi ý</button>' + (G.auto ? '<button class="btn btn-sm" data-act="dctg-save">Lưu danh sách</button>' : '') + '</div></div>' +
+    var tbl = '<div class="card card-pad"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 8px"><h3 style="margin:0">Danh sách cần khai ' + bhYmTxt(ym).toLowerCase() + '</h3><div class="link-row" style="margin:0"><button class="btn btn-sm" data-act="dctg-add">' + ic('td_plus', 14) + 'Thêm người</button><button class="btn btn-sm" data-act="dctg-re">Lấy lại gợi ý</button>' + (G.auto ? '<button class="btn btn-sm" data-act="dctg-save">Lưu danh sách</button>' : '') + '<button class="btn btn-sm" data-act="dctg-xlsx">' + ic('dl', 14) + 'Tải danh sách Excel</button></div></div>' +
       '<div class="tbl-wrap"><table class="tbl dct-t"><thead><tr><th class="c">Khai</th><th>Họ và tên</th><th>Hình thức</th><th>Phương án</th><th>Từ tháng</th><th class="r">Tiền lương</th><th class="r">Phụ cấp</th><th>Căn cứ</th><th></th></tr></thead><tbody>' + grp('tang') + grp('giam') + grp('dc') + '</tbody></table></div>' +
       '<p class="lg-law" style="margin:8px 0 0">Gợi ý so trạng thái cuối ' + bhYmTxt(ym).toLowerCase() + ' với cuối tháng trước: HĐLĐ còn hiệu lực từ 1 tháng (không tính thử việc, cộng tác viên), nghỉ việc, mức đóng = lương cơ bản + trợ cấp cố định theo HĐ, phụ lục, lịch sử lương. Nghỉ ốm, thai sản, không lương từ 14 ngày làm việc trong tháng phần mềm chưa tự nhận – bấm <b>Thêm người</b> để khai (phương án OF, TS, KL / ON). Sửa ô nào là danh sách được lưu.</p></div>';
-    var out = '<div class="card card-pad"><h3 style="margin:0 0 8px">Nạp vào phần mềm kê khai BHXH</h3>' +
-      '<div class="dct-efy"><div><b>EFY-eBHXH</b> – hồ sơ <b>600</b> Báo tăng, báo giảm, điều chỉnh đóng BHXH, BHYT, BHTN, BHTNLĐ, BNN' +
-      (efy ? '<p class="faint" style="margin:4px 0 0">File mẫu: ' + esc(efy.ten) + '.xlsx · tải lên ' + esc(efy.at) + ' · <a href="#" data-act="dctg-efy-up">Đổi file mẫu</a> · <a href="#" data-act="dctg-efy-del">Xóa</a></p>' : '<p class="faint" style="margin:4px 0 0">Chưa có file mẫu. Trong EFY: mở hồ sơ 600 → bấm <b>Lấy file mẫu</b> → tải file đó lên đây (1 lần, dùng cho các tháng sau).</p>') + '</div>' +
-      '<div class="link-row" style="margin:0">' + (efy ? '<button class="btn btn-primary" data-act="dctg-efy">' + ic('dl', 14) + 'Tải file nạp EFY</button>' : '<button class="btn btn-primary" data-act="dctg-efy-up">' + ic('up', 14) + 'Tải file mẫu EFY lên</button>') + '</div></div>' +
-      '<ol class="dct-steps"><li>Bấm <b>Tải file nạp EFY</b>: phần mềm điền các dòng đã tích vào đúng sheet D02-LT-TANG / D02-LT-GIAM / D02-LT-DIEUCHINH và bảng kê hồ sơ D01-TS của file mẫu.</li><li>Trong EFY, hồ sơ 600 tháng ' + dcMy(ym) + ' → <b>Nạp file mẫu</b> → chọn file vừa tải → kiểm tra các ô tô đỏ (nơi khai sinh, nơi KCB…) → <b>Xuất tờ khai</b>: EFY tự sinh D02-LT và các tờ khai kèm theo.</li><li>Nộp xong bấm <b>Đánh dấu đã nộp</b> ở đây; tháng sau đối chiếu lại bằng C12.</li></ol>' +
-      '<div class="link-row" style="margin:10px 0 0;justify-content:space-between"><span class="faint" style="font-size:13px">Dùng phần mềm kê khai khác: tải danh sách Excel để nhập tay.</span><span class="link-row" style="margin:0"><button class="btn btn-sm" data-act="dctg-xlsx">' + ic('dl', 14) + 'Tải danh sách Excel</button>' + (G.nop ? '<button class="btn btn-sm" data-act="dctg-unnop">Bỏ đánh dấu đã nộp</button>' : '<button class="btn btn-sm" data-act="dctg-nop">' + ic('check', 14) + 'Đánh dấu đã nộp</button>') + '</span></div></div>';
-    return pageHead('Báo tăng, giảm, điều chỉnh', 'Danh sách người cần báo tăng, giảm, điều chỉnh mức đóng BHXH ' + bhYmTxt(ym).toLowerCase() + ' của <b>' + esc(shortUnit(u.name)) + '</b> và file nạp vào phần mềm kê khai BHXH.') + bar + kpi + tbl + out;
+    var out = kk === 'cong' ? dcTkCard(u, ym) : kk === 'pm' ? dcPmCard(u, ym, G) : '<div class="notice">' + ic('info') + '<div>Chọn <b>cách kê khai</b> ở trên để xem bước tiếp theo: kê khai trên phần mềm kê khai BHXH đơn vị đang dùng, hoặc lập tờ khai D02-LT ngay trên phần mềm này để nộp qua cổng dịch vụ công BHXH.</div></div>';
+    return pageHead('Báo tăng, giảm, điều chỉnh', 'Danh sách người cần báo tăng, giảm, điều chỉnh mức đóng BHXH ' + bhYmTxt(ym).toLowerCase() + ' của <b>' + esc(shortUnit(u.name)) + '</b> – kê khai trên phần mềm kê khai BHXH hoặc lập tờ khai D02-LT nộp qua cổng dịch vụ công.') + bar + how + kpi + tbl + out;
   };
+  // 03/12/2026 15:43 (anh): 2 cách kê khai – phần mềm kê khai bên thứ ba (EFY, AMIS…) hoặc tự lập tờ khai nộp qua cổng dịch vụ công BHXH; bỏ tải / nạp file mẫu EFY
+  var DC_KK = { pm: ['Dùng phần mềm kê khai BHXH', 'EFY-eBHXH, MISA AMIS BHXH, VNPT, Viettel, BKAV… – kê khai ngay trên phần mềm đó theo danh sách dưới đây'], cong: ['Nộp qua cổng dịch vụ công BHXH', 'Lập tờ khai D02-LT theo mẫu ngay trên phần mềm này: sửa như Excel, tải file, in, lưu bản đã nộp'] };
+  function dcKk(u) { return bhW(u).cfg.kk || ''; }
+  function dcPmCard(u, ym, G) {
+    return '<div class="card card-pad"><h3 style="margin:0 0 6px">Kê khai trên phần mềm kê khai BHXH</h3>' +
+      '<ol class="dct-steps"><li>Mở hồ sơ <b>báo tăng, báo giảm, điều chỉnh đóng BHXH, BHYT, BHTN</b> của phần mềm (EFY-eBHXH: hồ sơ 600; phần mềm khác: hồ sơ lập danh sách D02-LT), kỳ ' + dcMy(ym) + '.</li>' +
+      '<li>Chọn từng người theo danh sách trên: hình thức, phương án, từ tháng, tiền lương, phụ cấp, số và ngày ký hợp đồng / văn bản căn cứ. Cần bản để đối chiếu khi nhập: bấm <b>Tải danh sách Excel</b>.</li>' +
+      '<li>Phần mềm kê khai tự sinh tờ khai D02-LT và các tờ khai kèm theo → ký số, nộp. Xong bấm <b>Đánh dấu đã nộp</b> ở đây; tháng sau đối chiếu bằng thông báo C12.</li></ol>' +
+      '<div class="link-row" style="margin:10px 0 0;justify-content:flex-end"><button class="btn btn-sm" data-act="dctg-xlsx">' + ic('dl', 14) + 'Tải danh sách Excel</button>' + (G.nop ? '<button class="btn btn-sm" data-act="dctg-unnop">Bỏ đánh dấu đã nộp</button>' : '<button class="btn btn-sm btn-primary" data-act="dctg-nop">' + ic('check', 14) + 'Đánh dấu đã nộp</button>') + '</div></div>';
+  }
+
+  /* ---------- Tờ khai D02-LT (Danh sách tham gia, điều chỉnh đóng BHXH, BHYT, BHTN – QĐ 366/QĐ-BHXH ngày 29/4/2026)
+     u.bh.tk = [{ id, ym, so, ngay, ky, info: { ten, ma }, rows: [[21 cột A, B, 1–19]], tao, sua, tt: 'nhap'|'nop', nop: { ngay, ma, nguoi, ghi, at } }] · bản đã nộp: kho 'bhtk', ref = id */
+  var DC_TK_N = 21;
+  function dcTkW(u) { var B = bhW(u); B.tk = B.tk || []; return B.tk; }
+  function dcTkById(u, id) { return dcTkW(u).filter(function (x) { return x.id === id; })[0]; }
+  function dcTkFiles(u, X) { return KHO.meta.filter(function (m) { return m.u === u.id && m.kho === 'bhtk' && m.ref === X.id; }); }
+  function dcPaTxt(r) { if (r.k === 'dc' && /mức đóng/.test(r.hf || '')) return (/Giảm/.test(r.hf) ? 'Điều chỉnh giảm' : 'Điều chỉnh tăng') + ' tiền lương đóng'; var s = String(r.pa || ''), i = s.indexOf('-'); return i > 0 ? s.slice(i + 1).trim() : s || r.hf || ''; }
+  function dcTkRow(u, r) {
+    var a = new Array(DC_TK_N).fill(''), g = r.k === 'giam', t = String(r.hdLoai || ''), vb = r.vb || (r.k === 'tang' && r.hdSo ? { so: r.hdSo, ky: r.hdKy, hl: r.hdTu, loai: 'Hợp đồng lao động' } : null);
+    a[1] = r.name || ''; a[2] = r.bhxh || ''; a[3] = r.ns ? dcVn(r.ns) : ''; a[4] = [r.cv, r.pb].filter(Boolean).join(', ');
+    if (!g) { a[5] = r.luong || ''; a[10] = r.pc || ''; a[11] = /không xác định/i.test(t) ? 'x' : ''; a[12] = /xác định thời hạn/i.test(t) && !/không/i.test(t) ? 'x' : ''; a[13] = /khác/i.test(t) ? 'x' : ''; a[14] = vb && (vb.hl || vb.ky) ? dcVn(vb.hl || vb.ky) : r.hdTu ? dcVn(r.hdTu) : ''; }
+    a[15] = dcMy(r.tu); a[18] = g ? 'Bản điện tử' : ''; a[19] = dcPaTxt(r);
+    a[20] = r.note || (g ? r.why || '' : vb && vb.so ? (vb.loai || 'Văn bản') + ' số ' + vb.so + (vb.ky ? ' ngày ' + dcVn(vb.ky) : '') : '');
+    return a;
+  }
+  function dcTkFrom(u, L) { var o = { tang: 0, giam: 1, dc: 2 }; return L.slice().sort(function (x, y) { return o[x.k] - o[y.k]; }).map(function (r, i) { var a = dcTkRow(u, r); a[0] = i + 1; return a; }); }
+  function dcTkNum(i) { return i === 5 || i === 10; }
+  function dcTkVal(v, i) { return dcTkNum(i) && v !== '' && v != null && !isNaN(v) ? fmtInt(v) : v == null ? '' : String(v); }
+  function dcTkHead(wide) {
+    var th = function (t, cs, rs, w) { return '<th' + (cs > 1 ? ' colspan="' + cs + '"' : '') + (rs > 1 ? ' rowspan="' + rs + '"' : '') + (w && wide ? ' style="min-width:' + w + 'px"' : '') + '>' + esc(t) + '</th>'; };
+    return '<tr>' + th('STT', 1, 3, 34) + th('Họ và tên', 1, 3, 150) + th('Mã số BHXH', 1, 3, 96) + th('Ngày/ tháng/ năm sinh', 1, 3, 90) + th('Chức vụ, chức danh nghề, nghề nghiệp, nơi làm việc', 1, 3, 170) + th('Tiền lương', 6) + th('Loại HĐLĐ', 3) + th('Ngày Quyết định, HĐLĐ, HĐLV có hiệu lực', 1, 3, 90) + th('Từ tháng/ năm', 1, 3, 70) + th('Đến tháng/ năm', 1, 3, 70) + th('Nơi đăng ký KCB ban đầu', 1, 3, 120) + th('Hình thức nhận kết quả', 1, 3, 96) + th('Loại tăng, giảm, điều chỉnh', 1, 3, 180) + th('Ghi chú', 1, 3, 170) + '</tr>' +
+      '<tr>' + th('Hệ số lương/ Tiền lương', 1, 2, 100) + th('Hệ số chênh lệch bảo lưu', 1, 2, 60) + th('Phụ cấp', 3) + th('Các khoản phụ cấp lương và thu nhập bổ sung', 1, 2, 100) + th('Không xác định thời hạn', 1, 2, 54) + th('Xác định thời hạn', 1, 2, 54) + th('HĐ, thỏa thuận khác', 1, 2, 54) + '</tr>' +
+      '<tr>' + th('Chức vụ', 1, 1, 54) + th('Thâm niên VK (%)', 1, 1, 54) + th('Thâm niên nghề (%)', 1, 1, 54) + '</tr>' +
+      '<tr class="bn-num">' + ['A', 'B'].concat(Array.from({ length: 19 }, function (x, i) { return i + 1; })).map(function (t) { return '<th>' + t + '</th>'; }).join('') + '</tr>';
+  }
+  function dcTkNgay(iso) { return iso ? 'ngày ' + p2(+iso.slice(8, 10)) + ' tháng ' + p2(+iso.slice(5, 7)) + ' năm ' + iso.slice(0, 4) : 'ngày … tháng … năm …'; }
+  function dcTkName(u, X, ext) { return HR.stripAcc('D02-LT ' + dcMy(X.ym).replace('/', '-') + ' ' + shortUnit(u.name) + (X.so ? ' so ' + X.so : '')).replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '') + '.' + ext; }
+  function dcTkCard(u, ym) {
+    var on = dcTgOn(u), all = dcTkW(u).slice().sort(function (a, b) { return cmp(b.ym, a.ym) || cmp(b.tao, a.tao); }), cur = all.filter(function (x) { return x.ym === ym; }).length;
+    var noBh = on.filter(function (r) { return r.k === 'tang' && !/^\d{10}$/.test(r.bhxh || ''); });
+    var row = function (X) { var nf = dcTkFiles(u, X).length;
+      return '<tr' + (X.ym === ym ? ' class="cur"' : '') + '><td><button class="lnk" data-act="dctk-ed" data-id="' + esc(X.id) + '"><b>D02-LT ' + esc(dcMy(X.ym)) + '</b></button><small class="faint" style="display:block">Số ' + esc(X.so || '…') + ' · ' + (X.ngay ? dcVn(X.ngay) : 'chưa ghi ngày') + '</small></td><td class="c">' + (X.rows || []).length + '</td>' +
+        '<td>' + (X.tt === 'nop' ? '<span class="tag tag-ok">Đã nộp ' + esc(dcVn(X.nop.ngay)) + '</span>' + (X.nop.ma ? '<small class="faint" style="display:block">Mã hồ sơ ' + esc(X.nop.ma) + '</small>' : '') : '<span class="tag tag-warn">Đang soạn</span>') + '<small class="faint" style="display:block">' + esc(X.sua ? 'sửa ' + X.sua : 'lập ' + (X.tao || '')) + '</small></td>' +
+        '<td class="c">' + (nf ? '<button class="lnk" data-act="dctk-kho" data-id="' + esc(X.id) + '">' + nf + ' file</button>' : '—') + '</td>' +
+        '<td><span class="link-row" style="margin:0;justify-content:flex-end;flex-wrap:nowrap"><button class="btn btn-sm" data-act="dctk-ed" data-id="' + esc(X.id) + '">Sửa</button><button class="btn btn-sm" data-act="dctk-pr" data-id="' + esc(X.id) + '">' + ic('td_print', 14) + 'In</button><button class="btn btn-sm" data-act="dctk-xl" data-id="' + esc(X.id) + '">' + ic('dl', 14) + 'Excel</button><button class="btn btn-sm' + (X.tt === 'nop' ? '' : ' btn-primary') + '" data-act="dctk-nop" data-id="' + esc(X.id) + '">' + (X.tt === 'nop' ? 'Thông tin nộp' : 'Đã nộp') + '</button><button class="btn btn-sm btn-ghost" data-act="dctk-del" data-id="' + esc(X.id) + '" title="Xóa tờ khai" aria-label="Xóa tờ khai">' + ic('trash', 14) + '</button></span></td></tr>'; };
+    return '<div class="card card-pad"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin:0 0 8px"><div><h3 style="margin:0">Tờ khai D02-LT nộp qua cổng dịch vụ công BHXH</h3><p class="faint" style="margin:2px 0 0;font-size:13px">Danh sách tham gia, điều chỉnh đóng BHXH, BHYT, BHTN – Mẫu D02-LT ban hành kèm Quyết định 366/QĐ-BHXH ngày 29/4/2026</p></div>' +
+      '<span class="link-row" style="margin:0"><button class="btn btn-sm" data-act="dctk-new" data-id="trong">Lập bản trống</button><button class="btn btn-sm btn-primary" data-act="dctk-new" data-id="ds"' + (on.length ? '' : ' disabled') + '>' + ic('td_plus', 14) + 'Lập tờ khai ' + dcMy(ym) + ' từ ' + on.length + ' dòng đã tích</button></span></div>' +
+      (noBh.length ? '<div class="notice warn" style="margin:0 0 10px">' + ic('info') + '<div><b>' + noBh.length + ' người báo tăng chưa có mã số BHXH</b> (' + esc(noBh.map(function (r) { return r.name; }).join(', ')) + '): nộp kèm <b>Tờ khai TK1-TS</b> do người lao động kê khai. Phần mềm chưa có mẫu TK1-TS – lấy mẫu trên cổng dịch vụ công BHXH.</div></div>' : '') +
+      (cur ? '' : '<p class="muted" style="margin:0 0 8px">Chưa có tờ khai ' + bhYmTxt(ym).toLowerCase() + '.</p>') +
+      (all.length ? '<div class="tbl-wrap"><table class="tbl dctk-t"><thead><tr><th>Tờ khai đã lập</th><th class="c">Số người</th><th>Tình trạng</th><th class="c">Bản đã nộp</th><th></th></tr></thead><tbody>' + all.map(row).join('') + '</tbody></table></div>' : '') +
+      '<ol class="dct-steps"><li><b>Lập tờ khai</b> từ các dòng đã tích ở danh sách trên (hoặc bản trống) → sửa từng ô như Excel: số, ngày lập, mã đơn vị, nơi đăng ký KCB ban đầu, hình thức nhận kết quả, loại tăng giảm…</li><li><b>Tải Excel</b> đúng bố cục mẫu D02-LT (danh sách từ dòng 18 như file mẫu) để nộp trên cổng dịch vụ công BHXH bằng chữ ký số, hoặc <b>In</b> để ký, đóng dấu khi nộp bản giấy.</li><li>Nộp xong bấm <b>Đã nộp</b>: ghi ngày nộp, mã hồ sơ, tải biên nhận / bản đã ký lên để lưu. Tháng sau đối chiếu bằng thông báo C12.</li></ol></div>';
+  }
+  function dcTkInfo0(u) { var c = typeof coInfo === 'function' ? coInfo(u) : {}; return { ten: (c && c.ten) || u.name.replace(/\s*\(dữ liệu mẫu\)\s*$/i, ''), ma: bhW(u).cfg.maDv || '' }; }
+  function dcTkEdit(u, X, isNew) {
+    var dirty = !!isNew, I = X.info = X.info || dcTkInfo0(u);
+    var fi = function (k, t, w, v, ph) { return '<div class="field" style="flex:' + w + '"><label for="dkI_' + k + '">' + t + '</label><input class="input" id="dkI_' + k + '" data-dki="' + k + '" value="' + esc(v || '') + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + '></div>'; };
+    var body = '<div class="bn-ginfo">' + fi('ten', 'Tên đơn vị', 2.4, I.ten) + fi('ma', 'Mã đơn vị BHXH', 0.9, I.ma) + fi('so', 'Số tờ khai', 0.7, X.so, 'vd 01/2027') + fi('ngay', 'Ngày lập', 0.8, X.ngay ? dcVn(X.ngay) : '', 'dd/mm/yyyy') + fi('ky', 'Người ký (đơn vị lập danh sách)', 1.4, X.ky) + '</div>' +
+      '<div class="bn-gbar"><button type="button" class="btn btn-sm" id="dkAdd">+ Thêm dòng</button><button type="button" class="btn btn-sm" id="dkRe">Lấy lại từ danh sách ' + dcMy(X.ym) + '</button><span class="faint">Cột 10–12 (loại HĐLĐ) gõ x. Tiền lương ghi bằng đồng. Cột 14 ghi tháng/năm (mm/yyyy).</span></div>' +
+      '<div class="bn-gw"><table class="bn-g bn-ge dc-tkg"><thead>' + dcTkHead(true) + '</thead><tbody id="dkB"></tbody></table></div>' +
+      '<div class="link-row nv-foot"><span class="faint" id="dkSt"></span><span class="link-row" style="margin:0"><button class="btn" data-close>Đóng</button><button class="btn" id="dkPr">' + ic('td_print', 15) + 'In</button><button class="btn" id="dkXl">' + ic('dl', 15) + 'Tải Excel (.xlsx)</button><button class="btn btn-primary" id="dkOk">Lưu</button></span></div>';
+    var m = modal((isNew ? 'Lập' : 'Sửa') + ' tờ khai D02-LT ' + dcMy(X.ym), shortUnit(u.name) + ' · Danh sách tham gia, điều chỉnh đóng BHXH, BHYT, BHTN', body);
+    m.querySelector('.modal').classList.add('bn-mg');
+    function draw() { $('#dkB', m).innerHTML = X.rows.map(function (r, ri) { return '<tr data-r="' + ri + '">' + r.map(function (v, i) { return '<td class="' + (i === 0 ? 'bn-stt' : '') + '">' + (i === 0 ? '<span>' + (ri + 1) + '</span><button type="button" class="bn-rx" data-rx="' + ri + '" title="Xóa dòng" aria-label="Xóa dòng">×</button>' : '<input data-c="' + i + '" value="' + esc(dcTkVal(v, i)) + '"' + (i >= 11 && i <= 13 ? ' maxlength="1"' : '') + '>') + '</td>'; }).join('') + '</tr>'; }).join(''); $('#dkSt', m).textContent = X.rows.length + ' người' + (X.sua ? ' · lưu lần cuối ' + X.sua : ''); }
+    function read() {
+      $$('[data-dki]', m).forEach(function (i) { var k = i.getAttribute('data-dki'), v = i.value.trim(); if (k === 'ten' || k === 'ma') I[k] = v; else if (k === 'ngay') X.ngay = v ? HR.parseVn(v) || X.ngay || '' : ''; else X[k] = v; });
+      $$('#dkB tr', m).forEach(function (tr) { var ri = +tr.getAttribute('data-r'), r = X.rows[ri]; $$('input[data-c]', tr).forEach(function (inp) { var c = +inp.getAttribute('data-c'), v = inp.value.trim(); r[c] = dcTkNum(c) && /^[\d.]+$/.test(v) ? +v.replace(/\./g, '') : v; }); r[0] = ri + 1; });
+    }
+    draw();
+    m.addEventListener('input', function (e) { if (e.target.matches('input')) dirty = true; });
+    m.addEventListener('click', function (e) { var x = e.target.closest('[data-rx]'); if (!x) return; read(); X.rows.splice(+x.getAttribute('data-rx'), 1); dirty = true; draw(); });
+    $('#dkAdd', m).onclick = function () { read(); var r = new Array(DC_TK_N).fill(''); r[15] = dcMy(X.ym); X.rows.push(r); dirty = true; draw(); var last = $('#dkB tr:last-child input[data-c="1"]', m); if (last) last.focus(); };
+    $('#dkRe', m).onclick = function () { confirmBox('Lấy lại từ danh sách ' + dcMy(X.ym) + '?', 'Các dòng trong tờ khai được thay bằng các dòng đang tích ở danh sách cần khai ' + bhYmTxt(X.ym).toLowerCase() + '; các ô đã sửa tay sẽ mất.', 'Lấy lại', function () { var L = dcTkOnYm(u, X.ym); X.rows = dcTkFrom(u, L); dirty = true; draw(); toast('Đã lấy lại ' + X.rows.length + ' dòng', 'ok'); }); };
+    function save(q) {
+      read(); var ng = $('#dkI_ngay', m).value.trim(); if (ng && !HR.parseVn(ng)) { toast('Ngày lập chưa đúng', 'err', 'Nhập dd/mm/yyyy.'); return false; }
+      if (I.ma && !bhW(u).cfg.maDv) bhW(u).cfg.maDv = I.ma;
+      X.sua = nowVn(); if (dcTkW(u).indexOf(X) < 0) dcTkW(u).push(X); dcSave(u, (isNew ? 'lập' : 'sửa') + ' tờ khai D02-LT ' + dcMy(X.ym) + ' (' + X.rows.length + ' người)'); isNew = false; dirty = false; if (!q) toast('Đã lưu tờ khai', 'ok'); draw(); return true;
+    }
+    $('#dkOk', m).onclick = function () { save(); };
+    $('#dkXl', m).onclick = function () { if (save(true)) dcTkXlsx(u, X); };
+    $('#dkPr', m).onclick = function () { if (save(true)) dcTkPrint(u, X); };
+    m.guard = function () { if (!dirty) { m.guard = null; m.close(); render(); return false; } confirmBox('Đóng mà không lưu?', 'Các thay đổi chưa lưu sẽ mất.', 'Đóng không lưu', function () { m.guard = null; m.close(); render(); }); return false; };
+  }
+  function dcTkOnYm(u, ym) { var W = dcTgW(u), G = W[ym] || (PS.dctg && PS.dctg.ym === ym && PS.dctg._tmp && PS.dctg._tmp.auto ? PS.dctg._tmp : { rows: dcSuggest(u, ym) }); return (G.rows || []).filter(function (r) { return r.on; }); }
+  function dcTkPrintHtml(u, X) {
+    var I = X.info || {};
+    return '<p><b>Tên đơn vị: ' + esc(I.ten || '……') + '</b></p><p><b>Mã đơn vị: ' + esc(I.ma || '……') + '</b></p>' +
+      '<p style="text-align:center;font-weight:bold;font-size:13pt;margin-top:8pt">DANH SÁCH THAM GIA, ĐIỀU CHỈNH ĐÓNG BẢO HIỂM XÃ HỘI, BẢO HIỂM Y TẾ, BẢO HIỂM THẤT NGHIỆP</p><p style="text-align:center">Số: ' + esc(X.so || '…/………') + '; ' + dcTkNgay(X.ngay) + '</p>' +
+      '<table class="pli">' + dcTkHead(false).replace(/<th([^>]*)>/g, '<td$1><b>').replace(/<\/th>/g, '</b></td>') + (X.rows || []).map(function (r) { return '<tr class="r">' + r.map(function (v, i) { return '<td' + (i === 1 || i === 4 || i === 19 || i === 20 ? ' class="l"' : '') + '>' + esc(dcTkVal(v, i)) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>' +
+      '<table class="bl" style="margin-top:10pt"><tr><td style="width:40%"></td><td style="text-align:center"><b>ĐƠN VỊ LẬP DANH SÁCH</b><br><i>(Ký, ghi rõ họ tên, đóng dấu)</i><br><br><br><br><b>' + esc(X.ky || '') + '</b></td></tr></table>';
+  }
+  function dcTkPrint(u, X) {
+    var w = window.open('', '_blank'); if (!w) { toast('Trình duyệt chặn cửa sổ in', 'err', 'Cho phép cửa sổ bật lên rồi bấm lại, hoặc dùng Tải Excel.'); return; }
+    w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>' + esc('D02-LT ' + dcMy(X.ym) + ' – ' + shortUnit(u.name)) + '</title><style>@page{size:A4 landscape;margin:1.2cm}body{font-family:"Times New Roman",serif;font-size:12pt;line-height:1.3;color:#000}p{margin:0 0 3pt}table{border-collapse:collapse;width:100%;margin:4pt 0}td{border:1px solid #000;padding:2pt 3pt;vertical-align:middle}table.bl td{border:none}.pli td{font-size:8pt;text-align:center;word-wrap:break-word}.pli td.l{text-align:left}.pli tr.r td:nth-child(2){min-width:2.6cm}</style></head><body>' + dcTkPrintHtml(u, X) + '<script>setTimeout(function(){window.print()},300)<\/script></body></html>');
+    w.document.close(); log('BHXH (' + u.name + '): in tờ khai D02-LT ' + dcMy(X.ym));
+  }
+  // Excel đúng bố cục file mẫu D02-LT (QĐ 366): tiêu đề dòng 1–5, mục A ẩn dòng 6–12, tiêu đề bảng 14–16, số cột 17, danh sách từ dòng 18
+  function dcTkXlsx(u, X) {
+    var I = X.info || {}, cells = {}, merges = [], hts = {}, hid = {}, rows0 = X.rows || [];
+    var col = function (n) { var s = ''; n++; while (n > 0) { var q = (n - 1) % 26; s = String.fromCharCode(65 + q) + s; n = Math.floor((n - 1) / 26); } return s; };
+    var put = function (r, c, v, s) { cells[r + ':' + c] = { v: v, s: s || 0 }; }, mg = function (r1, c1, r2, c2) { merges.push(col(c1) + r1 + ':' + col(c2) + r2); };
+    var xe = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ''); };
+    // styles: 1 đậm trái, 2 thường giữa, 3 đậm 13 giữa, 4 thường trái, 5 đậm trái (mục), 6 viền đậm giữa, 7 viền giữa, 8 viền trái, 9 viền số, 10 nghiêng giữa, 11 đậm giữa
+    put(1, 0, 'Tên đơn vị: ' + (I.ten || '....................................'), 1); put(2, 0, 'Mã đơn vị: ' + (I.ma || '........................'), 1);
+    put(4, 0, 'DANH SÁCH THAM GIA, ĐIỀU CHỈNH ĐÓNG BẢO HIỂM XÃ HỘI, BẢO HIỂM Y TẾ, BẢO HIỂM THẤT NGHIỆP', 3); mg(4, 0, 4, 20);
+    put(5, 0, 'Số: ' + (X.so || '      /………') + '; ' + dcTkNgay(X.ngay), 2); mg(5, 0, 5, 20);
+    [[6, 'A. Đơn vị/Tổ chức quản lý người tham gia', 5], [7, '1. Mã đơn vị: ' + (I.ma || '……………….') + '; 2. Tên đơn vị: ' + (I.ten || '……………'), 4], [8, '3. Địa chỉ liên hệ: ……………………; 4. Địa chỉ thư điện tử: ……………; 5. Số điện thoại liên hệ: ……………', 4], [9, '6. Người đại diện: ……………; 7. Số định danh cá nhân: ……………', 4], [10, '8. Loại hình đơn vị: ……………; 9. Ngành nghề sản xuất, kinh doanh chính: ……………; 10. Phương thức đóng: ……………', 4], [11, '11. Đối tượng tham gia: ……………; 12. Đăng ký tham gia tại BHXH: ……………', 4], [12, 'B. Danh sách người tham gia', 5]].forEach(function (x) { put(x[0], 0, x[1], x[2]); hid[x[0]] = 1; });
+    var H = function (r, c, t, r2, c2) { put(r, c, t, 6); for (var i = r; i <= (r2 || r); i++) for (var j = c; j <= (c2 || c); j++) if (i !== r || j !== c) put(i, j, '', 6); if ((r2 && r2 !== r) || (c2 && c2 !== c)) mg(r, c, r2 || r, c2 || c); };
+    ['STT', 'Họ và tên', 'Mã số BHXH', 'Ngày/ tháng/ năm  sinh', 'Chức vụ, chức danh nghề, nghề nghiệp, nơi làm việc'].forEach(function (t, i) { H(14, i, t, 16, i); });
+    H(14, 5, 'Tiền lương', 14, 10); H(15, 5, 'Hệ số lương/ Tiền lương', 16, 5); H(15, 6, 'Hệ số chênh lệch bảo lưu', 16, 6); H(15, 7, 'Phụ cấp', 15, 9); H(16, 7, 'Chức vụ'); H(16, 8, 'Thâm niên VK (%)'); H(16, 9, 'Thâm niên nghề (%)'); H(15, 10, 'Các khoản phụ cấp lương và thu nhập bổ sung', 16, 10);
+    H(14, 11, 'Loại HĐLĐ', 14, 13); H(15, 11, 'Không xác định thời hạn', 16, 11); H(15, 12, 'Xác định thời hạn', 16, 12); H(15, 13, 'HĐ, thỏa thuận khác', 16, 13);
+    ['Ngày Quyết định, HĐLĐ, HĐLV có hiệu lực', 'Từ\ntháng/ năm', 'Đến\ntháng/ năm', 'Nơi đăng ký KCB ban đầu', 'Hình thức nhận kết quả', 'Loại tăng, giảm, điều chỉnh', 'Ghi chú'].forEach(function (t, i) { H(14, 14 + i, t, 16, 14 + i); });
+    ['A', 'B'].concat(Array.from({ length: 19 }, function (x, i) { return i + 1; })).forEach(function (t, c) { put(17, c, t, 7); });
+    var r = 18; rows0.forEach(function (row, ri) { for (var c2 = 0; c2 < DC_TK_N; c2++) { var v = c2 === 0 ? ri + 1 : row[c2], num = (c2 === 0 || dcTkNum(c2)) && v !== '' && v != null && !isNaN(v); put(r, c2, num ? +v : v == null ? '' : String(v), num ? (c2 === 0 ? 7 : 9) : (c2 === 1 || c2 === 4 || c2 === 19 || c2 === 20 ? 8 : 7)); } r++; });
+    if (!rows0.length) { for (var c4 = 0; c4 < DC_TK_N; c4++) put(r, c4, '', 7); r++; }
+    r += 1; put(r, 8, 'ĐƠN VỊ LẬP DANH SÁCH', 11); mg(r, 8, r, 20); put(r + 1, 8, '(Ký, ghi rõ họ tên, đóng dấu)', 10); mg(r + 1, 8, r + 1, 20); if (X.ky) { put(r + 5, 8, X.ky, 11); mg(r + 5, 8, r + 5, 20); } var maxR = r + 5;
+    hts[4] = 22; hts[14] = 30; hts[15] = 42; hts[16] = 54;
+    var W = [5, 22, 12, 11, 24, 13, 8, 8, 8, 8, 13, 9, 9, 9, 12, 9, 9, 16, 11, 26, 22], out = [];
+    for (var ri2 = 1; ri2 <= maxR; ri2++) { var cs = []; for (var cc = 0; cc < DC_TK_N; cc++) { var o = cells[ri2 + ':' + cc]; if (!o) continue; var ref = col(cc) + ri2; if (o.v === '' || o.v == null) cs.push('<c r="' + ref + '" s="' + o.s + '"/>'); else if (typeof o.v === 'number') cs.push('<c r="' + ref + '" s="' + o.s + '"><v>' + o.v + '</v></c>'); else cs.push('<c r="' + ref + '" s="' + o.s + '" t="inlineStr"><is><t xml:space="preserve">' + xe(o.v) + '</t></is></c>'); } if (cs.length || hts[ri2] || hid[ri2]) out.push('<row r="' + ri2 + '"' + (hts[ri2] ? ' ht="' + hts[ri2] + '" customHeight="1"' : '') + (hid[ri2] ? ' hidden="1"' : '') + '>' + cs.join('') + '</row>'); }
+    var sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" zoomScale="85"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>' + W.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols><sheetData>' + out.join('') + '</sheetData><mergeCells count="' + merges.length + '">' + merges.map(function (z) { return '<mergeCell ref="' + z + '"/>'; }).join('') + '</mergeCells><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>';
+    var B1 = '<border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/><diagonal/></border>', al = function (h, w) { return '<alignment horizontal="' + h + '" vertical="center"' + (w ? ' wrapText="1"' : '') + '/>'; };
+    var styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0"/></numFmts><fonts count="4"><font><sz val="11"/><name val="Times New Roman"/></font><font><b/><sz val="11"/><name val="Times New Roman"/></font><font><b/><sz val="13"/><name val="Times New Roman"/></font><font><i/><sz val="11"/><name val="Times New Roman"/></font></fonts>' +
+      '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>' + B1 + '</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="12">' +
+      '<xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>' + '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" applyFont="1" applyAlignment="1">' + al('left') + '</xf>' + '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" applyAlignment="1">' + al('center', 1) + '</xf>' + '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" applyFont="1" applyAlignment="1">' + al('center', 1) + '</xf>' +
+      '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" applyAlignment="1">' + al('left') + '</xf>' + '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" applyFont="1" applyAlignment="1">' + al('left') + '</xf>' + '<xf numFmtId="0" fontId="1" fillId="0" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1">' + al('center', 1) + '</xf>' + '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" applyBorder="1" applyAlignment="1">' + al('center', 1) + '</xf>' +
+      '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" applyBorder="1" applyAlignment="1">' + al('left', 1) + '</xf>' + '<xf numFmtId="164" fontId="0" fillId="0" borderId="1" applyNumberFormat="1" applyBorder="1" applyAlignment="1">' + al('right') + '</xf>' + '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" applyFont="1" applyAlignment="1">' + al('center') + '</xf>' + '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" applyFont="1" applyAlignment="1">' + al('center') + '</xf></cellXfs></styleSheet>';
+    var enc = function (s) { return fflate.strToU8(s); }, files = {
+      '[Content_Types].xml': enc('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'),
+      '_rels/.rels': enc('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'),
+      'xl/workbook.xml': enc('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="D02-LT" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">\'D02-LT\'!$14:$17</definedName></definedNames></workbook>'),
+      'xl/_rels/workbook.xml.rels': enc('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'),
+      'xl/styles.xml': enc(styles), 'xl/worksheets/sheet1.xml': enc(sheet) };
+    var blob = new Blob([fflate.zipSync(files, { level: 6 })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name = dcTkName(u, X, 'xlsx'), a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+    log('BHXH (' + u.name + '): tải tờ khai D02-LT ' + dcMy(X.ym) + ' – ' + name + ' (' + rows0.length + ' người)'); toast('Đã tạo ' + name, 'ok', 'Mở bằng Excel kiểm tra, rồi nộp trên cổng dịch vụ công BHXH hoặc in ký đóng dấu.');
+  }
+  function dcTkNop(u, X) {
+    var p = X.nop || {};
+    var body = '<div class="form-grid"><div class="field"><label for="dkNg">Ngày nộp</label>' + dateInput('dkNg', p.ngay || refDate()) + '</div><div class="field"><label for="dkMa">Mã hồ sơ / số biên nhận</label><input class="input" id="dkMa" value="' + esc(p.ma || '') + '" maxlength="80"></div>' +
+      '<div class="field"><label for="dkNg2">Người nộp</label><input class="input" id="dkNg2" value="' + esc(p.nguoi || (typeof ccUser === 'function' ? ccUser() : '')) + '" maxlength="80"></div><div class="field"><label for="dkGhi">Ghi chú</label><input class="input" id="dkGhi" value="' + esc(p.ghi || '') + '" maxlength="300"></div>' +
+      '<div class="field span2"><label>Biên nhận, bản đã ký / đã nộp (PDF, ảnh, Word, Excel – có thể tải sau)</label><label class="btn btn-sm" style="width:max-content">' + ic('up', 14) + 'Chọn file<input type="file" accept=".pdf,image/*,.doc,.docx,.xls,.xlsx" multiple hidden id="dkF"></label><span class="faint" id="dkFn"></span></div></div>' +
+      '<div class="link-row" style="justify-content:space-between;margin-top:14px"><span>' + (X.tt === 'nop' ? '<button class="btn btn-ghost" id="dkUn">Bỏ đánh dấu đã nộp</button>' : '') + '</span><span class="link-row" style="margin:0"><button class="btn" data-close>Hủy</button><button class="btn btn-primary" id="dkOk2">' + (X.tt === 'nop' ? 'Lưu' : 'Xác nhận đã nộp') + '</button></span></div>';
+    var m = modal(X.tt === 'nop' ? 'Thông tin nộp tờ khai' : 'Đánh dấu đã nộp tờ khai', 'D02-LT ' + dcMy(X.ym) + ' · ' + shortUnit(u.name), body), files = null;
+    $('#dkF', m).addEventListener('change', function () { files = this.files; $('#dkFn', m).textContent = files.length ? files.length + ' file: ' + Array.prototype.map.call(files, function (f) { return f.name; }).join(', ') : ''; });
+    var un = $('#dkUn', m); if (un) un.addEventListener('click', function () { X.tt = 'nhap'; X.nop = null; var W = dcTgW(u); if (W[X.ym] && !dcTkW(u).some(function (z) { return z.ym === X.ym && z.tt === 'nop'; })) W[X.ym].nop = null; dcSave(u, 'bỏ đánh dấu đã nộp tờ khai D02-LT ' + dcMy(X.ym)); m.close(); render(); });
+    $('#dkOk2', m).addEventListener('click', function () {
+      var ng = HR.parseVn($('#dkNg', m).value); if (!ng) { toast('Nhập ngày nộp dạng dd/mm/yyyy', 'err'); return; }
+      var first = X.tt !== 'nop'; X.tt = 'nop'; X.nop = { ngay: ng, ma: $('#dkMa', m).value.trim(), nguoi: $('#dkNg2', m).value.trim(), ghi: $('#dkGhi', m).value.trim(), at: nowVn() };
+      var W = dcTgW(u); if (!W[X.ym]) W[X.ym] = { rows: PS.dctg && PS.dctg.ym === X.ym && PS.dctg._tmp && PS.dctg._tmp.auto ? PS.dctg._tmp.rows : dcSuggest(u, X.ym), at: nowVn(), nop: null }; W[X.ym].nop = { at: HR.vnDate(ng), by: X.nop.nguoi, tk: X.id }; if (PS.dctg && PS.dctg.ym === X.ym) PS.dctg._tmp = null;
+      var fs = Array.prototype.slice.call(files || []).filter(function (f) { if (f.size > KHO_MAX) { toast(f.name + ' lớn hơn 20 MB', 'err'); return false; } return true; });
+      Promise.all(fs.map(function (f) { return khoPut({ id: khoId(), u: u.id, nv: '', kho: 'bhtk', ref: X.id, name: f.name, type: f.type || (/\.pdf$/i.test(f.name) ? 'application/pdf' : /\.docx?$/i.test(f.name) ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : /\.xlsx?$/i.test(f.name) ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'image/jpeg'), size: f.size, at: nowVn().slice(0, 16), blob: f }); })).then(function () {
+        dcSave(u, (first ? 'đánh dấu đã nộp' : 'sửa thông tin nộp') + ' tờ khai D02-LT ' + dcMy(X.ym) + ' ngày ' + HR.vnDate(ng) + (fs.length ? ', ' + fs.length + ' file' : '')); m.close(); render(); toast(first ? 'Đã đánh dấu đã nộp' : 'Đã lưu', 'ok', first && !fs.length ? 'Nhớ tải biên nhận / bản đã ký lên khi có.' : '');
+      }).catch(function (er) { showErr('Chưa lưu được file', er); });
+    });
+  }
+  ACTS['dctg-kk'] = function (a, k) { var u = dcUnit('dctg'); if (!u || !DC_KK[k]) return; bhW(u).cfg.kk = k; dcSave(u, 'cách kê khai BHXH: ' + DC_KK[k][0]); render(); };
+  ACTS['dctk-new'] = function (a, k) {
+    var u = dcUnit('dctg'), ym = PS.dctg.ym, L = k === 'ds' ? dcTgOn(u) : [];
+    if (k === 'ds' && !L.length) { toast('Chưa tích dòng nào ở danh sách cần khai', 'err'); return; }
+    var X = { id: 'tk' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), ym: ym, so: '', ngay: refDate(), ky: '', info: dcTkInfo0(u), rows: dcTkFrom(u, L), tao: nowVn(), tt: 'nhap' };
+    if (k === 'ds' && PS.dctg._tmp && PS.dctg._tmp.auto) { dcTgW(u)[ym] = { rows: PS.dctg._tmp.rows, at: nowVn(), nop: null }; PS.dctg._tmp = null; }
+    dcTkEdit(u, X, true);
+  };
+  ACTS['dctk-ed'] = function (a, id) { var u = dcUnit('dctg'), X = dcTkById(u, id); if (X) dcTkEdit(u, X, false); };
+  ACTS['dctk-pr'] = function (a, id) { var u = dcUnit('dctg'), X = dcTkById(u, id); if (X) dcTkPrint(u, X); };
+  ACTS['dctk-xl'] = function (a, id) { var u = dcUnit('dctg'), X = dcTkById(u, id); if (X) dcTkXlsx(u, X); };
+  ACTS['dctk-nop'] = function (a, id) { var u = dcUnit('dctg'), X = dcTkById(u, id); if (X) dcTkNop(u, X); };
+  ACTS['dctk-kho'] = function (a, id) { var u = dcUnit('dctg'), X = dcTkById(u, id); if (!X) return; var fs = dcTkFiles(u, X); if (fs.length) khoView(fs, 0, function (z) { return 'Tờ khai D02-LT ' + dcMy(X.ym); }); };
+  ACTS['dctk-del'] = function (a, id) {
+    var u = dcUnit('dctg'), X = dcTkById(u, id); if (!X) return; var fs = dcTkFiles(u, X);
+    confirmBox('Xóa tờ khai D02-LT ' + dcMy(X.ym) + (X.so ? ' số ' + X.so : '') + '?', (X.tt === 'nop' ? 'Tờ khai đã đánh dấu đã nộp. ' : '') + (fs.length ? fs.length + ' file đã lưu kèm cũng bị xóa. ' : '') + 'Danh sách cần khai của tháng giữ nguyên.', 'Xóa', function () {
+      var B = bhW(u); B.tk = dcTkW(u).filter(function (z) { return z !== X; }); fs.forEach(function (f) { try { khoDel(f.id); } catch (e) { } });
+      var W = dcTgW(u); if (W[X.ym] && W[X.ym].nop && W[X.ym].nop.tk === X.id) W[X.ym].nop = null; dcSave(u, 'xóa tờ khai D02-LT ' + dcMy(X.ym)); render(); toast('Đã xóa tờ khai', 'ok');
+    });
+  };
+  function dcTgOn(u) { var G = PS.dctg._tmp && PS.dctg._tmp.auto ? PS.dctg._tmp : dcTgGet(u, PS.dctg.ym); return (G.rows || []).filter(function (r) { return r.on; }); }
   function dcTgRow(u, key) { var G = dcTgGet(u, PS.dctg.ym); return (G.rows || []).filter(function (r) { return r.key === key; })[0]; }
   function dcTgCommit(u, msg) { var W = dcTgW(u), ym = PS.dctg.ym, G = dcTgGet(u, ym); W[ym] = { rows: G.rows, at: nowVn(), nop: G.nop || null }; dcSave(u, msg); }
   BINDS.bhtg = function () {
@@ -24053,104 +24239,6 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
       G.rows = (G.rows || []).concat([P]); dcTgW(u)[ym] = { rows: G.rows, at: nowVn(), nop: G.nop || null }; PS.dctg._tmp = null; dcSave(u, 'thêm ' + P.name + ' vào báo tăng giảm ' + ym); m.close(); render();
     });
   };
-  // giá trị theo mã cột dòng 6 của file mẫu EFY
-  function dcEfyVals(u, r, i) {
-    var o = { stt: i + 1, type_display: r.hf, ho_va_ten: r.name, ma_so_bhxh: r.bhxh, ngay_sinh: r.ns ? dcVn(r.ns) : '', nu: r.nu ? 'x' : '', ten_quoc_tich: 'Việt Nam', ten_dan_toc: r.dt || '', so_cmnd: r.cccd, ma_pa: r.pa, tl_dong: dcRate(u, dcLast(r.tu || PS.dctg.ym)), ten_vung_ltt: DC_VUNG[dcVung(u)], chuc_vu: r.cv, ten_phong_ban: r.pb, ghi_chu: r.note || '' };
-    if (r.k === 'giam') o.den_thang_nam = dcMy(r.tu); else o.tu_thang_nam = dcMy(r.tu); // theo dòng ví dụ trong file mẫu EFY: báo giảm ghi tháng ở cột "Tháng/năm kết thúc"
-    if (r.k !== 'giam') { o.tien_luong = r.luong || ''; o.pc_luong = r.pc || ''; }
-    if (r.hdLoai) { o.hdld_ten_loai = r.hdLoai; o.hdld_tu_ngay = dcVn(r.hdTu); o.hdld_den_ngay = dcVn(r.hdDen); }
-    var vb = r.vb || (r.k === 'tang' && r.hdSo ? { so: r.hdSo, ky: r.hdKy } : null); if (vb) { o.hdld_so = vb.so || ''; o.hdld_ngay_ky = vb.ky ? dcVn(vb.ky) : ''; }
-    if (r.k === 'dc' && r.old) o.noi_dung_thay_doi = 'Điều chỉnh tiền lương đóng từ ' + fmtInt(r.old) + ' lên ' + fmtInt((r.luong || 0) + (r.pc || 0)) + ' đồng từ tháng ' + dcMy(r.tu);
-    return o;
-  }
-  function dcD01Vals(u, r, i) { var vb = r.vb || (r.k === 'tang' && r.hdSo ? { so: r.hdSo, ky: r.hdKy, hl: r.hdTu, loai: 'Hợp đồng lao động' } : null); if (!vb || !vb.so) return null;
-    return { stt: i + 1, create_by: DC_EFY[r.k].sh, ho_va_ten: r.name, ma_so_bhxh: r.bhxh, ten_loai_vb: vb.loai || 'Hợp đồng lao động', so_hieu: vb.so, ngay_van_ban: vb.ky ? dcVn(vb.ky) : '', ngay_hieu_luc: vb.hl ? dcVn(vb.hl) : '', co_quan_ban_hanh: u.name.replace(/\s*\(dữ liệu mẫu\)\s*$/i, ''), trich_yeu: r.k === 'dc' ? 'Điều chỉnh tiền lương' : vb.loai || 'Hợp đồng lao động', trich_luoc: r.k === 'dc' ? (r.hf + ' ' + r.name + ' từ ' + dcMy(r.tu)) : ('Tăng ' + r.name + ' từ ' + dcMy(r.tu)) }; }
-  // điền vào file mẫu: mỗi sheet tìm dòng mã cột (dòng có "stt"), bỏ qua các dòng ví dụ (STT = 0), ghi từ dòng trống đầu tiên; giữ công thức, danh mục, kiểm tra dữ liệu của file
-  function dcEfyScan(u8) {
-    var F = fflate.unzipSync(u8), S = function (p) { return F[p] ? fflate.strFromU8(F[p]) : ''; };
-    var sst = (S('xl/sharedStrings.xml').match(/<si>[\s\S]*?<\/si>|<si\/>/g) || []).map(function (x) { return bnXd((x.match(/<t\b[^>]*>([\s\S]*?)<\/t>/g) || []).map(function (t) { return t.replace(/<t\b[^>]*>|<\/t>/g, ''); }).join('')); });
-    var wb = S('xl/workbook.xml'), rels = S('xl/_rels/workbook.xml.rels'), sheets = {};
-    (wb.match(/<sheet\b[^>]*\/?>/g) || []).forEach(function (t) { var nm = bnXd((t.match(/\bname="([^"]*)"/) || [])[1] || ''), rid = (t.match(/\br:id="([^"]*)"/) || [])[1]; var rel = (rels.match(new RegExp('<Relationship\\b[^>]*\\bId="' + rid + '"[^>]*>')) || [''])[0], tg = (rel.match(/\bTarget="([^"]*)"/) || [])[1]; if (tg) sheets[nm] = tg.charAt(0) === '/' ? tg.slice(1) : 'xl/' + tg.replace(/^\.\//, ''); });
-    var cellTxt = function (c) { var t = (c.match(/\bt="(\w+)"/) || [])[1], v = (c.match(/<v>([\s\S]*?)<\/v>/) || [])[1]; if (t === 's') return sst[+v] || ''; if (t === 'inlineStr') return bnXd((c.match(/<t\b[^>]*>([\s\S]*?)<\/t>/g) || []).map(function (z) { return z.replace(/<t\b[^>]*>|<\/t>/g, ''); }).join('')); return v != null ? bnXd(v) : ''; };
-    var info = function (name) {
-      var p = sheets[name]; if (!p || !F[p]) return null; var x = S(p), a = x.indexOf('<sheetData'), b = x.indexOf('</sheetData>'); if (a < 0 || b < 0) return null;
-      var rows = [], codeR = 0, map = {}, last = 0;
-      (x.slice(a, b).match(/<row\b[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g) || []).some(function (rw) {
-        var r = +((rw.match(/^<row\b[^>]*?\br="(\d+)"/) || [])[1] || 0); if (!r) return false; if (r > 40 && codeR) return true;
-        var cs = {}; (rw.match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) || []).forEach(function (c) { var m = c.match(/\br="([A-Z]+)(\d+)"/); if (m) cs[m[1]] = cellTxt(c).trim(); });
-        if (!codeR && cs.A === 'stt') { codeR = r; Object.keys(cs).forEach(function (k) { if (cs[k]) map[cs[k]] = k; }); }
-        else if (codeR && cs.A === '0') last = r;
-        return false;
-      });
-      return codeR ? { path: p, map: map, codeR: codeR, start: Math.max(codeR, last) + 1 } : null;
-    };
-    return { F: F, S: S, info: info, sheets: sheets };
-  }
-  function dcEfyFill(u8, data) { // data: { 'D02-LT-TANG': [ {code: value} ], … }
-    var Z = dcEfyScan(u8), F = Z.F, used = 0;
-    Object.keys(data).forEach(function (name) {
-      var D = data[name]; if (!D || !D.length) return; var I = Z.info(name); if (!I) throw new Error('File mẫu thiếu sheet ' + name + ' hoặc dòng mã cột (stt, ho_va_ten…) – lấy lại file mẫu trong EFY (hồ sơ 600 → Lấy file mẫu).');
-      var x = Z.S(I.path), a = x.indexOf('<sheetData'), b = x.indexOf('</sheetData>'), open = x.slice(a, x.indexOf('>', a) + 1), body = x.slice(x.indexOf('>', a) + 1, b);
-      var rowRe = /<row\b[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g, rows = body.match(rowRe) || [], byR = {}; rows.forEach(function (rw, i) { byR[+((rw.match(/^<row\b[^>]*?\br="(\d+)"/) || [])[1] || 0)] = i; });
-      D.forEach(function (vals, i) {
-        var rn = I.start + i, idx = byR[rn], rw = idx != null ? rows[idx] : '<row r="' + rn + '"></row>', head = (rw.match(/^<row\b[^>]*?(\/?)>/) || [''])[0], cells = {};
-        if (!/\/>$/.test(head)) (rw.slice(head.length).match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) || []).forEach(function (c) { var m = c.match(/\br="([A-Z]+)\d+"/); if (m) cells[m[1]] = c; });
-        Object.keys(vals).forEach(function (code) { var col = I.map[code], v = vals[code]; if (!col || v === '' || v == null) return; var old = cells[col] || '', st = (old.match(/\bs="(\d+)"/) || [])[1], ref = col + rn, sa = st ? ' s="' + st + '"' : '';
-          if (/<f\b/.test(old)) return; // không ghi đè ô công thức (mã quốc tịch, mã tỉnh…)
-          cells[col] = typeof v === 'number' ? '<c r="' + ref + '"' + sa + '><v>' + v + '</v></c>' : '<c r="' + ref + '"' + sa + ' t="inlineStr"><is><t xml:space="preserve">' + bnXe(String(v)) + '</t></is></c>'; });
-        var attrs = head.replace(/^<row\b/, '').replace(/\/?>$/, '').replace(/\s*\bspans="[^"]*"/, '');
-        var nr = '<row' + attrs + '>' + Object.keys(cells).sort(function (p, q) { return bnColN(p) - bnColN(q); }).map(function (k) { return cells[k]; }).join('') + '</row>';
-        if (idx != null) rows[idx] = nr; else { rows.push(nr); byR[rn] = rows.length - 1; }
-        used++;
-      });
-      rows.sort(function (p, q) { return +((p.match(/^<row\b[^>]*?\br="(\d+)"/) || [])[1] || 0) - +((q.match(/^<row\b[^>]*?\br="(\d+)"/) || [])[1] || 0); });
-      var pre = x.slice(0, a).replace(/<dimension\b[^>]*\/>/, '');
-      F[I.path] = fflate.strToU8(pre + open + rows.join('') + x.slice(b));
-    });
-    var wbx = Z.S('xl/workbook.xml'); if (/<calcPr\b/.test(wbx)) F['xl/workbook.xml'] = fflate.strToU8(wbx.replace(/<calcPr\b([^>]*?)\/>/, function (m, at) { return '<calcPr' + at.replace(/\s*fullCalcOnLoad="[^"]*"/, '') + ' fullCalcOnLoad="1"/>'; }));
-    if (F['xl/calcChain.xml']) { delete F['xl/calcChain.xml']; F['[Content_Types].xml'] = fflate.strToU8(Z.S('[Content_Types].xml').replace(/<Override\b[^>]*calcChain[^>]*\/>/, '')); F['xl/_rels/workbook.xml.rels'] = fflate.strToU8(Z.S('xl/_rels/workbook.xml.rels').replace(/<Relationship\b[^>]*calcChain[^>]*\/>/, '')); }
-    return { u8: fflate.zipSync(F, { level: 6 }), n: used };
-  }
-  function dcTgOn(u) { var G = PS.dctg._tmp && PS.dctg._tmp.auto ? PS.dctg._tmp : dcTgGet(u, PS.dctg.ym); return (G.rows || []).filter(function (r) { return r.on; }); }
-  ACTS['dctg-efy-up'] = function () {
-    var u = dcUnit('dctg'), inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx';
-    inp.onchange = function () {
-      var f = inp.files[0]; if (!f) return; if (!/\.xlsx$/i.test(f.name)) { toast('Chọn file Excel .xlsx', 'err', 'File lấy bằng nút "Lấy file mẫu" trong hồ sơ 600 của EFY.'); return; }
-      if (f.size > 15 * 1024 * 1024) { toast('File lớn hơn 15 MB', 'err'); return; }
-      var b = busy('Đang kiểm tra ' + f.name + '…');
-      f.arrayBuffer().then(function (ab) {
-        var u8 = new Uint8Array(ab), Z = dcEfyScan(u8), miss = ['D02-LT-TANG', 'D02-LT-GIAM', 'D02-LT-DIEUCHINH'].filter(function (n) { return !Z.info(n); });
-        if (miss.length) { b.done(); toast('Không phải file mẫu hồ sơ 600 của EFY', 'err', 'Thiếu sheet hoặc dòng mã cột: ' + miss.join(', ') + '. Trong EFY: hồ sơ 600 → Lấy file mẫu.'); return; }
-        dcEfyFill(u8, { 'D02-LT-DIEUCHINH': [{ stt: 1, ho_va_ten: 'thử' }] }); // thử điền 1 dòng
-        var cf = bhW(u).cfg, old = cf.efy, id = khoId();
-        return khoPut({ id: id, u: u.id, nv: '', kho: 'bhmau', ref: 'efy600', name: f.name, type: f.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', size: f.size, at: nowVn(), blob: f }).then(function () {
-          if (old && old.fid) khoDel(old.fid).catch(function () { });
-          cf.efy = { fid: id, ten: f.name.replace(/\.[^.]+$/, ''), size: f.size, at: nowVn() }; dcSave(u, 'tải file mẫu EFY hồ sơ 600: ' + f.name); b.done(); render();
-          toast('Đã lưu file mẫu EFY', 'ok', 'Từ nay bấm Tải file nạp EFY để điền danh sách vào file này.');
-        });
-      }).catch(function (er) { b.done(); showErr('Chưa dùng được file ' + f.name, er); });
-    }; inp.click();
-  };
-  ACTS['dctg-efy-del'] = function () { var u = dcUnit('dctg'), cf = bhW(u).cfg; if (!cf.efy) return; confirmBox('Xóa file mẫu EFY?', 'Lần sau cần tải lại file mẫu (EFY → hồ sơ 600 → Lấy file mẫu).', 'Xóa', function () { if (cf.efy.fid) khoDel(cf.efy.fid).catch(function () { }); cf.efy = null; dcSave(u, 'xóa file mẫu EFY'); render(); }); };
-  ACTS['dctg-efy'] = function () {
-    var u = dcUnit('dctg'), cf = bhW(u).cfg, ym = PS.dctg.ym, L = dcTgOn(u); if (!cf.efy || !cf.efy.fid) return ACTS['dctg-efy-up']();
-    if (!L.length) { toast('Danh sách chưa có dòng nào được tích', 'err'); return; }
-    var bad = L.filter(function (r) { return dcMiss(r).length; });
-    var run = function () {
-      var b = busy('Đang điền ' + L.length + ' dòng vào file mẫu EFY…');
-      khoGet(cf.efy.fid).then(function (r) { if (!r || !r.blob) throw new Error('Không tìm thấy file mẫu trong kho – tải lại file mẫu EFY.'); return r.blob.arrayBuffer(); }).then(function (ab) {
-        var data = { 'D02-LT-TANG': [], 'D02-LT-GIAM': [], 'D02-LT-DIEUCHINH': [], 'D01-TS': [] };
-        ['tang', 'giam', 'dc'].forEach(function (k) { L.filter(function (r) { return r.k === k; }).forEach(function (r, i) { data[DC_EFY[k].sh].push(dcEfyVals(u, r, i)); }); });
-        L.map(function (r) { return r; }).forEach(function (r) { var v = dcD01Vals(u, r, data['D01-TS'].length); if (v) data['D01-TS'].push(v); });
-        if (!dcEfyScan(new Uint8Array(ab)).info('D01-TS')) delete data['D01-TS'];
-        var R = dcEfyFill(new Uint8Array(ab), data), name = (cf.efy.ten || 'EFY_600') + '_' + ym.slice(5, 7) + '-' + ym.slice(0, 4) + '.xlsx', a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([R.u8], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800);
-        b.done(); log('Báo tăng giảm BHXH (' + u.name + ') ' + ym + ': tải file nạp EFY ' + name + ' – ' + L.length + ' người');
-        toast('Đã tạo ' + name, 'ok', 'Trong EFY: hồ sơ 600 tháng ' + dcMy(ym) + ' → Nạp file mẫu → chọn file này → kiểm tra → Xuất tờ khai.');
-      }).catch(function (er) { b.done(); showErr('Chưa tạo được file nạp EFY', er); });
-    };
-    if (bad.length) confirmBox('Còn ' + bad.length + ' dòng thiếu thông tin', bad.slice(0, 4).map(function (r) { return r.name + ': ' + dcMiss(r).join(', '); }).join('; ') + (bad.length > 4 ? '…' : '') + '. EFY sẽ báo lỗi các dòng này khi nạp – bổ sung ở Hồ sơ nhân sự rồi bấm Lấy lại gợi ý, hoặc vẫn tải để sửa trong EFY.', 'Vẫn tải', run); else run();
-  };
   ACTS['dctg-xlsx'] = function () {
     var u = dcUnit('dctg'), ym = PS.dctg.ym, L = dcTgOn(u); if (!L.length) { toast('Danh sách chưa có dòng nào được tích', 'err'); return; }
     saveXlsx([{ name: 'Bao tang giam ' + ym, title: 'DANH SÁCH BÁO TĂNG, GIẢM, ĐIỀU CHỈNH ĐÓNG BHXH, BHYT, BHTN ' + bhYmTxt(ym).toUpperCase(), note: u.name + ' · mã đơn vị BHXH: ' + (bhW(u).cfg.maDv || '—') + ' · ' + DC_VUNG[dcVung(u)] + ' · tỷ lệ đóng ' + dcRate(u, dcLast(ym)) + '% · đơn vị tiền: đồng',
@@ -24177,7 +24265,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     var css = '.dcl-mode{display:flex;flex-direction:column;gap:6px}.dcl-mode label{display:flex;gap:8px;align-items:center;flex-wrap:wrap;cursor:pointer}.dcl-mode input[type=radio]{width:18px;height:18px;accent-color:var(--pri,#3F6B35)}' +
       '.dcl-t td,.dct-t td{vertical-align:middle}.dcl-t td:nth-child(3){max-width:230px;white-space:normal}.dcl-t td,.dcl-t th{padding-left:7px;padding-right:7px}.dcl-t td:last-child{min-width:120px;white-space:normal}.dcl-t tr.need td{background:rgba(220,38,38,.04)}.dcl-nw{width:108px;text-align:right;margin-left:auto}' +
       '.dct-t select.input{width:100%;min-width:118px;max-width:190px;font-size:13px;padding-left:8px;padding-right:22px}.dct-t .dct-my{width:76px;text-align:center}.dct-t .dct-m{width:104px;text-align:right;margin-left:auto}.dct-t td:nth-child(8){min-width:170px;max-width:240px;white-space:normal}.dct-t td,.dct-t th{padding-left:6px;padding-right:6px}.dct-t tr.dct-g td{background:var(--soft,rgba(0,0,0,.03))}.dct-t tr.off td{opacity:.5}' +
-      '.dct-efy{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-radius:12px;padding:12px 14px}.dct-steps{margin:10px 0 0;padding-left:20px;font-size:14px;line-height:1.6}.dct-steps li{margin:2px 0}';
+      '.dct-kk-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin:0 0 10px}.dct-kk{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}.dct-kk-o{display:flex;flex-direction:column;gap:3px;text-align:left;border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--card,#fff);cursor:pointer;font:inherit;color:inherit}.dct-kk-o span{font-size:13px;color:var(--muted,#666);line-height:1.45}.dct-kk-o.on{border-color:var(--pri,#3F6B35);background:var(--pri-soft,rgba(63,107,53,.07))}.dct-kk-o.on b{color:var(--pri,#3F6B35)}.dctk-t td{vertical-align:middle}.dctk-t tr.cur td{background:var(--pri-soft,rgba(63,107,53,.05))}.dc-tkg input{min-width:60px}.dc-flash{animation:dcFl 2.4s ease}@keyframes dcFl{0%,60%{background:rgba(250,204,21,.35)}100%{background:transparent}}.dct-steps{margin:10px 0 0;padding-left:20px;font-size:14px;line-height:1.6}.dct-steps li{margin:2px 0}';
     var st = document.createElement('style'); st.id = 'dc-css'; st.textContent = css; document.head.appendChild(st);
   })();
 
