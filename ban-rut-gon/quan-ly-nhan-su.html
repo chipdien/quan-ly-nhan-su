@@ -7556,7 +7556,7 @@ if (typeof module !== 'undefined') module.exports = XW;
         $('#pinOut', m).innerHTML = '<div class="pin-box"><span>Mã PIN của ' + esc(shortName(e['Họ và tên'])) + '</span><b class="mono">' + pin.slice(0, 3) + ' ' + pin.slice(3) + '</b><small>Chỉ hiện <b>một lần</b>. Đưa trực tiếp cho nhân viên, không gửi qua nhóm chat chung. Nhân viên nên đổi PIN ở lần đăng nhập đầu.</small><button class="btn btn-sm" id="pinCopy">Sao chép</button></div>';
         $$('[data-ac]', m).forEach(function (x) { x.remove(); });
         var ie = $('#accInfo', m); if (ie) ie.outerHTML = infoHtml(u.acc[id]);
-        $('#pinCopy', m).addEventListener('click', function () { try { navigator.clipboard.writeText('Tài khoản ' + id + ' – PIN ' + pin); toast('Đã sao chép', 'ok'); } catch (er) { } });
+        $('#pinCopy', m).addEventListener('click', function () { try { navigator.clipboard.writeText('Tài khoản ' + id + ' – PIN ' + pin).then(function () { toast('Đã sao chép', 'ok'); }, function () { toast('Chưa sao chép tự động được – hãy chép tay', 'info'); }); } catch (er) { } });
         render();
       });
     });
@@ -7662,7 +7662,7 @@ if (typeof module !== 'undefined') module.exports = XW;
   };
   ACTS['anv-tab'] = function (a, id) { PS.anv.tab = PS.anv.tab === id && id !== 'all' ? 'all' : id; render(); };
   ACTS['anv-refresh'] = function () { anvFetch(true); toast('Đang lấy trạng thái tài khoản từ máy chủ…', 'info'); };
-  ACTS['anv-copy'] = function (a, url) { try { navigator.clipboard.writeText(url); toast('Đã sao chép đường dẫn app nhân viên', 'ok', url); } catch (e) { toast(url, 'info'); } };
+  ACTS['anv-copy'] = function (a, url) { var fb = function () { toast('Chưa sao chép tự động được – chép đường dẫn này', 'info', url); }; try { navigator.clipboard.writeText(url).then(function () { toast('Đã sao chép đường dẫn app nhân viên', 'ok', url); }, fb); } catch (e) { fb(); } }; // 03/12/2026: lỗi quyền clipboard không còn rơi thành lỗi chưa bắt
   ACTS['anv-unlock'] = function (a, id) {
     var u = unitById(a.getAttribute('data-u')); if (!u) return; var call = wfOn(u) ? wfCall(u, 'mo-khoa', { ma: id }) : wfDemoGet('mo-khoa', { ma: id });
     call.then(function () { var sv = ANV_SV[u.id]; if (sv && sv.map[id]) { sv.map[id].lock_until = 0; sv.map[id].fail = 0; } log('Mở khóa tạm (nhập sai PIN) cho ' + id); toast('Đã mở khóa ' + id + ' – nhân viên đăng nhập lại được ngay', 'ok'); render(); }, function (er) { toast('Chưa mở khóa được', 'err', er.message); });
@@ -9561,7 +9561,8 @@ if (typeof module !== 'undefined') module.exports = XW;
         var chars = lines.reduce(function (n, l) { return n + l.t.length; }, 0);
         if (chars < 80) { toast('Không đọc được chữ trong file', 'err', isPdf ? 'PDF này có thể là bản scan (chỉ có ảnh). Hãy dùng file Word (.docx) của mẫu hợp đồng.' : 'File Word gần như không có chữ.'); return; }
         var odd = isPdf ? lines.filter(function (l) { return /[a-zA-ZÀ-ỹ][$&0#%][a-zA-ZÀ-ỹ\s]|[ạ-ỹ]{3,}/.test(l.t); }).length : 0;
-        var r = tplRecognize(lines); r.odd = odd; if (!K && /phu luc hop dong/.test(HR.stripAcc(lines.slice(0, 15).map(function (l) { return l.t || ''; }).join(' ')).toLowerCase())) r.loai = [PL_T]; // 1.0.6: mẫu phụ lục tải lên → loại "Phụ lục hợp đồng" var ten = f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim().slice(0, 70);
+        var r = tplRecognize(lines); r.odd = odd; if (!K && /phu luc hop dong/.test(HR.stripAcc(lines.slice(0, 15).map(function (l) { return l.t || ''; }).join(' ')).toLowerCase())) r.loai = [PL_T]; // 1.0.6: mẫu phụ lục tải lên → loại "Phụ lục hợp đồng"
+        var ten = f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim().slice(0, 70);
         log('Nhận diện mẫu hợp đồng từ ' + f.name + ': ' + lines.length + ' dòng, ' + r.found.length + ' trường');
         tplEditor(id || null, { ten: ten, loai: K ? [] : r.loai, html: tplMdToHtml(r.nd), report: tplReport(r, f.name, isPdf) }, K);
       })
@@ -16412,7 +16413,7 @@ if (typeof module !== 'undefined') module.exports = XW;
      PDF có chữ: pdf.js 3.11.174 (cdnjs, cùng bản phần mềm đang dùng) đọc lớp chữ. PDF scan / ảnh: Tesseract.js 5.1.1 (jsDelivr)
      nhận dạng chữ tiếng Việt + tiếng Anh NGAY TRÊN MÁY – file CV không gửi đi đâu; lần đầu cần mạng để tải bộ đọc (~ vài MB). */
   var TD_PDFJS_V = '3.11.174', TD_TESS_V = '5.1.1', tdTessP = null;
-  function tdLoadScript(src) { return new Promise(function (res, rej) { var s = document.createElement('script'); s.src = src; s.onload = function () { res(); }; s.onerror = function () { rej(new Error('Không tải được ' + src)); }; document.head.appendChild(s); }); }
+  function tdLoadScript(src) { return new Promise(function (res, rej) { var s = document.createElement('script'); s.src = src; s.onload = function () { res(); }; s.onerror = function () { s.remove(); var e = new Error('Không tải được ' + src); e.offline = 1; rej(e); }; /* 03/12/2026: gắn cờ offline → hiện đúng lời báo 'cần mạng' */ document.head.appendChild(s); }); }
   function tdPdfjs() {
     if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
     var b = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/' + TD_PDFJS_V + '/';

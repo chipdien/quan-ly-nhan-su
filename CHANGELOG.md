@@ -12,6 +12,7 @@
 - **Điều kiện ngày được tính cho trợ cấp theo ngày** (góp ý kế toán – ví dụ tiền ăn chỉ hỗ trợ ngày làm đủ 8 tiếng): mỗi khoản có ô "Ngày được tính": mọi ngày đi làm · chỉ ngày làm cả ngày · chỉ ngày làm đủ N giờ (giờ ra − giờ vào − nghỉ giữa ca). Nghỉ phép, lễ, không lương không tính.
 - **Bảng chi lương – chọn hình thức nhận lương ngay khi lập bảng** (góp ý kế toán): bấm Lập bảng đổ lương ngân hàng hoặc tiền mặt → danh sách cả công ty, tick / bỏ tick từng người hoặc chọn tất cả; sửa số tài khoản, ngân hàng, số tiền, nội dung chuyển khoản trước khi lưu, xem trước bản in. Phần mềm ghi nhớ ai nhận chuyển khoản, ai nhận tiền mặt cho các tháng sau; người đã có trong bảng loại kia của tháng được đánh dấu để tránh chi 2 lần. Nội dung chuyển khoản mặc định không dấu, không ký tự "/" (ví dụ Luong thang 10 2026 DS001) vì một số ngân hàng không nhận.
 - **Bảng lương hiện cột Giờ làm thực tế, Đơn giá giờ** khi công ty có người bán thời gian / cộng tác viên tính lương theo giờ (trước chỉ hiện khi có người toàn thời gian tính theo giờ).
+- **Sửa lỗi Tải lên mẫu (Word / PDF)** ở Kho hợp đồng mẫu và Kho quy chế: từ bản 1.0.6 mọi lần tải mẫu đều báo "Chưa đọc được file" – nay đọc lại bình thường (giữ logo, bảng, nhận diện trường trộn). Bổ sung bước kiểm tra mã tự động trước mỗi lần đóng gói để chặn loại lỗi này.
 - **Sửa dữ liệu mẫu**: 2 quyết định tăng lương mẫu không còn mất khi lập phụ lục, sửa hồ sơ.
 - Bảng lương đã chốt trước bản này: bấm **Mở lại** rồi chốt lại để áp dụng cách tính mới.
 
