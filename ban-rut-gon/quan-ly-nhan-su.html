@@ -14705,6 +14705,7 @@ if (typeof module !== 'undefined') module.exports = XW;
      BẢNG CHI LƯƠNG (0.4.1, 15:35 10/11/2026 anh) – dưới Phiếu lương
        - Lấy số thực lĩnh từ bảng lương ĐÃ CHỐT (u.lgm[ym].lock.rows)
        - 2 loại: tiền mặt (in để người lao động ký nhận) · đổ lương ngân hàng (STK, ngân hàng từ hồ sơ nhân sự)
+       - 03/12/2026 1.0.8: hình thức nhận lương từng người chọn ngay khi lập bảng (u.clHt), sửa STK/ngân hàng/số tiền/nội dung CK trước khi lưu
        - Mỗi lần lập là 1 bản lưu: u.chiL = [{ id, ym, type: 'tm'|'nh', at, by, ngay, nd, rows:[{ id, name, dept, stk, nh, amt }], total }]
        - Xem lại, in / lưu PDF, xuất Excel, xóa các bản đã lập ở mọi tháng
      ===================================================================== */
@@ -14732,7 +14733,7 @@ if (typeof module !== 'undefined') module.exports = XW;
     var th = nh ? '<th class="c" style="width:40px">STT</th><th style="width:70px">Mã NV</th><th>Họ và tên</th><th style="width:130px">Số tài khoản</th><th style="width:130px">Ngân hàng</th><th class="n" style="width:110px">Số tiền</th><th>Nội dung chuyển khoản</th>'
       : '<th class="c" style="width:40px">STT</th><th style="width:70px">Mã NV</th><th>Họ và tên</th><th style="width:150px">Bộ phận</th><th class="n" style="width:120px">Số tiền</th><th style="width:150px">Ký nhận</th>';
     var tr = b.rows.map(function (r, i) {
-      return nh ? '<tr><td class="c">' + (i + 1) + '</td><td>' + esc(r.id) + '</td><td><b>' + esc(r.name) + '</b><div class="kd">' + esc(clKd(r.name)) + '</div></td><td class="mono">' + esc(r.stk) + '</td><td>' + esc(r.nh) + '</td><td class="n">' + lgMoney(r.amt) + '</td><td class="sm">' + esc(b.nd + ' ' + r.id) + '</td></tr>'
+      return nh ? '<tr><td class="c">' + (i + 1) + '</td><td>' + esc(r.id) + '</td><td><b>' + esc(r.name) + '</b><div class="kd">' + esc(clKd(r.name)) + '</div></td><td class="mono">' + esc(r.stk) + '</td><td>' + esc(r.nh) + '</td><td class="n">' + lgMoney(r.amt) + '</td><td class="sm">' + esc(r.nd || (b.nd + ' ' + r.id)) + '</td></tr>'
         : '<tr><td class="c">' + (i + 1) + '</td><td>' + esc(r.id) + '</td><td><b>' + esc(r.name) + '</b></td><td>' + esc(r.dept) + '</td><td class="n">' + lgMoney(r.amt) + '</td><td class="ky"></td></tr>';
     }).join('');
     var sg = nh ? ['Người lập biểu', 'Kế toán trưởng', 'Giám đốc'] : ['Người lập biểu', 'Kế toán trưởng', 'Thủ quỹ', 'Giám đốc'];
@@ -14755,7 +14756,7 @@ if (typeof module !== 'undefined') module.exports = XW;
   }
   function clName(u, b) { return (b.type === 'nh' ? 'Bang chi luong ngan hang ' : 'Bang chi luong tien mat ') + HR.ymLabel(b.ym) + ' ' + shortUnit(u.name) + (b.v > 1 ? ' ban ' + b.v : ''); }
   function clXls(u, b) {
-    var nh = b.type === 'nh', data = b.rows.map(function (r, i) { return nh ? [i + 1, r.id, r.name, clKd(r.name), r.stk, r.nh, r.amt, b.nd + ' ' + r.id] : [i + 1, r.id, r.name, r.dept, r.amt, '']; });
+    var nh = b.type === 'nh', data = b.rows.map(function (r, i) { return nh ? [i + 1, r.id, r.name, clKd(r.name), r.stk, r.nh, r.amt, r.nd || (b.nd + ' ' + r.id)] : [i + 1, r.id, r.name, r.dept, r.amt, '']; });
     data.push(nh ? [null, null, 'TỔNG CỘNG ' + b.rows.length + ' người', null, null, null, b.total, null] : [null, null, 'TỔNG CỘNG ' + b.rows.length + ' người', null, b.total, null]);
     var cols = nh ? [{ t: 'STT', w: 6 }, { t: 'Mã NV', w: 10 }, { t: 'Họ và tên', w: 26 }, { t: 'Tên người nhận (không dấu)', w: 28 }, { t: 'Số tài khoản', w: 20 }, { t: 'Ngân hàng', w: 20 }, { t: 'Số tiền', w: 15, hl: 1 }, { t: 'Nội dung chuyển khoản', w: 34 }]
       : [{ t: 'STT', w: 6 }, { t: 'Mã NV', w: 10 }, { t: 'Họ và tên', w: 26 }, { t: 'Bộ phận', w: 22 }, { t: 'Số tiền', w: 15, hl: 1 }, { t: 'Ký nhận', w: 20 }];
@@ -14765,7 +14766,7 @@ if (typeof module !== 'undefined') module.exports = XW;
   /* ---------- trang ---------- */
   PAGES.chiluong = function () {
     lgStyle(); blStyle(); gxStyle(); blSampleLock();
-    if (!document.getElementById('clCss')) { var st = document.createElement('style'); st.id = 'clCss'; st.textContent = CL_CSS + '.cl-top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 14px}.cl-ch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:0 0 16px}.cl-ch .choice{cursor:pointer}.cl-ch .choice:hover{border-color:var(--pri)}.cl-ch .choice h3{margin:0}.cl-ch .choice p{margin:0;color:var(--muted)}.cl-ch .ic{color:var(--pri)}.cl-ch .cl-k{display:flex;gap:16px;flex-wrap:wrap;margin-top:4px;font-size:13px}.cl-ch .cl-k b{font-variant-numeric:tabular-nums}.gx-wrap.cl-full table.gx{width:100%!important}.cl-prev{max-height:58vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:16px;background:#fff}.cl-opt{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:flex-end;margin:0 0 12px}.cl-opt .field{margin:0}@media(max-width:760px){.cl-ch{grid-template-columns:1fr}}'; document.head.appendChild(st); }
+    if (!document.getElementById('clCss')) { var st = document.createElement('style'); st.id = 'clCss'; st.textContent = CL_CSS + '.cl-top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 14px}.cl-ch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:0 0 16px}.cl-ch .choice{cursor:pointer}.cl-ch .choice:hover{border-color:var(--pri)}.cl-ch .choice h3{margin:0}.cl-ch .choice p{margin:0;color:var(--muted)}.cl-ch .ic{color:var(--pri)}.cl-ch .cl-k{display:flex;gap:16px;flex-wrap:wrap;margin-top:4px;font-size:13px}.cl-ch .cl-k b{font-variant-numeric:tabular-nums}.gx-wrap.cl-full table.gx{width:100%!important}.cl-prev{max-height:58vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:16px;background:#fff}.cl-opt{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:flex-end;margin:0 0 12px}.cl-opt .field{margin:0}.modal.cl-mw{max-width:1180px;width:96vw}.cl-edw{max-height:56vh;overflow:auto}.cl-ed td{vertical-align:middle}.cl-ed tr.off td{opacity:.5}.cl-ed .input{padding:5px 8px;font-size:13px;min-width:0}.cl-ed td:nth-child(4) .input{width:150px}.cl-ed td:nth-child(5) .input{width:120px}.cl-ed .input.n{width:120px;text-align:right;margin-left:auto}.cl-ed td:nth-child(7) .input{width:230px}.cl-ed .input.bad{border-color:var(--bad)}@media(max-width:760px){.cl-ch{grid-template-columns:1fr}}'; document.head.appendChild(st); }
     var f = ps('cl', { u: '', ym: '', t: '' }), u = clUnit(); if (!u) return pageHead('Bảng chi lương') + noData('dữ liệu');
     var us = selUnits().length ? selUnits() : S.units, ms = Object.keys(u.lgm || {}).filter(function (m) { return u.lgm[m].lock; }).sort();
     var seg = us.length > 1 ? '<div class="seg">' + us.map(function (x) { return '<button class="' + (x.id === u.id ? 'on' : '') + '" data-act="cl-u" data-id="' + x.id + '">' + esc(shortUnit(x.name)) + '</button>'; }).join('') + '</div>' : '';
@@ -14775,12 +14776,12 @@ if (typeof module !== 'undefined') module.exports = XW;
     var top = '', ch = '';
     if (ms.length) {
       if (ms.indexOf(f.ym) < 0) f.ym = ms[ms.length - 1];
-      var ym = f.ym, src = clSrc(u, ym), pay = src.filter(function (r) { return r.amt > 0; }), hasTk = pay.filter(function (r) { return r.stk; }), noTk = pay.length - hasTk.length;
+      var ym = f.ym, src = clSrc(u, ym), pay = src.filter(function (r) { return r.amt > 0; }), hasTk = pay.filter(function (r) { return clHtOf(u, r) === 'nh'; }), tmL = pay.filter(function (r) { return clHtOf(u, r) === 'tm'; }), noTk = hasTk.filter(function (r) { return !r.stk; }).length;
       var sum = function (a) { return a.reduce(function (s, r) { return s + r.amt; }, 0); };
       top = '<div class="cl-top">' + seg + '<select class="input" id="clYm" style="width:auto" aria-label="Tháng">' + ms.slice().reverse().map(function (m) { return '<option value="' + m + '"' + (m === ym ? ' selected' : '') + '>Tháng ' + HR.ymLabel(m) + ' · đã chốt</option>'; }).join('') + '</select></div>';
       var done = function (t) { var n = clVer(u, ym, t); return n ? '<span class="tag tag-ok">đã lập ' + n + ' bản</span>' : ''; };
-      ch = '<div class="cl-ch"><button class="choice" data-act="cl-new" data-id="nh"><span class="ic">' + ic('bank') + '</span><h3>Lập bảng đổ lương ngân hàng ' + done('nh') + '</h3><p>Bảng có số tài khoản từng người, gửi ngân hàng để chuyển lương.</p><div class="cl-k"><span>Có tài khoản: <b>' + hasTk.length + '</b></span><span>Tổng tiền: <b>' + lgMoney(sum(hasTk)) + '</b></span>' + (noTk ? '<span style="color:var(--warn)">Chưa có tài khoản: <b>' + noTk + '</b></span>' : '') + '</div></button>' +
-        '<button class="choice" data-act="cl-new" data-id="tm"><span class="ic">' + ic('cash') + '</span><h3>Lập bảng chi lương tiền mặt ' + done('tm') + '</h3><p>In ra để người lao động ký nhận khi nhận tiền.</p><div class="cl-k"><span>Người nhận: <b>' + pay.length + '</b></span><span>Tổng tiền: <b>' + lgMoney(sum(pay)) + '</b></span></div></button></div>';
+      ch = '<div class="cl-ch"><button class="choice" data-act="cl-new" data-id="nh"><span class="ic">' + ic('bank') + '</span><h3>Lập bảng đổ lương ngân hàng ' + done('nh') + '</h3><p>Tick người nhận chuyển khoản, sửa số tài khoản, nội dung trước khi lưu, gửi ngân hàng.</p><div class="cl-k"><span>Nhận chuyển khoản: <b>' + hasTk.length + '</b></span><span>Tổng tiền: <b>' + lgMoney(sum(hasTk)) + '</b></span>' + (noTk ? '<span style="color:var(--warn)">Thiếu số tài khoản: <b>' + noTk + '</b></span>' : '') + '</div></button>' +
+        '<button class="choice" data-act="cl-new" data-id="tm"><span class="ic">' + ic('cash') + '</span><h3>Lập bảng chi lương tiền mặt ' + done('tm') + '</h3><p>Tick người nhận tiền mặt, in ra để người lao động ký nhận.</p><div class="cl-k"><span>Nhận tiền mặt: <b>' + tmL.length + '</b></span><span>Tổng tiền: <b>' + lgMoney(sum(tmL)) + '</b></span></div></button></div>';
     }
     var flt = f.t, list = saved.slice().sort(function (a, b) { return a.ym < b.ym ? 1 : a.ym > b.ym ? -1 : (a.n < b.n ? 1 : -1); }).filter(function (b) { return !flt || b.type === flt; });
     var bar = '<div class="gx-bar"><b style="margin-right:6px">Các bảng đã lập</b><div class="seg">' + [['', 'Tất cả'], ['tm', 'Tiền mặt'], ['nh', 'Ngân hàng']].map(function (x) { return '<button class="' + (flt === x[0] ? 'on' : '') + '" data-act="cl-flt" data-id="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div><span class="gx-cnt">' + list.length + ' bản</span></div>';
@@ -14792,29 +14793,72 @@ if (typeof module !== 'undefined') module.exports = XW;
   };
   ACTS['cl-u'] = function (a, id) { PS.cl.u = id; render(); };
   ACTS['cl-flt'] = function (a, id) { PS.cl.t = id; render(); };
+  /* 03/12/2026 18:09 (anh): Hình thức nhận lương chọn ngay ở Bảng chi lương – tick / bỏ tick từng người, chọn tất cả; sửa số tài khoản, ngân hàng,
+     số tiền, nội dung chuyển khoản trước khi lưu. Nội dung CK mặc định không dấu, không "/" (một số ngân hàng không nhận). Lựa chọn lưu ở u.clHt[mã NV] = 'nh' | 'tm' cho các tháng sau. */
+  function clHt(u) { return u.clHt || (u.clHt = {}); }
+  function clHtOf(u, r) { var h = clHt(u)[r.id]; return h === 'nh' || h === 'tm' ? h : r.stk ? 'nh' : 'tm'; }
+  function clNd(s) { return HR.stripAcc(String(s || '')).replace(/[đĐ]/g, function (c) { return c === 'đ' ? 'd' : 'D'; }).replace(/[^A-Za-z0-9 .,\-]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+  function clNdDef(ym) { return 'Luong thang ' + ym.slice(5, 7) + ' ' + ym.slice(0, 4); }
+  // người đã có trong bảng đã lưu của tháng (loại khác) → nhắc tránh chi 2 lần
+  function clIn(u, ym, type) { var o = {}; clList(u).forEach(function (b) { if (b.ym === ym && b.type === type) b.rows.forEach(function (r) { o[r.id] = b.so; }); }); return o; }
   ACTS['cl-new'] = function (a, type) {
-    var u = clUnit(), ym = PS.cl.ym, src = clSrc(u, ym).filter(function (r) { return r.amt > 0; }), nh = type === 'nh';
-    var zero = clSrc(u, ym).length - src.length, noTk = src.filter(function (r) { return !r.stk; });
-    var st = { scope: nh ? 'tk' : (clVer(u, ym, 'nh') && noTk.length ? 'notk' : 'all'), ngay: HR.vnDate(HR.isoToday()), nd: 'Luong thang ' + HR.ymLabel(ym) };
-    var pick = function () { return nh ? src.filter(function (r) { return r.stk; }) : st.scope === 'notk' ? noTk : src; };
-    var draft = function () { var rs = pick(); return { id: 'tmp', ym: ym, type: type, so: '', ngay: st.ngay, nd: st.nd, rows: rs, total: rs.reduce(function (s, r) { return s + r.amt; }, 0) }; };
-    var opts = '<div class="cl-opt">' + (nh ? '' : '<div class="field"><label>Người đưa vào bảng</label><div class="seg" id="clSc"><button data-v="all" class="' + (st.scope === 'all' ? 'on' : '') + '">Tất cả (' + src.length + ')</button><button data-v="notk" class="' + (st.scope === 'notk' ? 'on' : '') + '">Chưa có tài khoản ngân hàng (' + noTk.length + ')</button></div></div>') +
-      '<div class="field"><label for="clNg">Ngày chi</label><input class="input" id="clNg" value="' + esc(st.ngay) + '" style="width:130px"></div>' +
-      (nh ? '<div class="field" style="flex:1;min-width:240px"><label for="clNd">Nội dung chuyển khoản (thêm mã NV ở cuối)</label><input class="input" id="clNd" value="' + esc(st.nd) + '" maxlength="60"></div>' : '') + '</div>' +
-      (nh && noTk.length ? '<div class="notice warn" style="margin-bottom:10px">' + ic('info') + '<div><b>' + noTk.length + ' người chưa có số tài khoản</b> nên không có trong bảng ngân hàng: ' + esc(noTk.map(function (r) { return r.name; }).join(', ')) + '. Bổ sung ở Hồ sơ nhân sự, hoặc lập bảng chi tiền mặt cho những người này.</div></div>' : '') +
+    var u = clUnit(), ym = PS.cl.ym, nh = type === 'nh', other = nh ? 'tm' : 'nh';
+    var src = clSrc(u, ym).filter(function (r) { return r.amt > 0; }), zero = clSrc(u, ym).length - src.length, inO = clIn(u, ym, other), inS = clIn(u, ym, type);
+    var st = { ngay: HR.vnDate(HR.isoToday()), nd: clNdDef(ym), pv: false };
+    var hasO = clVer(u, ym, other) > 0; // đã lập bảng loại kia trong tháng → ai chưa có trong bảng đó mặc định vào bảng này
+    var R = src.map(function (r) { var ht = clHtOf(u, r); return { id: r.id, name: r.name, dept: r.dept, stk0: r.stk, stk: r.stk, nh: r.nh, amt0: r.amt, amt: r.amt, nd: '', ht: ht, on: !inO[r.id] && !inS[r.id] && (ht === type || hasO) }; });
+    var ndOf = function (r) { return r.nd || clNd(st.nd + ' ' + r.id); };
+    var picked = function () { return R.filter(function (r) { return r.on; }); };
+    var draft = function () { var rs = picked().map(function (r) { return { id: r.id, name: r.name, dept: r.dept, stk: r.stk, nh: r.nh, amt: r.amt, nd: nh ? ndOf(r) : '' }; }); return { id: 'tmp', ym: ym, type: type, so: '', ngay: st.ngay, nd: clNd(st.nd), rows: rs, total: rs.reduce(function (s, r) { return s + r.amt; }, 0) }; };
+    var opts = '<div class="cl-opt"><div class="field"><label for="clNg">Ngày chi</label><input class="input" id="clNg" value="' + esc(st.ngay) + '" style="width:130px"></div>' +
+      (nh ? '<div class="field" style="flex:1;min-width:240px"><label for="clNd">Nội dung chuyển khoản (thêm mã NV ở cuối)</label><input class="input" id="clNd" value="' + esc(st.nd) + '" maxlength="60"><small class="faint">Tự bỏ dấu tiếng Việt và ký tự đặc biệt như "/" vì một số ngân hàng không nhận.</small></div>' : '') +
+      '<div class="field" style="margin-left:auto"><button type="button" class="btn btn-sm" id="clPvB">Xem trước bản in</button></div></div>' +
       (zero ? '<p class="faint" style="margin:0 0 8px">' + zero + ' người có thực lĩnh bằng 0 không đưa vào bảng.</p>' : '');
-    var m = modal(nh ? 'Lập bảng đổ lương ngân hàng' : 'Lập bảng chi lương tiền mặt', 'Tháng ' + HR.ymLabel(ym) + ' · ' + shortUnit(u.name), opts + '<div class="cl-prev" id="clPv"></div><div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" data-close>Hủy</button><button class="btn btn-primary" id="clSave">Lưu bảng</button></div>');
-    var pv = function () { $('#clPv', m).innerHTML = clHtml(u, draft()); $('#clSave', m).disabled = !pick().length; };
-    pv();
-    var sc = $('#clSc', m); if (sc) sc.addEventListener('click', function (e) { var b = e.target.closest('button[data-v]'); if (!b) return; e.preventDefault(); st.scope = b.getAttribute('data-v'); Array.prototype.forEach.call(sc.children, function (x) { x.classList.toggle('on', x === b); }); pv(); });
-    $('#clNg', m).addEventListener('input', function () { st.ngay = this.value.trim(); pv(); });
-    var nd = $('#clNd', m); if (nd) nd.addEventListener('input', function () { st.nd = this.value.trim(); pv(); });
+    var body = opts + '<div id="clEd"></div><div class="cl-prev" id="clPv" style="display:none"></div>' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px"><span class="faint" id="clSt"></span><span style="display:flex;gap:8px"><button class="btn" data-close>Hủy</button><button class="btn btn-primary" id="clSave">Lưu bảng</button></span></div>';
+    var m = modal(nh ? 'Lập bảng đổ lương ngân hàng' : 'Lập bảng chi lương tiền mặt', 'Tháng ' + HR.ymLabel(ym) + ' · ' + shortUnit(u.name) + ' · tick người nhận lương ' + (nh ? 'chuyển khoản' : 'tiền mặt'), body);
+    m.querySelector('.modal').classList.add('cl-mw');
+    function tag(r) {
+      var t = [];
+      if (inO[r.id]) t.push('<span class="tag tag-warn">đã có trong bảng ' + (nh ? 'tiền mặt' : 'ngân hàng') + ' ' + esc(inO[r.id]) + '</span>');
+      if (inS[r.id]) t.push('<span class="tag tag-warn">đã có trong bảng ' + esc(inS[r.id]) + '</span>');
+      if (r.ht !== type && !inO[r.id]) t.push('<span class="tag tag-mute">đang nhận ' + (r.ht === 'nh' ? 'chuyển khoản' : 'tiền mặt') + '</span>');
+      return t.join(' ');
+    }
+    function draw() {
+      var all = R.length && R.every(function (r) { return r.on; });
+      var th = '<th class="c"><input type="checkbox" id="clAll"' + (all ? ' checked' : '') + ' aria-label="Chọn tất cả"></th><th>Mã NV</th><th>Họ và tên</th>' + (nh ? '<th>Số tài khoản</th><th>Ngân hàng</th>' : '<th>Bộ phận</th>') + '<th class="n">Số tiền</th>' + (nh ? '<th>Nội dung chuyển khoản</th>' : '') + '<th>Ghi chú</th>';
+      $('#clEd', m).innerHTML = '<div class="tbl-wrap cl-edw"><table class="tbl cl-ed"><thead><tr>' + th + '</tr></thead><tbody>' + R.map(function (r, i) {
+        var bad = nh && r.on && !r.stk;
+        return '<tr class="' + (r.on ? '' : 'off') + '"><td class="c"><input type="checkbox" data-ci="' + i + '"' + (r.on ? ' checked' : '') + ' aria-label="Chọn ' + esc(r.name) + '"></td><td>' + esc(r.id) + '</td><td><b>' + esc(r.name) + '</b></td>' +
+          (nh ? '<td><input class="input mono' + (bad ? ' bad' : '') + '" data-cf="stk" data-i="' + i + '" value="' + esc(r.stk) + '" placeholder="chưa có" inputmode="numeric"></td><td><input class="input" data-cf="nh" data-i="' + i + '" value="' + esc(r.nh) + '"></td>' : '<td>' + esc(r.dept) + '</td>') +
+          '<td class="n"><input class="input n" data-cf="amt" data-i="' + i + '" value="' + fmtInt(r.amt) + '" inputmode="numeric">' + (r.amt !== r.amt0 ? '<small class="faint" style="display:block">thực lĩnh ' + fmtInt(r.amt0) + '</small>' : '') + '</td>' +
+          (nh ? '<td><input class="input" data-cf="nd" data-i="' + i + '" value="' + esc(ndOf(r)) + '" maxlength="80"></td>' : '') + '<td>' + tag(r) + (bad ? ' <span class="tag tag-bad">thiếu số tài khoản</span>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+      var P = picked(), tot = P.reduce(function (s, r) { return s + r.amt; }, 0), miss = nh ? P.filter(function (r) { return !r.stk; }).length : 0;
+      $('#clSt', m).innerHTML = 'Đã chọn <b>' + P.length + '</b>/' + R.length + ' người · tổng <b>' + lgMoney(tot) + '</b> đồng' + (miss ? ' · <span style="color:var(--bad)">' + miss + ' người thiếu số tài khoản</span>' : '');
+      $('#clSave', m).disabled = !P.length || miss > 0;
+      if (st.pv) $('#clPv', m).innerHTML = clHtml(u, draft());
+    }
+    draw();
+    m.addEventListener('change', function (e) {
+      var t = e.target;
+      if (t.id === 'clAll') { R.forEach(function (r) { r.on = t.checked; }); draw(); return; }
+      if (t.hasAttribute('data-ci')) { R[+t.getAttribute('data-ci')].on = t.checked; draw(); return; }
+      if (t.hasAttribute('data-cf')) { var r = R[+t.getAttribute('data-i')], k = t.getAttribute('data-cf'), v = t.value.trim();
+        if (k === 'amt') r.amt = +v.replace(/\D/g, '') || 0; else if (k === 'stk') r.stk = v.replace(/\s+/g, ''); else if (k === 'nd') r.nd = clNd(v); else r[k] = v; draw(); }
+    });
+    m.addEventListener('input', function (e) { var t = e.target; if (t.getAttribute('data-cf') === 'amt') { var n = t.value.replace(/\D/g, ''); t.value = n ? fmtInt(+n) : ''; } });
+    $('#clNg', m).addEventListener('input', function () { st.ngay = this.value.trim(); if (st.pv) draw(); });
+    var nd = $('#clNd', m); if (nd) nd.addEventListener('change', function () { st.nd = clNd(this.value); this.value = st.nd; R.forEach(function (r) { r.nd = ''; }); draw(); });
+    $('#clPvB', m).onclick = function () { st.pv = !st.pv; $('#clPv', m).style.display = st.pv ? '' : 'none'; $('#clEd', m).style.display = st.pv ? 'none' : ''; this.textContent = st.pv ? 'Quay lại danh sách' : 'Xem trước bản in'; draw(); };
     $('#clSave', m).onclick = function () {
       var b = draft(), L = clList(u), n = L.reduce(function (mx, x) { return Math.max(mx, x.n || 0); }, 0) + 1, v = clVer(u, ym, type) + 1;
       b.id = 'cl' + Date.now().toString(36); b.n = n; b.v = v; b.at = nowVn(); b.by = ccUser(); b.so = (nh ? 'NH' : 'TM') + '-' + ym.replace('-', '') + (v > 1 ? '-' + v : '');
-      b.rows = b.rows.map(function (r) { return { id: r.id, name: r.name, dept: r.dept, stk: r.stk, nh: r.nh, amt: r.amt }; });
+      // ghi nhớ hình thức nhận lương của người được tick cho các tháng sau
+      var H = clHt(u); picked().forEach(function (r) { H[r.id] = type; });
       L.push(b); saveUnits(); log('Lập ' + CL_T[type].toLowerCase() + ' tháng ' + HR.ymLabel(ym) + ' (' + u.name + '): ' + b.rows.length + ' người, ' + lgMoney(b.total) + ' đồng');
-      var bg = this.closest('.modal-bg'); if (bg) bg.close(); toast('Đã lưu ' + (nh ? 'bảng đổ lương ngân hàng' : 'bảng chi lương tiền mặt') + ' số ' + b.so, 'ok'); render(); ACTS['cl-view'](null, b.id);
+      m.close(); toast('Đã lưu ' + (nh ? 'bảng đổ lương ngân hàng' : 'bảng chi lương tiền mặt') + ' số ' + b.so, 'ok', 'Lần sau phần mềm tự tick đúng người nhận ' + (nh ? 'chuyển khoản' : 'tiền mặt') + '.'); render(); ACTS['cl-view'](null, b.id);
     };
   };
   function clFind(id) { var u = clUnit(); return { u: u, b: clList(u).filter(function (x) { return x.id === id; })[0] }; }

@@ -10,6 +10,7 @@
 - **Hồ sơ nhân sự → Lương hiện "Bảng lương đã chốt"** (góp ý kế toán): tháng, lương cơ bản, ngày công, tổng thu nhập, BH, thuế, thực lĩnh, phiếu lương đã gửi / đã xem; bấm 1 tháng mở phiếu lương tháng đó. Trước đây tab này chỉ hiện bảng lương nhập từ file.
 - **Thuế TNCN rõ lý do khấu trừ 10%** (góp ý kế toán): cột Lưu ý ghi đúng lý do từng người (thử việc, cộng tác viên, chưa có hợp đồng trong phần mềm, HĐLĐ dưới 3 tháng); ô giảm trừ và thu nhập tính thuế để trống thay vì hiện 0. Cơ cấu nhân sự thêm cột **Tính thuế lũy tiến** cho người đã ký HĐLĐ từ 3 tháng nhưng hợp đồng trong phần mềm chưa có / chưa đúng.
 - **Điều kiện ngày được tính cho trợ cấp theo ngày** (góp ý kế toán – ví dụ tiền ăn chỉ hỗ trợ ngày làm đủ 8 tiếng): mỗi khoản có ô "Ngày được tính": mọi ngày đi làm · chỉ ngày làm cả ngày · chỉ ngày làm đủ N giờ (giờ ra − giờ vào − nghỉ giữa ca). Nghỉ phép, lễ, không lương không tính.
+- **Bảng chi lương – chọn hình thức nhận lương ngay khi lập bảng** (góp ý kế toán): bấm Lập bảng đổ lương ngân hàng hoặc tiền mặt → danh sách cả công ty, tick / bỏ tick từng người hoặc chọn tất cả; sửa số tài khoản, ngân hàng, số tiền, nội dung chuyển khoản trước khi lưu, xem trước bản in. Phần mềm ghi nhớ ai nhận chuyển khoản, ai nhận tiền mặt cho các tháng sau; người đã có trong bảng loại kia của tháng được đánh dấu để tránh chi 2 lần. Nội dung chuyển khoản mặc định không dấu, không ký tự "/" (ví dụ Luong thang 10 2026 DS001) vì một số ngân hàng không nhận.
 - **Bảng lương hiện cột Giờ làm thực tế, Đơn giá giờ** khi công ty có người bán thời gian / cộng tác viên tính lương theo giờ (trước chỉ hiện khi có người toàn thời gian tính theo giờ).
 - **Sửa dữ liệu mẫu**: 2 quyết định tăng lương mẫu không còn mất khi lập phụ lục, sửa hồ sơ.
 - Bảng lương đã chốt trước bản này: bấm **Mở lại** rồi chốt lại để áp dụng cách tính mới.
@@ -154,6 +155,7 @@
 ## Các bản dùng thử trước bản chính thức
 Dữ liệu mẫu hư cấu, chạy trên quantritute.com.
 
+- **1.0.8** (03/12/2026) – Rà soát lương tối thiểu vùng · Phụ lục hợp đồng hàng loạt · Báo tăng, giảm, điều chỉnh BHXH · Tờ khai D02-LT · Màu giao diện Chàm tím
 - **1.0.7** (02/12/2026) – Báo cáo cơ quan nhà nước (01/PLI, an toàn vệ sinh lao động, tai nạn lao động, y tế lao động, BHTN, công bố TNLĐ, cho thuê lại lao động) · Phụ lục hợp đồng · Xuất báo cáo theo kỳ · Chấm công tách buổi, nghỉ nửa ngày
 - **1.0.1** (18/11/2026) – Bản chính thức · Nhiều công ty, thương hiệu riêng · Kiêm nhiệm · Lịch sử điều chuyển · Phép tồn · Nhập chấm công máy vân tay · Gửi email tự động · Dữ liệu trên Google Drive · Cổng tuyển dụng của công ty · Gửi thông báo nội bộ, lưu trữ thông báo
 - **0.8.1** (16/11/2026) – Một tài khoản cho app và trang quản trị · App nhân viên trên máy tính · Đơn xin đi muộn, về sớm · Báo cáo đi muộn, về sớm · Thiết bị, tài sản · Thông tin chung toàn công ty · Gửi thông báo, chuông thông báo trên app · Gửi báo cáo định kỳ
