@@ -40,5 +40,6 @@ Khi không tải được file `xlsx.full.min.js` đặt cạnh phần mềm, Sh
 | tslib | 0BSD | npm |
 | @speed-highlight/core | CC0-1.0 | npm |
 | WinSW 2.12 (QuanLyNhanSu.exe – trình chạy dịch vụ Windows) | MIT | https://github.com/winsw/winsw |
+| Microsoft Visual C++ Redistributable 2015–2022 x64 (vc_redist.x64.exe) – chỉ dùng lúc cài, bộ cài tự chạy khi máy chưa có thư viện này | Điều khoản phần mềm của Microsoft (Microsoft Software License Terms – Visual C++ Runtime); bản quyền Microsoft Corporation | https://aka.ms/vc14/vc_redist.x64.exe · điều khoản: https://aka.ms/VCRedistLicense |
 
 Văn bản giấy phép đầy đủ của từng gói nằm trong thư mục node_modules/<tên gói>/ đi kèm.
