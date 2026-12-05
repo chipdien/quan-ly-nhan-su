@@ -82,7 +82,10 @@ async function hoSoPush(db, body, allow) {
   for (const x of (Array.isArray(body.list) ? body.list : []).slice(0, 2000)) { const ma = String(x.ma || '').toUpperCase(); if (!MA_RE.test(ma) || (allow && !allow(ma))) continue; const js = JSON.stringify(x.d || {}); if (js.length > 900000) continue; st.push(db.prepare('INSERT INTO ho_so (ma, du_lieu, at) VALUES (?, ?, ?) ON CONFLICT(ma) DO UPDATE SET du_lieu = excluded.du_lieu, at = excluded.at').bind(ma, js, Date.now())); n++; }
   for (let i = 0; i < st.length; i += 100) await db.batch(st.slice(i, i + 100)); return n;
 }
-async function hoSoOf(db, ma) { const r = await db.prepare('SELECT du_lieu, at FROM ho_so WHERE ma = ?').bind(ma).first(); if (!r) return null; try { const d = JSON.parse(r.du_lieu); d.at = r.at; return d; } catch (e) { return null; } }
+async function hoSoOf(db, ma) { const r = await db.prepare('SELECT du_lieu, at FROM ho_so WHERE ma = ?').bind(ma).first(); if (!r) return null; try { const d = JSON.parse(r.du_lieu); d.at = r.at; return hsUp(d); } catch (e) { return null; } }
+// 05/12/2026 (vá 1.0.9): mã người duyệt trong hồ sơ (ql, duyet, xem) đổi IN HOA như Mã NV trên máy chủ – phần mềm đặt Mã NV có chữ thường vẫn duyệt được
+const upMa = x => String(x == null ? '' : x).trim().toUpperCase();
+function hsUp(d) { if (!d || typeof d !== 'object') return d; if (d.ql) d.ql = upMa(d.ql); if (Array.isArray(d.duyet)) d.duyet = d.duyet.map(x => x && typeof x === 'object' ? { ...x, ma: upMa(x.ma) } : upMa(x)); if (Array.isArray(d.xem)) d.xem = d.xem.map(upMa); return d; }
 let lichCfgCache = null;
 function jsonOr(v) { if (!v) return null; try { return JSON.parse(v); } catch (e) { return null; } }
 async function dkList(db, tu, allow) { return (await db.prepare('SELECT ma, ngay, ca, ky, t, cn FROM dk_ca WHERE ngay >= ? ORDER BY ma, ngay').bind(tu).all()).results.filter(x => !allow || allow(x.ma)); }
@@ -122,7 +125,7 @@ async function hsLite(db, demo) {
     for (const r of (await db.prepare("SELECT ma, json_extract(du_lieu,'$.ten') ten, json_extract(du_lieu,'$.cty') cty, json_extract(du_lieu,'$.pb') pb, json_extract(du_lieu,'$.cd') cd, json_extract(du_lieu,'$.ql') ql, json_extract(du_lieu,'$.truong') truong, json_extract(du_lieu,'$.duyet') duyet, json_extract(du_lieu,'$.xem') xem FROM ho_so WHERE json_valid(du_lieu)").all()).results) {
       let dz = null; try { dz = r.duyet ? JSON.parse(r.duyet) : null; } catch (e) { }
       let xz = []; try { xz = r.xem ? JSON.parse(r.xem) : []; } catch (e) { } // 1.0.9: trưởng phòng cấp trên (phòng ban nhiều cấp)
-      by[r.ma] = { ten: r.ten || '', cty: r.cty || '', pb: r.pb || '', cd: r.cd || '', ql: r.ql || '', truong: r.truong ? 1 : 0, duyet: Array.isArray(dz) && dz.length ? dz : null, xem: Array.isArray(xz) ? xz.map(String) : [] };
+      by[r.ma] = { ten: r.ten || '', cty: r.cty || '', pb: r.pb || '', cd: r.cd || '', ql: upMa(r.ql), truong: r.truong ? 1 : 0, duyet: Array.isArray(dz) && dz.length ? dz.map(x => x && typeof x === 'object' ? { ...x, ma: upMa(x.ma) } : upMa(x)) : null, xem: Array.isArray(xz) ? xz.map(upMa) : [] }; // 05/12/2026: IN HOA
     }
   } catch (e) { }
   if (demo) for (const c of DEMO.cty) for (const e of c.ds) if (!by[e.ma] && e.hs) by[e.ma] = { ten: e.hs.ten || e.ten, cty: e.hs.cty || c.ten, pb: e.hs.pb || e.pb || '', cd: e.hs.cd || e.cd || '', ql: e.hs.ql || '', truong: e.hs.truong ? 1 : 0, duyet: Array.isArray(e.hs.duyet) && e.hs.duyet.length ? e.hs.duyet : null };
@@ -141,7 +144,7 @@ function nguoiDuyet(by, ma) {
   }
   return [...new Set(l)].filter(x => x && x !== ma && by[x]);
 }
-function duocDuyet(by, me, d) { return d.ma !== me && (d.duyet_ma === me || nguoiDuyet(by, d.ma).includes(me)); }
+function duocDuyet(by, me, d) { return d.ma !== me && (upMa(d.duyet_ma) === me || nguoiDuyet(by, d.ma).includes(me)); } // 05/12/2026: đơn cũ lưu duyet_ma chữ thường
 async function donChoDuyet(db, by, me) {
   const pend = (await db.prepare("SELECT d.so, d.ma, n.ten, n.pb, d.loai, d.tu, d.den, d.so_ngay, d.buoi, d.ly_do, d.ban_giao, d.tao, d.duyet_ma FROM don d LEFT JOIN nv n ON n.ma = d.ma WHERE d.trang_thai = 'Chờ duyệt' AND d.ma != ? ORDER BY d.tu LIMIT 400").bind(me).all()).results;
   return pend.filter(d => duocDuyet(by, me, d)).slice(0, 40).map(d => { const cung = nguoiDuyet(by, d.ma).filter(x => x !== me).map(x => by[x].ten); const { duyet_ma, ...o } = d; return { ...o, cung }; });

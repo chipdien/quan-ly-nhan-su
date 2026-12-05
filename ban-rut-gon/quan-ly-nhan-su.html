@@ -7971,9 +7971,9 @@ if (typeof module !== 'undefined') module.exports = XW;
         giay_to: docsOf(u, e).filter(function (x) { return x.st !== 'na'; }).map(function (x) { return { ten: x.k, tt: x.st === 'ok' ? 'Đã nộp' : 'Còn thiếu', ngay: x.d ? vn(x.d) : '', n: khoCount(u, id, 'hoso', x.k) }; }),
         hop_dong: [].concat.apply([], hds.map(function (h) { return [{ so: h['Số hợp đồng'] || '', loai: h['Loại hợp đồng'] || '', hl: h['Ngày hiệu lực'] || '', het: h['Ngày hết hạn'] || '', tt: HRR.contractState(h, r), hien_tai: h === cur ? 1 : 0, html: hsContractHtml(u, h) }].concat(plOfHd(u, h['Số hợp đồng']).slice().reverse().map(function (x) { return { so: x['Số phụ lục'], loai: 'Phụ lục của HĐ ' + h['Số hợp đồng'], hl: x['Ngày hiệu lực'] || '', het: '', tt: plHdSt(u, x, r), hien_tai: 0, pl: 1, nd: plSum(x), html: plHsHtml(u, x, h) }; })); })), // 1.0.6: phụ lục hiện ngay dưới hợp đồng của nó trên app nhân viên
         kho: { hoso: khoCount(u, id, 'hoso'), hd: khoCount(u, id, 'hd') },
-        cv: e['Chức vụ'] || '', ql: ql, ql_ten: ql ? ids[ql]['Họ và tên'] : '', truong: hp === id ? 1 : 0,
-        duyet: (function () { var ok = function (z) { return (z || []).filter(function (m) { return m !== id && ids[m]; }); }, l = ok((u.ddnv || {})[id]); if (!l.length) l = ok((u.dd || {})[pb]); if (!l.length && pbOn() && pbAncG(pb).length) l = pbDuyetChain(u.dd, head, ids, gd, id, pb).l; /* 1.0.9 */ return l.length ? l.map(function (m) { return { ma: m, ten: ids[m]['Họ và tên'] }; }) : null; })(),
-        xem: pbOn() ? pbHeadsAbove(head, ids, id, pb) : [], // 1.0.9: trưởng các phòng cấp trên xem được người này ở "Bộ phận của tôi" // 13/11 14:55: nhiều người duyệt đơn (Phân quyền → Người duyệt đơn); null = mặc định ở máy chủ
+        cv: e['Chức vụ'] || '', ql: String(ql || '').toUpperCase(), ql_ten: ql ? ids[ql]['Họ và tên'] : '', truong: hp === id ? 1 : 0, /* 05/12/2026: mã người duyệt gửi IN HOA – khớp máy chủ */
+        duyet: (function () { var ok = function (z) { return (z || []).filter(function (m) { return m !== id && ids[m]; }); }, l = ok((u.ddnv || {})[id]); if (!l.length) l = ok((u.dd || {})[pb]); if (!l.length && pbOn() && pbAncG(pb).length) l = pbDuyetChain(u.dd, head, ids, gd, id, pb).l; /* 1.0.9 */ return l.length ? l.map(function (m) { return { ma: String(m).toUpperCase(), ten: ids[m]['Họ và tên'] }; }) : null; })(),
+        xem: (pbOn() ? pbHeadsAbove(head, ids, id, pb) : []).map(function (m) { return String(m).toUpperCase(); }), // 1.0.9: trưởng các phòng cấp trên xem được người này ở "Bộ phận của tôi" // 13/11 14:55: nhiều người duyệt đơn (Phân quyền → Người duyệt đơn); null = mặc định ở máy chủ
         tt: HR.staffState(e, R, mat) === 'maternity' ? 'Nghỉ thai sản' : HR.staffState(e, R, mat) === 'future' ? 'Sắp vào làm' : 'Đang làm việc',
         luong: sal ? { lcb: sal.amount || 0, pc: lsx ? +lsx['Phụ cấp chức vụ'] || 0 : 0 } : null,
         lich: lv ? { tuan: lv.tuan, nua: lv.nua || [], ca: lv.ca, sx: lv.sx } : null, qp: ext ? ext.qp(e) : null, le: ext ? ext.le : [], kh: ext ? ext.kh : [], xm: ext ? ext.xm : null, dh: ext ? ext.dh : null, bs: ext ? ext.bs : null, gt: ext ? ext.gt : null, lt: ext ? ext.lt : null, dc: ext ? ext.dc : null, /* 25/11/2026 1.0.5: giải trình quên chấm */ ts: typeof window.tsAppList === 'function' ? window.tsAppList(u, id) : [], /* 16/11: tài sản đang giữ */ /* 16/11: đơn xin đi muộn / về sớm · thời hạn gửi đơn nghỉ */
@@ -11775,7 +11775,16 @@ if (typeof module !== 'undefined') module.exports = XW;
     var w = u.wf; return fetch(w.url.replace(/\/+$/, '') + '/api/sync/' + path, { method: body ? 'POST' : 'GET', headers: Object.assign({ authorization: 'Bearer ' + w.key }, body ? { 'content-type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined })
       .then(function (r) { return r.json().catch(function () { return { ok: false, loi: 'Máy chủ trả lời không đúng (mã ' + r.status + ')' }; }); },
         function () { throw new Error('Không kết nối được máy chủ chấm công. Kiểm tra địa chỉ, mạng Internet' + (location.protocol === 'file:' ? '' : ', hoặc tường lửa của trình duyệt') + '.'); })
-      .then(function (j) { if (!j.ok) throw new Error(j.loi || 'Máy chủ báo lỗi'); return j; });
+      .then(function (j) { if (!j.ok) throw new Error(j.loi || 'Máy chủ báo lỗi'); return wfMaNorm(u, j); });
+  }
+  // 05/12/2026 (vá 1.0.9 – Talent Kid: Mã NV nhập từ Excel có chữ thường "TramTT", máy chủ lưu IN HOA "TRAMTT" → đơn, lượt chấm bị bỏ qua):
+  // dữ liệu máy chủ trả về – đổi mã (ma, ma_doi) về đúng Mã NV trong phần mềm, so không phân biệt hoa/thường
+  function wfMaNorm(u, j) {
+    try { var M = {}, n = 0; ((u && u.data && u.data.NV) || []).forEach(function (e) { var m = e && e['Mã NV']; if (m != null && m !== '') { var k = String(m).trim().toUpperCase(); if (M[k] == null) M[k] = String(m); if (M[k] !== k) n++; } });
+      if (!n) return j;
+      Object.keys(j).forEach(function (key) { var a = j[key]; if (!Array.isArray(a)) return; a.forEach(function (x) { if (!x || typeof x !== 'object') return; ['ma', 'ma_doi'].forEach(function (f) { if (x[f] == null || x[f] === '') return; var v = M[String(x[f]).trim().toUpperCase()]; if (v != null && v !== x[f]) x[f] = v; }); }); });
+    } catch (e) { }
+    return j;
   }
   function wfIso(t) { var d = new Date(t + 7 * 3600e3); return d.getUTCFullYear() + '-' + p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate()); }
   function wfHM(t) { var d = new Date(t + 7 * 3600e3); return p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()); }
