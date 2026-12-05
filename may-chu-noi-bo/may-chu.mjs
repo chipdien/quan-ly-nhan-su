@@ -9,7 +9,7 @@
 //   node may-chu.mjs --cong          in cổng đang dùng (để mở tường lửa)
 //
 // Quản trị tử tế – AGPL-3.0
-import { Miniflare, Log, LogLevel } from 'miniflare';
+// miniflare được nạp động (sau khi đã tạo thư mục nhật ký) để mọi lỗi khởi động đều ghi được vào may-chu.log
 import http from 'node:http';
 import https from 'node:https';
 import os from 'node:os';
@@ -27,7 +27,8 @@ const BK_DIR = path.join(DATA, 'sao-luu');
 const LOG_DIR = path.join(DATA, 'nhat-ky');
 const VER = (() => { try { return JSON.parse(fs.readFileSync(path.join(HERE, 'phien-ban.json'), 'utf8')).ver || ''; } catch (e) { return ''; } })();
 
-for (const d of [DATA, DB_DIR, BK_DIR, LOG_DIR]) fs.mkdirSync(d, { recursive: true });
+// tạo thư mục nhật ký TRƯỚC mọi việc khác, để lỗi khởi động luôn có chỗ ghi
+for (const d of [DATA, LOG_DIR, DB_DIR, BK_DIR]) { try { fs.mkdirSync(d, { recursive: true }); } catch (e) { console.error('Không tạo được thư mục ' + d + ': ' + e.message); } }
 
 /* ---------- cấu hình ---------- */
 const MAC_DINH = {
@@ -106,24 +107,97 @@ const arg = process.argv.slice(2);
 if (arg[0] === '--sao-luu') { try { const d = await saoLuu('thu-cong'); console.log(d ? 'Xong: ' + d : 'Chưa có dữ liệu.'); process.exit(0); } catch (e) { console.error('Lỗi sao lưu: ' + e.message); process.exit(1); } }
 if (arg[0] === '--khoi-phuc') { try { await khoiPhuc(arg[1]); console.log('Xong. Khởi động lại dịch vụ để dùng dữ liệu vừa khôi phục.'); process.exit(0); } catch (e) { console.error('Lỗi khôi phục: ' + e.message); process.exit(1); } }
 if (arg[0] === '--cong') { console.log(docCfg().cong); process.exit(0); }
+if (arg[0] === '--kiem-tra') {
+  // bộ cài gọi sau khi chạy dịch vụ: chờ tối đa N giây (mặc định 60) cho máy chủ trả lời.
+  // In OK (mã 0) · CHUA-SAN-SANG|<lỗi> (mã 2: cổng đã mở nhưng bộ chạy workerd lỗi) · KHONG-KET-NOI (mã 1)
+  const c = docCfg(), han = Date.now() + (Number(arg[1]) || 60) * 1000, mod = c.https ? https : http;
+  const hoi = () => new Promise(r => {
+    const q = mod.get({ host: '127.0.0.1', port: c.cong, path: '/__may-chu/trang-thai', timeout: 3000, rejectUnauthorized: false }, res => {
+      let b = ''; res.setEncoding('utf8'); res.on('data', d => b += d); res.on('end', () => { let j = {}; try { j = JSON.parse(b); } catch (e) { } r({ ma: res.statusCode, j }); });
+    });
+    q.on('timeout', () => q.destroy(new Error('timeout'))); q.on('error', () => r(null));
+  });
+  let cuoi = null;
+  while (Date.now() < han) {
+    cuoi = await hoi();
+    if (cuoi && cuoi.ma === 200) { console.log('OK'); process.exit(0); }
+    if (cuoi && cuoi.j && cuoi.j.loi) break; // bộ chạy đã báo lỗi – không cần chờ thêm
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  if (cuoi) { console.log('CHUA-SAN-SANG|' + (cuoi.j && cuoi.j.thieu_vc ? 'VC|' : '') + ((cuoi.j && cuoi.j.loi) || 'đang khởi động')); process.exit(2); }
+  console.log('KHONG-KET-NOI'); process.exit(1);
+}
 if (arg[0] === '--thong-tin') { const c = docCfg(); console.log('Phiên bản: ' + VER + '\nDữ liệu: ' + DATA + '\nĐịa chỉ truy cập:\n  ' + diaChi(c).join('\n  ') + '\nTrang quản trị: /quan-ly   ·   Ứng dụng nhân viên: /\nMã cài đặt (tạo tài khoản quản trị đầu tiên): ' + c.ma_cai_dat); process.exit(0); }
 
 /* ---------- máy chủ ---------- */
 const cfg = docCfg();
-const mf = new Miniflare({
-  rootPath: APP,
-  scriptPath: path.join(APP, 'src', 'worker.js'),
-  modules: true,
-  modulesRules: [{ type: 'Text', include: ['**/*.html'] }, { type: 'ESModule', include: ['**/*.js', '**/*.mjs'] }],
-  compatibilityDate: '2025-09-01',
-  d1Databases: { DB: 'quan-ly-nhan-su-db' },
-  d1Persist: DB_DIR,
-  bindings: { MA_CAI_DAT: String(cfg.ma_cai_dat), MAY_CHU_NOI_BO: '1' },
-  host: '127.0.0.1', port: 0,
-  cf: false, // không hỏi workers.cloudflare.com – máy chủ nội bộ chạy được cả khi không có internet
-  log: new Log(LogLevel.WARN)
-});
-await mf.ready;
+/* ---------- khởi động bộ chạy workerd (Miniflare) ----------
+   Không chặn việc mở cổng: nếu workerd lỗi (thường gặp nhất: máy thiếu Microsoft Visual C++ Redistributable x64),
+   máy chủ vẫn mở cổng và hiện trang báo lỗi tiếng Việt thay vì "localhost từ chối kết nối", rồi tự thử lại. */
+const VC_LINK = 'https://aka.ms/vc14/vc_redist.x64.exe';
+const THU_LAI_GIAY = 45;
+let mf = null, sanSang = false, loiMf = null, lanThu = 0, henThuLai = null;
+function phanLoaiLoi(e) {
+  const m = String(e && (e.stack || e.message) || e);
+  const vc = /write EOF|\bEOF\b|EPIPE|ECONNRESET|-4095|3221225781|0xC0000135|-1073741515|VCRUNTIME|MSVCP|api-ms-win-crt/i.test(m);
+  return { thongDiep: m.split('\n')[0], vc };
+}
+async function khoiDongMf() {
+  lanThu++;
+  try {
+    const { Miniflare, Log, LogLevel } = await import('miniflare');
+    const m = new Miniflare({
+      rootPath: APP,
+      scriptPath: path.join(APP, 'src', 'worker.js'),
+      modules: true,
+      modulesRules: [{ type: 'Text', include: ['**/*.html'] }, { type: 'ESModule', include: ['**/*.js', '**/*.mjs'] }],
+      compatibilityDate: '2025-09-01',
+      d1Databases: { DB: 'quan-ly-nhan-su-db' },
+      d1Persist: DB_DIR,
+      bindings: { MA_CAI_DAT: String(cfg.ma_cai_dat), MAY_CHU_NOI_BO: '1' },
+      host: '127.0.0.1', port: 0,
+      cf: false, // không hỏi workers.cloudflare.com – máy chủ nội bộ chạy được cả khi không có internet
+      log: new Log(LogLevel.WARN)
+    });
+    mf = m;
+    await m.ready;
+    sanSang = true; loiMf = null;
+    ghi('CHẠY', 'Bộ chạy workerd đã sẵn sàng' + (lanThu > 1 ? ' (lần thử ' + lanThu + ')' : '') + '.');
+  } catch (e) {
+    sanSang = false;
+    const p = phanLoaiLoi(e);
+    loiMf = Object.assign(p, { luc: new Date().toLocaleString('vi-VN', { hour12: false }), lanThu });
+    ghi('LỖI', 'Không khởi động được bộ chạy workerd (lần thử ' + lanThu + '): ' + (e && e.stack || e));
+    if (p.vc) ghi('LỖI', 'Nguyên nhân thường gặp: máy thiếu Microsoft Visual C++ Redistributable x64 – cài tại ' + VC_LINK + ' rồi khởi động lại dịch vụ QuanLyNhanSu.');
+    try { if (mf) await mf.dispose(); } catch (x) { }
+    mf = null;
+    ghi('LỖI', 'Sẽ tự thử lại sau ' + THU_LAI_GIAY + ' giây.');
+    clearTimeout(henThuLai); henThuLai = setTimeout(khoiDongMf, THU_LAI_GIAY * 1000);
+  }
+}
+function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function trangChuaSanSang(res, head) {
+  const log = path.join(LOG_DIR, 'may-chu.log');
+  let body;
+  if (!loiMf) {
+    body = '<h1>Phần mềm nhân sự đang khởi động…</h1><p>Máy chủ vừa bật, vui lòng chờ vài giây. Trang sẽ tự tải lại.</p>';
+  } else {
+    body = '<h1>Máy chủ phần mềm nhân sự chưa chạy được</h1>' +
+      (loiMf.vc
+        ? '<p class="ly"><b>Nguyên nhân thường gặp:</b> máy chủ thiếu thư viện <b>Microsoft Visual C++ Redistributable x64</b> (2015–2022).</p>' +
+          '<h2>Cách khắc phục</h2><ol><li>Trên máy chủ, tải và cài: <a href="' + VC_LINK + '">' + VC_LINK + '</a></li>' +
+          '<li>Khởi động lại dịch vụ: mở <i>cong-cu\\khoi-dong-lai.cmd</i> trong thư mục cài đặt (chuột phải → Run as administrator), hoặc khởi động lại máy.</li>' +
+          '<li>Hoặc chạy lại bộ cài bản mới nhất – bộ cài tự cài thư viện này.</li></ol>'
+        : '<p class="ly">Bộ chạy bên trong (workerd) báo lỗi khi khởi động.</p><h2>Cách khắc phục</h2><ol><li>Xem chi tiết trong nhật ký (đường dẫn bên dưới) hoặc chạy <i>cong-cu\\xem-nhat-ky.cmd</i>.</li><li>Khởi động lại dịch vụ bằng <i>cong-cu\\khoi-dong-lai.cmd</i>.</li><li>Nếu vẫn lỗi, chạy lại bộ cài bản mới nhất.</li></ol>') +
+      '<p class="nho">Lỗi: <code>' + esc(loiMf.thongDiep) + '</code><br>Lúc: ' + esc(loiMf.luc) + ' · lần thử ' + loiMf.lanThu + ' · máy chủ tự thử lại mỗi ' + THU_LAI_GIAY + ' giây.<br>Nhật ký: <code>' + esc(log) + '</code></p>';
+  }
+  const html = '<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="' + (loiMf ? 30 : 5) + '"><title>Phần mềm quản lý nhân sự – máy chủ nội bộ</title>' +
+    '<style>body{font-family:Segoe UI,Arial,sans-serif;max-width:720px;margin:40px auto;padding:0 18px;color:#2b2b2b;line-height:1.55}h1{font-size:22px;color:#b4541a}h2{font-size:17px;margin-top:22px}.ly{background:#fff4ec;border-left:4px solid #e07b39;padding:10px 14px}.nho{font-size:13px;color:#666;margin-top:26px}code{background:#f3f3f3;padding:1px 4px;border-radius:3px;word-break:break-all}</style></head><body>' +
+    body + '<p class="nho">Phiên bản ' + esc(VER) + ' – Quản trị tử tế</p></body></html>';
+  res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'retry-after': String(loiMf ? 30 : 5) });
+  res.end(head ? undefined : html);
+}
+khoiDongMf();
 
 // Khi sao lưu tự động: tạm giữ yêu cầu mới, chờ yêu cầu đang chạy xong, rồi chụp dữ liệu
 let dangChay = 0, khoa = null;
@@ -133,6 +207,11 @@ function ipThat(req) {
   return String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
 }
 async function xuLy(req, res) {
+  if (req.url === '/__may-chu/trang-thai') {
+    res.writeHead(sanSang ? 200 : 503, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    return res.end(JSON.stringify({ san_sang: sanSang, phien_ban: VER, loi: loiMf ? loiMf.thongDiep : null, thieu_vc: !!(loiMf && loiMf.vc), lan_thu: lanThu }));
+  }
+  if (!sanSang || !mf) return trangChuaSanSang(res, req.method === 'HEAD');
   if (khoa) await khoa;
   dangChay++;
   try {
@@ -177,6 +256,7 @@ srv.listen(cfg.cong, '0.0.0.0', () => {
 
 /* ---------- việc định kỳ: báo cáo (15 phút/lần, như cron trên Cloudflare) + sao lưu hằng ngày ---------- */
 async function chayCron() {
+  if (!sanSang || !mf) return;
   try { const w = await mf.getWorker(); await w.scheduled({ cron: '*/15 * * * *', scheduledTime: new Date() }); }
   catch (e) { ghi('LỖI', 'Việc định kỳ: ' + (e && e.message || e)); }
 }
@@ -197,7 +277,7 @@ async function kiemSaoLuu() {
 { const n = new Date(), hm = String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0'); if (hm >= String(cfg.sao_luu.gio || '23:30')) ngaySl = n.toDateString(); }
 setInterval(kiemSaoLuu, 60e3);
 
-async function dung() { ghi('DỪNG', 'Đang dừng máy chủ…'); try { srv.close(); await mf.dispose(); } catch (e) { } process.exit(0); }
+async function dung() { ghi('DỪNG', 'Đang dừng máy chủ…'); clearTimeout(henThuLai); try { srv.close(); if (mf) await mf.dispose(); } catch (e) { } process.exit(0); }
 process.on('SIGINT', dung); process.on('SIGTERM', dung);
 process.on('uncaughtException', e => ghi('LỖI', 'uncaught: ' + (e && e.stack || e)));
 process.on('unhandledRejection', e => ghi('LỖI', 'unhandled: ' + (e && e.stack || e)));

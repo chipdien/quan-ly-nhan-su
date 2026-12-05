@@ -11,6 +11,8 @@ và cơ sở dữ liệu nằm trên máy chủ Windows của đơn vị. Phần
 - Windows 10/11 64-bit hoặc Windows Server 2016 trở lên, RAM trống từ 1 GB, ổ đĩa trống từ 1 GB.
 - Tài khoản quản trị (Administrator) của máy chủ để cài.
 - Máy chủ nên đặt IP cố định trong mạng LAN (vd 192.168.1.10) để nhân viên luôn vào đúng địa chỉ.
+- Thư viện Microsoft Visual C++ Redistributable x64 (2015–2022): bộ chạy bên trong phần mềm cần thư viện này.
+  Bộ cài tự kiểm tra và tự cài nếu máy chưa có. Máy Windows mới cài thường CHƯA có thư viện này.
 
 ======================================================================
 2. CÀI ĐẶT
@@ -20,6 +22,7 @@ và cơ sở dữ liệu nằm trên máy chủ Windows của đơn vị. Phần
 2) Chọn cổng truy cập (mặc định 8080) → Cài đặt.
 3) Bộ cài tự làm:
    - cài phần mềm thành DỊCH VỤ WINDOWS tên "QuanLyNhanSu" (tự chạy khi bật máy, tự chạy lại nếu lỗi);
+   - cài thư viện Microsoft Visual C++ Redistributable x64 nếu máy chưa có;
    - mở tường lửa cho cổng đã chọn;
    - tạo MÃ CÀI ĐẶT ngẫu nhiên và mở file THONG-TIN-TRUY-CAP.txt.
 4) Mở trình duyệt trên máy chủ: http://localhost:8080/quan-ly
@@ -91,7 +94,26 @@ Settings → Apps → "Phần mềm quản lý nhân sự (máy chủ nội bộ
 mặc định GIỮ LẠI thư mục C:\ProgramData\QuanLyNhanSu.
 
 ======================================================================
-9. KHI CẦN HỖ TRỢ
+9. GẶP LỖI "LOCALHOST TỪ CHỐI KẾT NỐI" (ERR_CONNECTION_REFUSED)
+======================================================================
+Nghĩa là dịch vụ QuanLyNhanSu chưa chạy được. Nguyên nhân hay gặp nhất: máy thiếu thư viện
+Microsoft Visual C++ Redistributable x64.
+1) Chạy lại bộ cài bản mới nhất (bộ cài tự cài thư viện còn thiếu), hoặc tự tải và cài:
+      https://aka.ms/vc14/vc_redist.x64.exe
+   rồi Start → "Quản lý nhân sự (máy chủ)" → "Khởi động lại" (hoặc khởi động lại máy).
+2) Xem nguyên nhân: Start → "Quản lý nhân sự (máy chủ)" → "Xem nhật ký"
+   (thư mục C:\ProgramData\QuanLyNhanSu\nhat-ky: may-chu.log và các file QuanLyNhanSu.*.log).
+   Từ bản 1.0.9, khi bộ chạy bên trong lỗi, trang http://localhost:8080 hiện thông báo lỗi tiếng Việt
+   kèm cách khắc phục, và máy chủ tự thử chạy lại sau mỗi 45 giây.
+3) Chạy thử trực tiếp để thấy lỗi ngay trên màn hình: mở Command Prompt bằng "Run as administrator", gõ lần lượt
+      net stop QuanLyNhanSu
+      cd /d "C:\Program Files\QuanLyNhanSu"
+      node.exe may-chu.mjs
+   Đọc dòng lỗi hiện ra (gửi kèm khi cần hỗ trợ). Xong bấm Ctrl+C, rồi gõ  net start QuanLyNhanSu
+   (Nếu lúc cài anh/chị chọn thư mục khác, thay đường dẫn ở lệnh cd cho đúng.)
+
+======================================================================
+10. KHI CẦN HỖ TRỢ
 ======================================================================
 Gửi kèm file nhật ký C:\ProgramData\QuanLyNhanSu\nhat-ky\may-chu.log (chỉ ghi thời điểm chạy, lỗi; anh/chị xem lại trước khi gửi).
 Liên hệ: quantritute.com

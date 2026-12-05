@@ -31,6 +31,9 @@ VIAddVersionKey /LANG=0 "LegalCopyright" "AGPL-3.0 - Quan tri tu te"
 !include "LogicLib.nsh"
 !include "x64.nsh"
 
+Var TieuDeXong
+Var NoiDungXong
+
 !define MUI_ICON "icon.ico"
 !define MUI_UNICON "icon.ico"
 !define MUI_ABORTWARNING
@@ -41,8 +44,9 @@ VIAddVersionKey /LANG=0 "LegalCopyright" "AGPL-3.0 - Quan tri tu te"
 Page custom PageCong PageCongXong
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TITLE "Đã cài xong"
-!define MUI_FINISHPAGE_TEXT "Phần mềm đang chạy trên máy này.$\r$\n$\r$\nBước tiếp theo: mở trang quản lý, nhập MÃ CÀI ĐẶT (trong file Thông tin truy cập) để tạo tài khoản quản trị đầu tiên.$\r$\n$\r$\nCác công cụ Sao lưu, Khôi phục, Sửa cấu hình… nằm trong Start → Quản lý nhân sự (máy chủ)."
+; tiêu đề/nội dung trang cuối đặt lúc cài (chỉ báo "Đã cài xong" khi máy chủ đã trả lời)
+!define MUI_FINISHPAGE_TITLE "$TieuDeXong"
+!define MUI_FINISHPAGE_TEXT "$NoiDungXong"
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Mở trang quản lý (tạo tài khoản quản trị)"
 !define MUI_FINISHPAGE_RUN_FUNCTION MoTrang
@@ -58,6 +62,34 @@ Var Cong
 Var CongBox
 Var CoCfg
 Var DuLieu
+
+; Dừng dịch vụ và CHỜ dừng hẳn (tối đa ~30 giây) trước khi xóa/chép file; còn sót node.exe/workerd.exe của thư mục cài thì tắt hẳn
+!macro DungDichVu
+  nsExec::ExecToLog '"$INSTDIR\${SVC}.exe" stop'
+  StrCpy $R9 0
+  ${Do}
+    nsExec::ExecToStack '"$INSTDIR\${SVC}.exe" status'
+    Pop $R8
+    Pop $R7
+    StrCpy $R7 $R7 7
+    ${If} $R7 == "Stopped"
+    ${OrIf} $R7 == "NonExist"
+      ${Break}
+    ${EndIf}
+    StrCpy $R7 $R7 3
+    ${If} $R7 == "Non"
+      ${Break}
+    ${EndIf}
+    IntOp $R9 $R9 + 1
+    ${If} $R9 >= 30
+      DetailPrint "Dịch vụ chưa dừng sau 30 giây – tắt hẳn tiến trình."
+      ${Break}
+    ${EndIf}
+    Sleep 1000
+  ${Loop}
+  nsExec::ExecToLog `powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Process node,workerd -ErrorAction SilentlyContinue | Where-Object { $$_.Path -and $$_.Path.StartsWith('$INSTDIR\', [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue"`
+  Sleep 1000
+!macroend
 
 Function .onInit
   ${IfNot} ${RunningX64}
@@ -114,11 +146,53 @@ FunctionEnd
 Section "Cài đặt" SEC0
   SetShellVarContext all
   SetOutPath "$INSTDIR"
+  ; Thư viện Microsoft Visual C++ 2015–2022 x64: workerd (bộ chạy bên trong) cần thư viện này.
+  ; Thiếu thì workerd tắt ngay khi chạy → trang báo "localhost từ chối kết nối". Làm đầu tiên: lỡ không cài được thì dừng trước khi động vào bản đang chạy.
+  SetRegView 64
+  StrCpy $R0 "0"
+  ClearErrors
+  ReadRegDWORD $R1 HKLM "SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" "Installed"
+  ReadRegDWORD $R2 HKLM "SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" "Minor"
+  ${If} $R1 == 1
+  ${AndIf} $R2 >= 30
+    StrCpy $R0 "1"
+  ${EndIf}
+  ${If} $R0 == "1"
+    DetailPrint "Đã có Microsoft Visual C++ Redistributable x64 (14.$R2)."
+  ${Else}
+    DetailPrint "Cài Microsoft Visual C++ Redistributable x64 (thư viện cần cho máy chủ)…"
+    InitPluginsDir
+!if /FileExists "vc_redist.x64.exe"
+    ; đóng kèm sẵn trong bộ cài (cài được cả khi máy chủ không có internet)
+    File "/oname=$PLUGINSDIR\vc_redist.x64.exe" "vc_redist.x64.exe"
+!else
+    ; không đóng kèm: tải bản chính thức từ Microsoft lúc cài (cần internet)
+    DetailPrint "Tải từ https://aka.ms/vc14/vc_redist.x64.exe …"
+    nsExec::ExecToLog `powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri 'https://aka.ms/vc14/vc_redist.x64.exe' -OutFile '$PLUGINSDIR\vc_redist.x64.exe'; if ((Get-AuthenticodeSignature '$PLUGINSDIR\vc_redist.x64.exe').Status -ne 'Valid') { Remove-Item '$PLUGINSDIR\vc_redist.x64.exe'; exit 1 }"`
+    Pop $R3
+    ${IfNot} ${FileExists} "$PLUGINSDIR\vc_redist.x64.exe"
+      MessageBox MB_ICONSTOP "Máy này chưa có Microsoft Visual C++ Redistributable x64 và bộ cài không tải được (máy chủ cần internet ở bước này).$\r$\n$\r$\nHãy tải và cài thủ công trên máy chủ:$\r$\nhttps://aka.ms/vc14/vc_redist.x64.exe$\r$\nrồi chạy lại bộ cài này."
+      Abort "Thiếu Microsoft Visual C++ Redistributable x64 – dừng cài đặt."
+    ${EndIf}
+!endif
+    ExecWait '"$PLUGINSDIR\vc_redist.x64.exe" /install /quiet /norestart' $R3
+    ${If} $R3 == 0
+    ${OrIf} $R3 == 1638
+      DetailPrint "Visual C++ Redistributable: xong (mã $R3)."
+    ${ElseIf} $R3 == 3010
+    ${OrIf} $R3 == 1641
+      DetailPrint "Visual C++ Redistributable: xong, Windows đề nghị khởi động lại máy (mã $R3)."
+      SetRebootFlag true
+    ${Else}
+      MessageBox MB_ICONSTOP "Không cài được Microsoft Visual C++ Redistributable x64 (mã lỗi $R3).$\r$\n$\r$\nPhần mềm cần thư viện này để chạy. Hãy tải và cài thủ công:$\r$\nhttps://aka.ms/vc14/vc_redist.x64.exe$\r$\nrồi chạy lại bộ cài này."
+      Abort "Thiếu Microsoft Visual C++ Redistributable x64 – dừng cài đặt."
+    ${EndIf}
+  ${EndIf}
+
   ; cập nhật: dừng dịch vụ đang chạy trước khi thay file
   ${If} ${FileExists} "$INSTDIR\${SVC}.exe"
     DetailPrint "Dừng dịch vụ bản cũ…"
-    nsExec::ExecToLog '"$INSTDIR\${SVC}.exe" stop'
-    Sleep 3000
+    !insertmacro DungDichVu
     RMDir /r "$INSTDIR\node_modules"
     RMDir /r "$INSTDIR\app"
   ${EndIf}
@@ -161,8 +235,27 @@ Section "Cài đặt" SEC0
   nsExec::ExecToLog '"$INSTDIR\${SVC}.exe" install'
   nsExec::ExecToLog '"$INSTDIR\${SVC}.exe" refresh' ; cập nhật: nạp lại cấu hình dịch vụ
   nsExec::ExecToLog '"$INSTDIR\${SVC}.exe" start'
-  Sleep 6000
+  DetailPrint "Chờ máy chủ trả lời tại http://127.0.0.1:$Cong (tối đa 60 giây)…"
+  nsExec::ExecToStack '"$INSTDIR\node.exe" "$INSTDIR\may-chu.mjs" --kiem-tra 60'
+  Pop $R4
+  Pop $R5
   nsExec::ExecToLog '"$INSTDIR\${SVC}.exe" status'
+  StrCpy $R6 $R5 2
+  ${If} $R6 == "OK"
+    DetailPrint "Máy chủ đã chạy."
+    StrCpy $TieuDeXong "Đã cài xong"
+    StrCpy $NoiDungXong "Phần mềm đang chạy trên máy này.$\r$\n$\r$\nBước tiếp theo: mở trang quản lý, nhập MÃ CÀI ĐẶT (trong file Thông tin truy cập) để tạo tài khoản quản trị đầu tiên.$\r$\n$\r$\nCác công cụ Sao lưu, Khôi phục, Sửa cấu hình… nằm trong Start → Quản lý nhân sự (máy chủ)."
+  ${Else}
+    DetailPrint "Máy chủ chưa trả lời: $R5"
+    StrCpy $TieuDeXong "Đã chép phần mềm nhưng máy chủ chưa chạy"
+    StrCpy $NoiDungXong "Dịch vụ QuanLyNhanSu chưa trả lời sau 60 giây.$\r$\n$\r$\nXem nguyên nhân: Start → Quản lý nhân sự (máy chủ) → Xem nhật ký (thư mục $DuLieu\nhat-ky).$\r$\n$\r$\nCách xử lý trong HUONG-DAN.txt, mục $\"Gặp lỗi localhost từ chối kết nối$\"."
+    StrCpy $R6 $R5 17
+    ${If} $R6 == "CHUA-SAN-SANG|VC|"
+      MessageBox MB_ICONEXCLAMATION "Máy chủ đã mở cổng $Cong nhưng bộ chạy bên trong chưa khởi động được – thường do máy thiếu Microsoft Visual C++ Redistributable x64.$\r$\n$\r$\nHãy khởi động lại máy rồi mở http://localhost:$Cong. Nếu vẫn lỗi, tải và cài:$\r$\nhttps://aka.ms/vc14/vc_redist.x64.exe$\r$\n$\r$\nNhật ký: $DuLieu\nhat-ky\may-chu.log"
+    ${Else}
+      MessageBox MB_ICONEXCLAMATION "Dịch vụ QuanLyNhanSu chưa trả lời tại http://localhost:$Cong sau 60 giây.$\r$\n$\r$\nTình trạng: $R5$\r$\n$\r$\nXem nhật ký tại: $DuLieu\nhat-ky$\r$\n(Start → Quản lý nhân sự (máy chủ) → Xem nhật ký). Cách xử lý: HUONG-DAN.txt, mục $\"Gặp lỗi localhost từ chối kết nối$\"."
+    ${EndIf}
+  ${EndIf}
 
   ; lối tắt
   CreateDirectory "$SMPROGRAMS\Quản lý nhân sự (máy chủ)"
@@ -199,8 +292,7 @@ FunctionEnd
 
 Section "Uninstall"
   SetShellVarContext all
-  nsExec::ExecToLog '"$INSTDIR\${SVC}.exe" stop'
-  Sleep 3000
+  !insertmacro DungDichVu
   nsExec::ExecToLog '"$INSTDIR\${SVC}.exe" uninstall'
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="${FW}"'
   RMDir /r "$SMPROGRAMS\Quản lý nhân sự (máy chủ)"
