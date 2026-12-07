@@ -22602,7 +22602,7 @@ if (typeof module !== 'undefined') module.exports = XW;
     var data = an.rows.slice(an.start);
     if (st.type === 'NV') {
       var byCode = {}, byName = {}, gen = {}, pre = String(st.defs.prefix || 'NV').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'NV', mx = 0, seen = {};
-      ((u && u.data.NV) || []).forEach(function (e) { byCode[String(e['Mã NV'])] = e; var k = ndN(e['Họ và tên']); (byName[k] = byName[k] || []).push(e); });
+      ((u && u.data.NV) || []).forEach(function (e) { byCode[String(e['Mã NV']).trim().toUpperCase()] = e; var k = ndN(e['Họ và tên']); (byName[k] = byName[k] || []).push(e); });
       (S._pqFull || S.units).forEach(function (x) { ((x.data && x.data.NV) || []).map(function (e) { return e['Mã NV']; }).concat(x.maCu || []).forEach(function (c) { var m = new RegExp('^' + pre + '0*(\\d+)$', 'i').exec(String(c)); if (m) mx = Math.max(mx, +m[1]); }); }); // 17/11: mã tự sinh không trùng với công ty khác (dùng chung máy chủ)
       data.forEach(function (r, ri) {
         if (!r) return; var rec = {}, bad = [], any = false;
@@ -22611,8 +22611,10 @@ if (typeof module !== 'undefined') module.exports = XW;
         var name = rec['Họ và tên'];
         if (!name) { if (Object.keys(rec).length >= 2) { res.err++; iss('err', 'Dòng ' + line(ri) + ': thiếu họ và tên, không nhập'); } return; }
         if (/^(tong|cong|tong cong|nguoi lap|ke toan|giam doc|ghi chu)\b/.test(ndN(name)) && Object.keys(rec).length <= 3) return;
+        // 07/12/2026 1.0.10: Mã NV so không phân biệt hoa/thường; người đã có giữ đúng mã cũ, người mới ghi IN HOA (khớp máy chủ chấm công, app nhân viên)
+        if (rec['Mã NV'] != null && rec['Mã NV'] !== '') { var c0 = String(rec['Mã NV']).trim(), e0 = byCode[c0.toUpperCase()]; rec['Mã NV'] = e0 ? e0['Mã NV'] : c0.toUpperCase(); }
         var code = rec['Mã NV'], ex = null;
-        if (code) ex = byCode[code]; else { var cd = byName[ndN(name)]; if (cd && cd.length === 1) { ex = cd[0]; code = ex['Mã NV']; } }
+        if (code) ex = byCode[String(code).toUpperCase()]; else { var cd = byName[ndN(name)]; if (cd && cd.length === 1) { ex = cd[0]; code = ex['Mã NV']; } }
         var key = rec['Mã NV'] ? 'c:' + rec['Mã NV'] : 'n:' + ndN(name) + '|' + (rec['Ngày sinh'] || '') + '|' + (rec['Số điện thoại'] || '');
         if (seen[key]) { res.dup++; iss('warn', 'Dòng ' + line(ri) + ': trùng với dòng ' + seen[key] + ' (' + name + ')' + (st.opts.dup ? ', bỏ qua' : ', vẫn nhập')); if (st.opts.dup) return; if (!rec['Mã NV']) { code = null; ex = null; } }
         else seen[key] = line(ri);
@@ -26342,12 +26344,12 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
 
   /* ---------- Phân quyền: tài khoản lưu trên máy chủ ---------- */
   // tài khoản trên máy chủ (đăng nhập lần cuối, đã đổi mật khẩu chưa) – tải khi mở trang Phân quyền
-  function svTkLoad() { if (!SV || !SV.me || !SV.me.sys) return; svApi('tai-khoan').then(function (j) { if (!j.ok) return; SV.tk = {}; j.list.forEach(function (x) { SV.tk[x.ma] = x; }); if (curPage === 'phanquyen') render(); }); }
+  function svTkLoad() { if (!SV || !SV.me || !SV.me.sys) return; svApi('tai-khoan').then(function (j) { if (!j.ok) return; SV.tk = {}; j.list.forEach(function (x) { SV.tk[x.ma] = x; }); (S._pqFull || S.units || []).forEach(function (u) { ((u.data && u.data.NV) || []).forEach(function (e) { var m = e && e['Mã NV']; if (m == null || m === '') return; var k = String(m).trim().toUpperCase(); if (!SV.tk[m] && SV.tk[k]) SV.tk[m] = SV.tk[k]; }); }); /* 07/12/2026 1.0.10: máy chủ lưu mã IN HOA – gắn thêm theo Mã NV gốc (chữ thường) để trang Phân quyền tra đúng */ if (curPage === 'phanquyen') render(); }); }
   function svTkPush(o, role, pw) {
     var ma = o.nv, e = null; pqAllUnits().forEach(function (u) { ((u.data && u.data.NV) || []).forEach(function (x) { if (x['Mã NV'] === ma) e = x; }); });
     var body = { ma: ma, ten: o.name, pb: e ? e['Phòng ban'] || '' : '', qt: o.off || !role ? null : { r: role.id, t: role.t, sys: role.sys ? 1 : 0 } };
     if (pw) body.mk = pw;
-    return svApi('tai-khoan', body).then(function (j) { if (!j.ok) throw new Error(j.loi || 'Máy chủ chưa nhận tài khoản'); if (SV.tk) delete SV.tk[ma]; svTkLoad(); });
+    return svApi('tai-khoan', body).then(function (j) { if (!j.ok) throw new Error(j.loi || 'Máy chủ chưa nhận tài khoản'); if (SV.tk) { delete SV.tk[ma]; delete SV.tk[String(ma).trim().toUpperCase()]; } svTkLoad(); });
   }
   // gọi từ boot (app.js) sau khi có dữ liệu: các công ty tự nối với máy chủ này (không cần Mã kết nối)
   function svAfterBoot() {
