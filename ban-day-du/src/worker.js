@@ -1185,6 +1185,20 @@ async function api(req, env, url) {
       const rows = (await punchesBetween(db, from, to)).filter(x => !x.huy).map(x => ({ id: x.id, ma: x.ma, t: x.t, loai: x.loai, cach: x.cach, ghi: x.ghi || '' }));
       return jc({ ok: true, list: rows });
     }
+    if (r === 'xoa-don' && req.method === 'POST') { // 07/12/2026 1.0.10 (góp ý người dùng): Quản trị xóa hẳn đơn – mất ở app mọi người, lưu vết ở nhật ký thao tác (qt_log)
+      const so = String(body.so || '').trim().slice(0, 60); if (!so) return jc({ ok: false, loi: 'Thiếu số đơn.' }, 400);
+      const LU = viaQt ? await qtUser(db, req) : { ma: 'phan-mem', ten: String(body.nguoi || '').slice(0, 60) };
+      if (viaQt && !(await qtScope(db, LU)).sys) { await qtLog(db, LU, 'từ chối xóa đơn', so, 'không phải Quản trị hệ thống'); return jc({ ok: false, loi: 'Chỉ Quản trị hệ thống mới xóa hẳn được đơn.' }, 403); }
+      let n = 0, tom = '';
+      for (const t of ['don', 'xin_muon', 'giai_trinh', 'don_khac']) {
+        const x = await db.prepare('SELECT * FROM ' + t + ' WHERE so = ?').bind(so).first(); if (!x) continue;
+        tom = [t, x.ma, x.loai || x.kieu || '', x.tu || x.ngay || '', x.den || '', x.trang_thai || '', x.ly_do || ''].join(' · ');
+        await db.prepare('DELETE FROM ' + t + ' WHERE so = ?').bind(so).run(); n++;
+      }
+      await db.batch([db.prepare('DELETE FROM gt_anh WHERE so = ?').bind(so), db.prepare('DELETE FROM an_don WHERE so = ?').bind(so)]);
+      await qtLog(db, LU, 'xóa hẳn đơn', so, n ? tom : 'không có trên máy chủ');
+      return jc({ ok: true, n });
+    }
     if (r === 'don') {
       const tu = String(url.searchParams.get('tu') || '2000-01-01');
       return jc({ ok: true, list: (await db.prepare('SELECT * FROM don WHERE den >= ? ORDER BY tao').bind(tu).all()).results });
@@ -1376,6 +1390,8 @@ async function api(req, env, url) {
       const h = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       const msg = { from: cfg.mail_name ? cfg.mail_name + ' <' + cfg.mail_from + '>' : cfg.mail_from, to: [to], subject, text, html: '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.6;color:#1f2a1c;white-space:pre-wrap">' + h(text) + '</div>' };
       if (cfg.mail_reply) msg.reply_to = cfg.mail_reply;
+      // 1.0.10: tệp đính kèm (phiếu đánh giá thử việc…) – tối đa 3 tệp, tổng ~3 MB
+      if (Array.isArray(body.files) && body.files.length) { const fs2 = body.files.slice(0, 3).filter(f => f && f.name && typeof f.data === 'string' && /^[A-Za-z0-9+/=]+$/.test(f.data)); if (fs2.reduce((t, f) => t + f.data.length, 0) > 4200000) return bad('Tệp đính kèm quá lớn (tối đa khoảng 3 MB).'); if (fs2.length) msg.attachments = fs2.map(f => ({ filename: String(f.name).replace(/[\\/:*?"<>|\r\n]+/g, '_').slice(0, 120), content: f.data })); }
       let rs, j = {};
       try { rs = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { authorization: 'Bearer ' + cfg.mail_key, 'content-type': 'application/json' }, body: JSON.stringify(msg) }); j = await rs.json().catch(() => ({})); }
       catch (e) { return bad('Không kết nối được Resend. Thử lại sau ít phút.', 502); }
