@@ -2372,6 +2372,8 @@ body.no-mascot .cmd-in img{display:none}
 .cl-0{color:var(--ink-3,#aaa)}
 .cl-grp td{background:var(--pri-soft,#eef4ee);font-weight:700}
 .dg-mau{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line)}
+.hp-av-ed{cursor:pointer;position:relative}.hp-av-ed:hover{outline:2px solid var(--pri,#2F6A3A);outline-offset:2px}
+.av-ed{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}.av-ed .av-tx{flex:1;min-width:220px}.av-ed .av-tx p{margin:0 0 8px}.av-big{width:120px;height:120px;font-size:44px;flex:none}.av-big img{width:100%;height:100%;object-fit:cover;border-radius:inherit}
 .cl-sub td{background:var(--surface-2)}
 .cl-tot td{background:var(--surface-2);font-weight:700;border-top:2px solid var(--line)}
 .cl-note{font-size:12.5px;margin-top:10px;line-height:1.5;text-align:justify}
@@ -3184,10 +3186,10 @@ var HR = (function () {
         'Đã nghỉ', 'Còn lại', 'Ghi chú'] },
     { k: 'NV', name: 'Hồ sơ nhân viên', need: ['Mã NV', 'Họ và tên', 'Ngày vào làm', 'Trạng thái'],
       cols: ['Mã NV', 'Họ và tên', 'Giới tính', 'Ngày sinh', 'Số CCCD/Mã số thuế', 'Ngày cấp CCCD', 'Dân tộc', 'Quê quán',
-        'Địa chỉ thường trú', 'Số điện thoại', 'Email công ty', 'Phòng ban', 'Chức vụ', 'Chức danh công việc', 'Tổ/Ca', 'Ngày vào làm',
+        'Địa chỉ thường trú', 'Chỗ ở hiện tại', 'Số điện thoại', 'Email công ty', 'Phòng ban', 'Chức vụ', 'Chức danh công việc', 'Tổ/Ca', 'Ngày vào làm',
         'Trình độ', 'Tình trạng hôn nhân', 'Số người phụ thuộc', 'Số con từ 6 tuổi trở xuống', 'Người thân liên hệ', 'Quan hệ với người thân', 'SĐT người thân liên hệ',
         'Số sổ BHXH', 'Ngân hàng', 'Số tài khoản', 'Trạng thái', 'Ngày nghỉ việc', 'Lý do nghỉ việc', 'Mã chấm công', 'Loại lao động', 'Tên hay gọi', 'Thứ tự hiển thị', 'Quốc tịch', 'Bậc trình độ kỹ năng nghề', 'Vị trí LĐNN', 'Giấy tờ LĐNN', 'Số GPLĐ/GXN', 'Hình thức cấp GPLĐ/GXN', 'Ngày cấp GPLĐ/GXN', 'Ngày hết hạn GPLĐ/GXN', 'Ngày thu hồi GPLĐ/GXN'],
-      opt: ['Tên hay gọi', 'Số con từ 6 tuổi trở xuống', 'Người thân liên hệ', 'Quan hệ với người thân', 'SĐT người thân liên hệ', 'Lý do nghỉ việc', 'Mã chấm công', 'Loại lao động', 'Thứ tự hiển thị', 'Quốc tịch', 'Bậc trình độ kỹ năng nghề', 'Vị trí LĐNN', 'Giấy tờ LĐNN', 'Số GPLĐ/GXN', 'Hình thức cấp GPLĐ/GXN', 'Ngày cấp GPLĐ/GXN', 'Ngày hết hạn GPLĐ/GXN', 'Ngày thu hồi GPLĐ/GXN'] /* 1.0.9: thông tin lao động nước ngoài – Phụ lục IV NĐ 393/2026 */ }, // 09/11 0.3.2: Loại lao động = Toàn thời gian (trống) / Bán thời gian / Cộng tác viên
+      opt: ['Chỗ ở hiện tại', 'Tên hay gọi', 'Số con từ 6 tuổi trở xuống', 'Người thân liên hệ', 'Quan hệ với người thân', 'SĐT người thân liên hệ', 'Lý do nghỉ việc', 'Mã chấm công', 'Loại lao động', 'Thứ tự hiển thị', 'Quốc tịch', 'Bậc trình độ kỹ năng nghề', 'Vị trí LĐNN', 'Giấy tờ LĐNN', 'Số GPLĐ/GXN', 'Hình thức cấp GPLĐ/GXN', 'Ngày cấp GPLĐ/GXN', 'Ngày hết hạn GPLĐ/GXN', 'Ngày thu hồi GPLĐ/GXN'] /* 1.0.9: thông tin lao động nước ngoài – Phụ lục IV NĐ 393/2026 */ }, // 09/11 0.3.2: Loại lao động = Toàn thời gian (trống) / Bán thời gian / Cộng tác viên
     { k: 'PB', name: 'Danh mục phòng ban', need: ['Mã phòng ban', 'Tên phòng ban'], key: 'Mã phòng ban',
       cols: ['Mã phòng ban', 'Tên phòng ban', 'Mã NV trưởng bộ phận', 'Trưởng bộ phận', 'Định biên', 'Nhân sự hiện có', 'Lịch làm việc', 'Thuộc phòng ban'], opt: ['Thuộc phòng ban'] }, // 1.0.9: Thuộc phòng ban = mã phòng cấp trên (trống = cấp cao nhất)
     { k: 'CV', name: 'Danh mục chức vụ', need: ['Mã chức vụ', 'Tên chức vụ'], key: 'Mã chức vụ',
@@ -6173,7 +6175,7 @@ if (typeof module !== 'undefined') module.exports = XW;
     if (tab === 'info') {
       var miss = missingOf(e);
       h += miss.length ? '<div class="notice warn">' + ic('info') + '<div><b>Hồ sơ còn thiếu ' + miss.length + '/' + NEED.length + ' thông tin:</b> ' + esc(miss.join(', ')) + '.<div class="link-row" style="margin-top:8px"><button class="btn btn-sm btn-primary" data-act="nv-edit" data-u="' + u.id + '" data-id="' + esc(id) + '">Bổ sung ngay</button></div></div></div>' : '<div class="notice">' + ic('check') + '<div>Hồ sơ đủ ' + NEED.length + ' thông tin cơ bản (cần cho hợp đồng, BHXH, trả lương).</div></div>';
-      h += '<div class="dr-sec"><h4>Thông tin cá nhân</h4><dl class="kv2">' + kvRows(e, [['Mã NV'], ['Họ và tên'], ['Giới tính'], ['Ngày sinh'], ['Dân tộc'], ['Quê quán'], ['Địa chỉ thường trú'], ['Số điện thoại'], ['Email công ty'], ['Trình độ'], ['Tình trạng hôn nhân'], ['Số người phụ thuộc']]) + '</dl></div>' +
+      h += '<div class="dr-sec"><h4>Thông tin cá nhân</h4><dl class="kv2">' + kvRows(Object.assign({}, e, hvVals(u, e['Mã NV'])), [['Mã NV'], ['Họ và tên'], ['Giới tính'], ['Ngày sinh'], ['Dân tộc'], ['Quê quán'], ['Địa chỉ thường trú'], ['Chỗ ở hiện tại'], ['Số điện thoại'], ['Email công ty'], ['Trình độ'], ['Trường ĐH/CĐ'], ['Ngành học'], ['Năm tốt nghiệp'], ['Tình trạng hôn nhân'], ['Số người phụ thuộc']]) + '</dl></div>' +
         '<div class="dr-sec"><h4>Giấy tờ, bảo hiểm, ngân hàng <button class="btn btn-sm" data-sens style="margin-left:8px">' + (S.showSens ? 'Ẩn số' : 'Hiện số') + '</button></h4><dl class="kv2">' + kvRows(e, [['Số CCCD/Mã số thuế', 'Số CCCD / MST', 1], ['Ngày cấp CCCD'], ['Số sổ BHXH', 'Số sổ BHXH', 1], ['Ngân hàng'], ['Số tài khoản', 'Số tài khoản', 1]]) + '</dl></div>' +
         '<div class="dr-sec"><h4>Công việc</h4><dl class="kv2">' + kvRows(e, [['Phòng ban'], ['Chức vụ'], ['Chức danh công việc']]) + '<dt>Kiêm nhiệm</dt><dd class="kn-dd">' + knProfileHtml(u, id) + '</dd>' + kvRows(e, [['Tổ/Ca'], ['Ngày vào làm'], ['Trạng thái', 'Trạng thái (theo file)'], ['Ngày nghỉ việc']]) + '<dt>Thâm niên</dt><dd>' + (seniority(e, R) === '' ? '<span class="faint">— (chưa có ngày vào làm)</span>' : String(seniority(e, R)).replace('.', ',') + ' năm') + '</dd><dt>Hợp đồng hiện tại</dt><dd>' + (cur ? esc(cur['Loại hợp đồng'] + ' · ' + HRR.contractState(cur, r) + (cur['Ngày hết hạn'] ? ' · hết hạn ' + vn(cur['Ngày hết hạn']) : '')) : '<span class="faint">—</span>') + '</dd><dt>Lương cơ bản hiện tại</dt><dd>' + (function () { var s = HRR.salaryAt(id, r, byHd, byLs); return s ? fmtInt(s.amount) + ' <span class="faint">(' + esc(s.src) + ')</span>' : '—'; })() + '</dd></dl></div>' + accSecHtml(u, e, id, st);
     } else if (tab === 'ct') {
@@ -6444,7 +6446,7 @@ if (typeof module !== 'undefined') module.exports = XW;
   ACTS.xuat = function (a, id) {
     var R = refDate(), r = HR.dnum(R), us = selUnits(), M = PS.xuat.m, note = 'Tính đến ' + vn(R) + (us.length > 1 ? ' · ' + us.length + ' đơn vị' : ' · ' + us[0].name);
     var U = isMulti() ? [{ t: 'Đơn vị', f: function (x) { return x.u.name; } }] : [];
-    var staffCols = U.concat(['Mã NV', 'Họ và tên', 'Giới tính', 'Ngày sinh', 'Số CCCD/Mã số thuế', 'Ngày cấp CCCD', 'Dân tộc', 'Quê quán', 'Địa chỉ thường trú', 'Số điện thoại', 'Email công ty', 'Phòng ban', 'Chức vụ', 'Chức danh công việc', 'Tổ/Ca', 'Ngày vào làm', 'Trình độ', 'Tình trạng hôn nhân', 'Số người phụ thuộc', 'Số sổ BHXH', 'Ngân hàng', 'Số tài khoản'].map(function (k) { return { t: k, f: function (x) { return x.e[k]; }, sens: /CCCD\/|sổ BHXH|tài khoản/.test(k) }; }))
+    var staffCols = U.concat(['Mã NV', 'Họ và tên', 'Giới tính', 'Ngày sinh', 'Số CCCD/Mã số thuế', 'Ngày cấp CCCD', 'Dân tộc', 'Quê quán', 'Địa chỉ thường trú', 'Chỗ ở hiện tại', 'Số điện thoại', 'Email công ty', 'Phòng ban', 'Chức vụ', 'Chức danh công việc', 'Tổ/Ca', 'Ngày vào làm', 'Trình độ', 'Trường ĐH/CĐ', 'Ngành học', 'Năm tốt nghiệp', 'Tình trạng hôn nhân', 'Số người phụ thuộc', 'Số sổ BHXH', 'Ngân hàng', 'Số tài khoản'].map(function (k) { return { t: k, f: function (x) { return HV_K[k] ? hvVals(x.u, x.e['Mã NV'])[k] : x.e[k]; }, sens: /CCCD\/|sổ BHXH|tài khoản/.test(k) }; }))
       .concat([{ t: 'Trạng thái (tại ngày tham chiếu)', f: function (x) { return ST_TXT[x.st]; } }, { t: 'Thâm niên (năm)', f: function (x) { return seniority(x.e, R); } }, { t: 'Hợp đồng hiện tại', f: function (x) { return x.cur ? x.cur['Loại hợp đồng'] : ''; } }, { t: 'Hết hạn HĐ', f: function (x) { return x.cur ? x.cur['Ngày hết hạn'] : ''; } }, { t: 'Lương CB hiện tại', f: function (x) { return x.sal; } }]);
     var alertSheet = function () { var list = alertList(); return sheetFrom('Viec can xu ly', [{ t: 'Mức độ', f: function (a) { return HRR.LV[a.level]; } }, { t: 'Loại', f: function (a) { return (HRR.KINDS[a.kind] || {}).name; } }].concat(isMulti() ? [{ t: 'Đơn vị', f: function (a) { return a.unit; } }] : []).concat([{ t: 'Mã NV', f: function (a) { return a.id; } }, { t: 'Họ và tên', f: function (a) { return a.name; } }, { t: 'Phòng ban', f: function (a) { return a.dept; } }, { t: 'Nội dung', f: function (a) { return a.title; } }, { t: 'Chi tiết', f: function (a) { return a.detail + (a.people ? ' Mã NV: ' + a.people.join(', ') : ''); } }, { t: 'Hạn', f: function (a) { return a.due; } }, { t: 'Còn (ngày)', f: function (a) { return a.days; } }, { t: 'Căn cứ', f: function (a) { return (HRR.KINDS[a.kind] || {}).law; } }, { t: 'Đã xử lý', f: function (a) { return isDone(a) ? (S.done[a.key].at + ' ' + (S.done[a.key].note || '')).trim() : ''; } }]), list, 'VIỆC CẦN XỬ LÝ', note); };
     if (id === 'alerts') return saveXlsx([alertSheet()], fileName('Viec can xu ly'));
@@ -6698,7 +6700,7 @@ if (typeof module !== 'undefined') module.exports = XW;
     var base = (HR.TYPE[t] ? HR.TYPE[t].cols.map(function (c) { return c.replace(/\*$/, ''); }) : []), set = {}, out = [];
     rows.forEach(function (r) { Object.keys(r).forEach(function (k) { set[k] = 1; }); });
     base.forEach(function (c) { if (set[c]) { out.push(c); delete set[c]; } });
-    return out.concat(Object.keys(set).filter(function (k) { return k.charAt(0) !== '_'; }));
+    return out.concat(Object.keys(set).filter(function (k) { return k.charAt(0) !== '_' && k !== 'Ảnh đại diện'; })); // 1.0.10: ảnh đại diện (chuỗi ảnh dài) không ghi ra Excel – Excel giới hạn 32.767 ký tự/ô
   }
   ACTS['ed-export'] = function () {
     var us = selUnits().filter(function (u) { return ovrCount(u); }), files = 0;
@@ -7382,7 +7384,8 @@ if (typeof module !== 'undefined') module.exports = XW;
       raw('nghi', 'work', 'Ngày nghỉ việc'), raw('lydo', 'work', 'Lý do nghỉ việc'),
       raw('gt', 'me', 'Giới tính'), raw('ns', 'me', 'Ngày sinh'), { id: 'tuoi', grp: 'me', t: 'Tuổi', col: { t: 'Tuổi', f: age, r: 1 } },
       raw('cccd', 'me', 'Số CCCD/Mã số thuế', 'Số CCCD / MST', { mono: 1, sens: 1 }), raw('ncap', 'me', 'Ngày cấp CCCD'), raw('dt', 'me', 'Dân tộc'), raw('qq', 'me', 'Quê quán'),
-      raw('dc', 'me', 'Địa chỉ thường trú', '', { wrap: 1 }), raw('td', 'me', 'Trình độ'), raw('hn', 'me', 'Tình trạng hôn nhân'),
+      raw('dc', 'me', 'Địa chỉ thường trú', '', { wrap: 1 }), raw('cho', 'me', 'Chỗ ở hiện tại', '', { wrap: 1 }), raw('td', 'me', 'Trình độ'),
+      hvCol('hvtr', 'Trường ĐH/CĐ'), hvCol('hvng', 'Ngành học'), hvCol('hvnam', 'Năm tốt nghiệp'), raw('hn', 'me', 'Tình trạng hôn nhân'),
       raw('sdt', 'ct', 'Số điện thoại', 'Điện thoại', { mono: 1 }), raw('em', 'ct', 'Email công ty'),
       raw('npt', 'fam', 'Số người phụ thuộc', '', { r: 1 }), raw('con6', 'fam', 'Số con từ 6 tuổi trở xuống', 'Số con ≤ 6 tuổi', { r: 1, xt: 'Số con từ 6 tuổi trở xuống' }),
       raw('nt', 'fam', 'Người thân liên hệ'), raw('ntqh', 'fam', 'Quan hệ với người thân', 'Quan hệ'), raw('ntsdt', 'fam', 'SĐT người thân liên hệ', 'SĐT người thân', { mono: 1 }),
@@ -7557,6 +7560,7 @@ if (typeof module !== 'undefined') module.exports = XW;
       field('fName', 'Họ và tên <i class="req">*</i>', e['Họ và tên'], ' autocomplete="off"') + field('fNick', 'Tên hay gọi <span class="faint" style="font-weight:400">· hiển thị trên sơ đồ tổ chức</span>', e['Tên hay gọi'], ' maxlength="30" autocomplete="off"') + sel('fGt', 'Giới tính', ['Nam', 'Nữ'], e['Giới tính']) + dbox('fNs', e['Ngày sinh'], 'Ngày sinh') +
       field('fCccd', 'Số CCCD / MST', e['Số CCCD/Mã số thuế'], ' inputmode="numeric" maxlength="13"') + dbox('fNc', e['Ngày cấp CCCD'], 'Ngày cấp CCCD') + sel('fDt', 'Dân tộc', uniq(u, 'Dân tộc').concat(['Kinh']).filter(function (v, i, a) { return a.indexOf(v) === i; }), e['Dân tộc'], 1) +
       field('fQq', 'Quê quán', e['Quê quán']) + '<div class="field span2"><label for="fDc">Địa chỉ thường trú</label><input class="input" id="fDc" value="' + esc(e['Địa chỉ thường trú'] || '') + '"></div>' +
+      '<div class="field span2"><label for="fCho">Chỗ ở hiện tại <span class="faint" style="font-weight:400">· để trống nếu ở đúng địa chỉ thường trú</span></label><input class="input" id="fCho" maxlength="200" value="' + esc(e['Chỗ ở hiện tại'] || '') + '"></div>' +
       field('fSdt', 'Số điện thoại', e['Số điện thoại'], ' inputmode="tel" maxlength="13"') + field('fEm', 'Email công ty', e['Email công ty'], ' type="email"') +
       sel('fTd', 'Trình độ', ['Thạc sĩ', 'Đại học', 'Cao đẳng', 'Trung cấp', 'THPT', 'THCS'].concat(uniq(u, 'Trình độ')).filter(function (v, i, a) { return a.indexOf(v) === i; }), e['Trình độ'], 1) +
       sel('fHn', 'Tình trạng hôn nhân', ['Độc thân', 'Đã kết hôn', 'Ly hôn'], e['Tình trạng hôn nhân']) +
@@ -7689,7 +7693,7 @@ if (typeof module !== 'undefined') module.exports = XW;
     var bh = v('fBh'); if (bh && /[\x00-\x1f<>"`\\]/.test(bh)) return bad('fBh', 'Số sổ BHXH có ký tự không dùng được'); // 18/11 (góp ý): bỏ bắt buộc 10 số – nhập đúng như trên sổ
     if (v('fTt') !== '' && !/^\d{1,4}$/.test(v('fTt'))) return bad('fTt', 'Thứ tự hiển thị là số', 'Ví dụ 1, 2, 3… – để trống để phần mềm tự xếp.');
     var tk = v('fTk').replace(/[\s.\-]/g, ''); if (tk && !/^\d{6,20}$/.test(tk)) return bad('fTk', 'Số tài khoản chỉ gồm số');
-    var row = { 'Mã NV': id, 'Họ và tên': name, 'Tên hay gọi': v('fNick'), 'Giới tính': v('fGt'), 'Ngày sinh': ns || '', 'Số CCCD/Mã số thuế': cccd, 'Ngày cấp CCCD': nc || '', 'Dân tộc': v('fDt'), 'Quê quán': v('fQq'), 'Địa chỉ thường trú': v('fDc'), 'Số điện thoại': sdt, 'Email công ty': em,
+    var row = { 'Mã NV': id, 'Họ và tên': name, 'Tên hay gọi': v('fNick'), 'Giới tính': v('fGt'), 'Ngày sinh': ns || '', 'Số CCCD/Mã số thuế': cccd, 'Ngày cấp CCCD': nc || '', 'Dân tộc': v('fDt'), 'Quê quán': v('fQq'), 'Địa chỉ thường trú': v('fDc'), 'Chỗ ở hiện tại': v('fCho'), 'Số điện thoại': sdt, 'Email công ty': em,
       'Phòng ban': v('fPb'), 'Chức vụ': v('fCv'), 'Chức danh công việc': v('fCd'), 'Tổ/Ca': v('fCa'), 'Loại lao động': v('fLd') === 'Toàn thời gian' && !(e && e['Loại lao động']) ? '' : v('fLd'), 'Thứ tự hiển thị': v('fTt') === '' ? '' : +v('fTt'), 'Ngày vào làm': vao, 'Trình độ': v('fTd'), 'Tình trạng hôn nhân': v('fHn'), 'Quốc tịch': v('fQt') || 'Việt Nam', 'Bậc trình độ kỹ năng nghề': v('fBkn'), 'Vị trí LĐNN': v('fNnVt'), 'Giấy tờ LĐNN': v('fNnGt'), 'Số GPLĐ/GXN': v('fNnSo'), 'Hình thức cấp GPLĐ/GXN': v('fNnHt'), 'Ngày cấp GPLĐ/GXN': nnNc || '', 'Ngày hết hạn GPLĐ/GXN': nnHh || '', 'Ngày thu hồi GPLĐ/GXN': nnTh || '', 'Số người phụ thuộc': npt === '' ? '' : +npt, 'Số con từ 6 tuổi trở xuống': con6 === '' ? '' : +con6, 'Người thân liên hệ': v('fNt').replace(/(^|\s)(\S)/g, function (x, a, b) { return a + b.toUpperCase(); }), 'Quan hệ với người thân': v('fNtQh'), 'SĐT người thân liên hệ': ntS, 'Số sổ BHXH': bh, 'Ngân hàng': v('fNh'), 'Số tài khoản': tk, 'Mã chấm công': v('fMcc') };
     if (isNew) {
       row['Trạng thái'] = 'Đang làm việc'; row['Ngày nghỉ việc'] = '';
@@ -8145,7 +8149,7 @@ if (typeof module !== 'undefined') module.exports = XW;
       var id = e['Mã NV'], pb = e['Phòng ban'] || '', hp = head[pb], pbc = pbOn() && pbAncG(pb).length ? pbDuyetChain({}, head, ids, gd, id, pb) : null, ql = pbc ? (pbc.l[0] || '') : hp && hp !== id ? hp : gd && gd !== id ? gd : '', /* 1.0.9: phòng nhiều cấp – quản lý trực tiếp lên dần các phòng cấp trên */ sal = HRR.salaryAt(id, r, byHd, byLs), lsx = (byLs[id] || []).filter(function (x) { return HR.dnum(x['Ngày hiệu lực']) !== null && HR.dnum(x['Ngày hiệu lực']) <= r; }).pop(), lv = ext ? ext.dept(pb) : null;
       var hds = (byHd[id] || []).slice().sort(function (a, b) { return cmp(String(b['Ngày hiệu lực'] || ''), String(a['Ngày hiệu lực'] || '')); }), cur = HRR.currentContract(byHd[id] || [], r);
       return { ma: id, d: { ten: e['Họ và tên'], cty: c.ten || u.name, pb: e['Phòng ban'] || '', cd: e['Chức danh công việc'] || e['Chức vụ'] || '', khoi: typeof ccKhoi === 'function' ? ccKhoi(u, e['Phòng ban']) : '', vao: e['Ngày vào làm'] || '',
-        info: [['Ngày sinh', vn(e['Ngày sinh'])], ['Giới tính', e['Giới tính']], ['Số điện thoại', e['Số điện thoại']], ['Email', e['Email công ty'] || e['Email']], ['Địa chỉ thường trú', e['Địa chỉ thường trú']], ['Số CCCD', hsMask(e['Số CCCD/Mã số thuế'])], ['Số sổ BHXH', hsMask(e['Số sổ BHXH'])], ['Ngân hàng', e['Ngân hàng']], ['Số tài khoản', hsMask(e['Số tài khoản'])], ['Người phụ thuộc', e['Số người phụ thuộc']]].filter(function (x) { return x[1] !== undefined && x[1] !== null && String(x[1]).trim() !== ''; }),
+        info: [['Ngày sinh', vn(e['Ngày sinh'])], ['Giới tính', e['Giới tính']], ['Số điện thoại', e['Số điện thoại']], ['Email', e['Email công ty'] || e['Email']], ['Địa chỉ thường trú', e['Địa chỉ thường trú']], ['Chỗ ở hiện tại', e['Chỗ ở hiện tại']], ['Số CCCD', hsMask(e['Số CCCD/Mã số thuế'])], ['Số sổ BHXH', hsMask(e['Số sổ BHXH'])], ['Ngân hàng', e['Ngân hàng']], ['Số tài khoản', hsMask(e['Số tài khoản'])], ['Người phụ thuộc', e['Số người phụ thuộc']]].filter(function (x) { return x[1] !== undefined && x[1] !== null && String(x[1]).trim() !== ''; }),
         hanh_trinh: hsEvents(u, e),
         giay_to: docsOf(u, e).filter(function (x) { return x.st !== 'na'; }).map(function (x) { return { ten: x.k, tt: x.st === 'ok' ? 'Đã nộp' : 'Còn thiếu', ngay: x.d ? vn(x.d) : '', n: khoCount(u, id, 'hoso', x.k) }; }),
         hop_dong: [].concat.apply([], hds.map(function (h) { return [{ so: h['Số hợp đồng'] || '', loai: h['Loại hợp đồng'] || '', hl: h['Ngày hiệu lực'] || '', het: h['Ngày hết hạn'] || '', tt: HRR.contractState(h, r), hien_tai: h === cur ? 1 : 0, html: hsContractHtml(u, h) }].concat(plOfHd(u, h['Số hợp đồng']).slice().reverse().map(function (x) { return { so: x['Số phụ lục'], loai: 'Phụ lục của HĐ ' + h['Số hợp đồng'], hl: x['Ngày hiệu lực'] || '', het: '', tt: plHdSt(u, x, r), hien_tai: 0, pl: 1, nd: plSum(x), html: plHsHtml(u, x, h) }; })); })), // 1.0.6: phụ lục hiện ngay dưới hợp đồng của nó trên app nhân viên
@@ -8170,19 +8174,108 @@ if (typeof module !== 'undefined') module.exports = XW;
       var gone = Object.keys(have).filter(function (x) { return !live[x]; });
       var chain = gone.length ? call('kho-xoa', { ids: gone }) : Promise.resolve();
       todo.forEach(function (f) { chain = chain.then(function () { return khoGet(f.id); }).then(function (rec) { var b = rec && rec.blob; if (!b) return; return new Promise(function (ok) { var rd = new FileReader(); rd.onload = function () { ok(String(rd.result).split(',')[1] || ''); }; rd.readAsDataURL(b); }); }).then(function (b64) { if (!b64) return; return call('kho-file', { id: f.id, ma: f.nv, kho: f.kho, ref: f.ref || '', ten: f.name || 'file', loai: f.type || '', data: b64 }).then(function () { res.file++; }); }); });
-      return chain.then(function () { return res; });
+      return chain.then(function () { return avSync(u, call).catch(function (er) { logErr('Đồng bộ ảnh đại diện', er); return 0; }); }).then(function (n) { res.anh = n || 0; return res; });
     });
   }
   window.hsAppSync = hsAppSync;
+  /* ================= 1.0.10 (góp ý người dùng 08/12/2026) =================
+     - Học vấn cao nhất (Trường ĐH/CĐ, Ngành học, Năm tốt nghiệp): lấy từ mục Quá trình – loại Học vấn, không nhập 2 nơi.
+       Chọn bằng có bậc cao nhất (qtBac), cùng bậc lấy năm muộn hơn. Năm tốt nghiệp = năm của "Đến tháng", không có thì "Ngày cấp".
+     - Ảnh đại diện: cột NV "Ảnh đại diện" (ảnh JPEG vuông 256 px, ~20 KB). Bản đầy đủ đồng bộ 2 chiều với app nhân viên (bảng anh trên máy chủ):
+       u.wf.anh[MÃ] = mốc thời gian ảnh trên máy chủ đã biết; u.wf.anhSua[MÃ] = sửa trong phần mềm, chờ đưa lên. Phần mềm sửa thì phần mềm thắng,
+       không sửa thì lấy theo máy chủ (nhân viên tự đổi trên app). Mỗi lần đồng bộ tối đa 20 ảnh. */
+  var HV_K = { 'Trường ĐH/CĐ': 1, 'Ngành học': 1, 'Năm tốt nghiệp': 1 };
+  function hvNam(q) { var m = /(\d{4})/.exec(String((q && (q['Đến tháng'] || q['Ngày cấp'])) || '')); return m ? m[1] : ''; }
+  function hvTop(u, id) {
+    var best = null, rk = -1; if (!u || !id) return null;
+    (u.data.QT || []).forEach(function (q) {
+      if (q['Mã NV'] !== id || q['Loại quá trình'] !== 'Học vấn') return;
+      var b = qtBac(q['Trình độ'] || q['Nội dung'] || ''), n = b ? b[1] : 0;
+      if (!best || n > rk || (n === rk && hvNam(q) > hvNam(best))) { best = q; rk = n; }
+    });
+    return best;
+  }
+  function hvVals(u, id) { var q = hvTop(u, id); return { 'Trường ĐH/CĐ': q ? q['Nơi'] || '' : '', 'Ngành học': q ? q['Chuyên ngành'] || '' : '', 'Năm tốt nghiệp': q ? hvNam(q) : '' }; }
+  function hvCol(cid, k) { return { id: cid, grp: 'me', t: k, col: { t: k, f: function (x) { return hvVals(x.u, x.e['Mã NV'])[k]; } } }; }
+  function avOwn(e) { var a = e && e['Ảnh đại diện']; return a && /^data:image\/jpeg;base64,/.test(String(a)) ? String(a) : ''; }
+  function avMark(u, id) { var w = u.wf = u.wf || {}; (w.anhSua = w.anhSua || {})[String(id).toUpperCase()] = 1; }
+  function avMake(file) {
+    return new Promise(function (ok, no) {
+      if (!file || !/^image\//.test(file.type || '')) { no(new Error('Chọn file ảnh (JPG, PNG)')); return; }
+      if (file.size > 15e6) { no(new Error('Ảnh lớn hơn 15 MB')); return; }
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var S0 = Math.min(img.naturalWidth, img.naturalHeight); if (!S0) { URL.revokeObjectURL(url); no(new Error('Ảnh không đọc được')); return; }
+        var c = document.createElement('canvas'); c.width = c.height = 256; var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 256, 256);
+        g.drawImage(img, (img.naturalWidth - S0) / 2, (img.naturalHeight - S0) / 2, S0, S0, 0, 0, 256, 256); URL.revokeObjectURL(url);
+        var d = c.toDataURL('image/jpeg', 0.84); if (d.length > 120000) d = c.toDataURL('image/jpeg', 0.7); ok(d);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); no(new Error('Trình duyệt không đọc được ảnh này (ảnh HEIC của iPhone: chuyển sang JPG trước)')); };
+      img.src = url;
+    });
+  }
+  ACTS['av-set'] = function (a) {
+    var u = unitById(a.getAttribute('data-u')), id = a.getAttribute('data-id'), e = u && nvIndex(u)[id]; if (!e) return;
+    var cur = avOwn(e), nd = null, full = typeof SV !== 'undefined' && !!SV;
+    var m = modal('Ảnh đại diện', e['Họ và tên'] + ' · ' + id, '<div class="av-ed"><span class="op-av av-big" id="avP">' + (cur ? '<img src="' + cur + '" alt="">' : esc(givenName(e['Họ và tên']).charAt(0))) + '</span><div class="av-tx">' +
+      '<p>Ảnh tự cắt vuông giữa khung, thu nhỏ còn khoảng 20 KB. Ảnh hiện ở hồ sơ, danh sách, sơ đồ tổ chức' + (full ? ' và app nhân viên (đưa lên ở lần đồng bộ tới). Nhân viên tự đổi ảnh trên app thì phần mềm tự lấy về.' : '.') + '</p>' +
+      '<p class="faint" style="font-size:12.5px">Ảnh chân dung là dữ liệu cá nhân – chỉ dùng cho công việc nội bộ' + (full ? ', lưu trên máy chủ riêng của đơn vị.' : ', lưu trên máy này.') + '</p>' +
+      '<div class="link-row" style="gap:8px;flex-wrap:wrap"><button class="btn btn-sm btn-primary" id="avPick">Chọn ảnh</button>' + (cur ? '<button class="btn btn-sm" id="avDel">Xóa ảnh</button>' : '') + '</div></div></div>' +
+      '<div class="link-row" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-close>Hủy</button><button class="btn btn-primary" id="avOk" disabled>Lưu</button></div>', true);
+    var setP = function (d) { $('#avP', m).innerHTML = d ? '<img src="' + d + '" alt="">' : esc(givenName(e['Họ và tên']).charAt(0)); $('#avOk', m).disabled = false; };
+    $('#avPick', m).addEventListener('click', function () {
+      var inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+      inp.addEventListener('change', function () { avMake(inp.files && inp.files[0]).then(function (d) { nd = d; setP(d); }, function (er) { toast('Chưa dùng được ảnh này', 'err', er.message); }); });
+      inp.click();
+    });
+    var del = $('#avDel', m); if (del) del.addEventListener('click', function () { nd = ''; setP(''); });
+    $('#avOk', m).addEventListener('click', function () {
+      if (nd === null) return; editRow(u, 'NV', id, { 'Ảnh đại diện': nd }, e['Họ và tên'] + ' – ' + (nd ? 'đổi' : 'xóa') + ' ảnh đại diện');
+      avMark(u, id); saveUnits(); m.close(); render(); toast(nd ? 'Đã lưu ảnh đại diện' : 'Đã xóa ảnh đại diện', 'ok', full ? 'App nhân viên cập nhật ở lần đồng bộ tới.' : '');
+    });
+  };
+  function avSync(u, call) {
+    if (!u || u.source === 'sample' || !call) return Promise.resolve(0);
+    var w = u.wf = u.wf || {}, seen = w.anh = w.anh || {}, sua = w.anhSua = w.anhSua || {}, n = 0, dirty = false;
+    return call('anh-ds').then(function (j) {
+      if (!j || !j.ok) return 0;
+      var srv = {}; (j.list || []).forEach(function (x) { srv[String(x.ma).toUpperCase()] = +x.at || 0; });
+      var byM = {}; (u.data.NV || []).forEach(function (e) { if (e['Mã NV']) byM[String(e['Mã NV']).toUpperCase()] = e['Mã NV']; });
+      var jobs = [];
+      Object.keys(byM).forEach(function (M) {
+        var e = nvIndex(u)[byM[M]], has = !!avOwn(e), s = srv[M] || 0, k = seen[M] || 0;
+        if (sua[M]) jobs.push({ t: has ? 'day' : (s ? 'xoa' : 'bo'), M: M, id: byM[M] });
+        else if (has && !s && !k) jobs.push({ t: 'day', M: M, id: byM[M] });
+        else if (s && s !== k) jobs.push({ t: 'lay', M: M, id: byM[M] });
+        else if (!s && k) jobs.push({ t: has ? 'go' : 'bo', M: M, id: byM[M] });
+      });
+      var chain = Promise.resolve();
+      jobs.slice(0, 20).forEach(function (x) {
+        chain = chain.then(function () {
+          var e = nvIndex(u)[x.id]; if (!e) return;
+          if (x.t === 'bo') { delete sua[x.M]; seen[x.M] = 0; dirty = true; return; }
+          if (x.t === 'day') return call('anh-dat', { ma: x.M, data: avOwn(e) }).then(function (r) { if (r && r.ok) { seen[x.M] = r.at; delete sua[x.M]; dirty = true; n++; } });
+          if (x.t === 'xoa') return call('anh-dat', { ma: x.M, xoa: 1 }).then(function (r) { if (r && r.ok) { seen[x.M] = 0; delete sua[x.M]; dirty = true; n++; } });
+          if (x.t === 'go') { editRow(u, 'NV', x.id, { 'Ảnh đại diện': '' }, e['Họ và tên'] + ' – xóa ảnh đại diện (nhân viên xóa trên app)'); seen[x.M] = 0; dirty = true; n++; return; }
+          return call('anh-lay?ma=' + encodeURIComponent(x.M)).then(function (r) {
+            if (!r || !r.ok || !/^[A-Za-z0-9+/=]+$/.test(String(r.data || ''))) return;
+            if (sua[x.M]) return; // vừa sửa trong lúc đồng bộ – giữ bản trong phần mềm
+            editRow(u, 'NV', x.id, { 'Ảnh đại diện': 'data:image/jpeg;base64,' + r.data }, e['Họ và tên'] + ' – ảnh đại diện (nhân viên đổi trên app)'); seen[x.M] = r.at; dirty = true; n++;
+          });
+        }).catch(function (er) { logErr('Đồng bộ ảnh đại diện ' + x.M, er); });
+      });
+      return chain.then(function () { if (dirty) saveUnits(); return n; });
+    });
+  }
   function hsDetail(p) {
     var u = p.u, e = p.e, id = e['Mã NV'], R = refDate(), r = HR.dnum(R), d = u.data, g = p.g;
     var byHd = HRR.contractsOf(d), hds = byHd[id] || [], cur = HRR.currentContract(hds, r), sal = HRR.salaryAt(id, r, byHd, HRR.lsOf(d)), src = avatarOf(e, u.source === 'sample');
     var prob = cur && HRR.isProb(cur['Loại hợp đồng']) && HRR.contractState(cur, r) === 'Đang hiệu lực';
     var tag = '<span class="tag ' + (p.st === 'working' ? 'tag-ok' : p.st === 'maternity' ? 'tag-bad' : p.st === 'future' ? 'tag-info' : 'tag-mute') + '">' + (p.st === 'future' ? 'Sắp vào làm' : ST_TXT[p.st]) + '</span>' + (prob ? ' <span class="tag tag-info">Thử việc</span>' : '');
-    var h = '<div class="card card-pad hp-head"><span class="op-av hp-av' + (p.st === 'maternity' ? ' av-mat' : '') + '">' + (src ? '<img src="' + src + '" alt="">' : esc(givenName(e['Họ và tên']).charAt(0))) + '</span>' +
+    var h = '<div class="card card-pad hp-head"><span class="op-av hp-av hp-av-ed' + (p.st === 'maternity' ? ' av-mat' : '') + '" data-act="av-set" data-u="' + u.id + '" data-id="' + esc(id) + '" title="Đổi ảnh đại diện" role="button" tabindex="0">' + (src ? '<img src="' + src + '" alt="">' : esc(givenName(e['Họ và tên']).charAt(0))) + '</span>' +
       '<div class="hp-id"><h2>' + esc(e['Họ và tên']) + ' ' + tag + '</h2><p><span class="mono">' + esc(id) + '</span> · ' + esc(e['Chức danh công việc'] || e['Chức vụ'] || '') + ' · ' + esc(e['Phòng ban'] || '') + (isMulti() ? ' · ' + esc(shortUnit(u.name)) : '') + '</p>' +
       '<p class="faint">Vào làm ' + vn(e['Ngày vào làm']) + ' (' + tenure(e, R) + ')' + (e['Số điện thoại'] ? ' · ' + esc(e['Số điện thoại']) : '') + (e['Email công ty'] ? ' · ' + esc(e['Email công ty']) : '') + (p.st === 'left' ? ' · nghỉ việc ' + vn(e['Ngày nghỉ việc']) + (e['Lý do nghỉ việc'] ? ' – ' + esc(e['Lý do nghỉ việc']) : '') : '') + '</p></div>' +
-      '<div class="hp-act"><button class="btn btn-sm btn-primary" data-act="nv-edit" data-u="' + u.id + '" data-id="' + esc(id) + '">Sửa thông tin</button><button class="btn btn-sm" data-act="profile" data-u="' + u.id + '" data-id="' + esc(id) + '">Công, phép, lương</button></div>' +
+      '<div class="hp-act"><button class="btn btn-sm btn-primary" data-act="nv-edit" data-u="' + u.id + '" data-id="' + esc(id) + '">Sửa thông tin</button><button class="btn btn-sm" data-act="av-set" data-u="' + u.id + '" data-id="' + esc(id) + '">Ảnh đại diện</button><button class="btn btn-sm" data-act="profile" data-u="' + u.id + '" data-id="' + esc(id) + '">Công, phép, lương</button></div>' +
       '<div class="hp-meter"><span class="nv-fill' + (g.miss ? ' part' : '') + '"><i style="width:' + Math.round((g.tot - g.miss) / g.tot * 100) + '%"></i></span><b>' + (g.tot - g.miss) + '/' + g.tot + '</b><span>' + (g.miss ? 'Còn thiếu ' + g.miss + ' mục: ' + esc(g.info.concat(g.docs).join(', ')) : 'Hồ sơ đủ') + '</span></div></div>';
     // giấy tờ
     var gr = gtRow(u, id) || {};
@@ -8191,7 +8284,7 @@ if (typeof module !== 'undefined') module.exports = XW;
       (gr['Ghi chú hồ sơ'] ? '<p class="hp-note">' + ic('info', 15) + esc(gr['Ghi chú hồ sơ']) + '</p>' : '') + '<button class="btn btn-sm" data-act="gt-note" data-u="' + u.id + '" data-id="' + esc(id) + '" style="margin-top:10px">' + (gr['Ghi chú hồ sơ'] ? 'Sửa ghi chú' : '+ Ghi chú hồ sơ') + '</button></div>';
     // thông tin cơ bản
     h += '<div class="card card-pad"><div class="card-head"><div><h3>Thông tin cơ bản</h3><p>' + (g.info.length ? 'Còn trống ' + g.info.length + '/' + NEED.length : 'Đủ ' + NEED.length + ' thông tin cần cho hợp đồng, BHXH, trả lương') + '</p></div><button class="btn btn-sm" data-sens-hs>' + (S.showSens ? 'Ẩn số' : 'Hiện số') + '</button></div><dl class="kv2">' +
-      kvRows(e, [['Giới tính'], ['Ngày sinh'], ['Số CCCD/Mã số thuế', 'Số CCCD / MST', 1], ['Ngày cấp CCCD'], ['Dân tộc'], ['Quê quán'], ['Địa chỉ thường trú'], ['Trình độ'], ['Bậc trình độ kỹ năng nghề'], ['Quốc tịch'], ['Tình trạng hôn nhân'], ['Số người phụ thuộc'], ['Số sổ BHXH', 'Số sổ BHXH', 1], ['Ngân hàng'], ['Số tài khoản', 'Số tài khoản', 1], ['Chức vụ'], ['Tổ/Ca'], ['Mã chấm công']]) + '</dl></div></div>';
+      kvRows(Object.assign({}, e, hvVals(u, id)), [['Giới tính'], ['Ngày sinh'], ['Số CCCD/Mã số thuế', 'Số CCCD / MST', 1], ['Ngày cấp CCCD'], ['Dân tộc'], ['Quê quán'], ['Địa chỉ thường trú'], ['Chỗ ở hiện tại'], ['Trình độ'], ['Trường ĐH/CĐ'], ['Ngành học'], ['Năm tốt nghiệp'], ['Bậc trình độ kỹ năng nghề'], ['Quốc tịch'], ['Tình trạng hôn nhân'], ['Số người phụ thuộc'], ['Số sổ BHXH', 'Số sổ BHXH', 1], ['Ngân hàng'], ['Số tài khoản', 'Số tài khoản', 1], ['Chức vụ'], ['Tổ/Ca'], ['Mã chấm công']]) + (function () { var q = hvTop(u, id); return '<dt>Học vấn</dt><dd><button type="button" class="lnk" data-act="qt-edit" data-u="' + u.id + '" data-id="' + esc(id) + '"' + (q ? ' data-row="' + esc(q['Mã dòng']) + '"' : '') + '>' + (q ? 'Sửa bằng cấp cao nhất' : '+ Thêm trường, ngành học') + '</button> <small class="faint">lấy từ mục Quá trình – Học vấn</small></dd>'; })() + '</dl></div></div>';
     // quá trình
     var ev = (d.QT || []).filter(function (x) { return x['Mã NV'] === id; }).map(function (x) { return { k: ymKey(x['Từ tháng']) || '0000', t: ymTxt(x['Từ tháng']) + (x['Đến tháng'] && x['Đến tháng'] !== x['Từ tháng'] ? ' – ' + ymTxt(x['Đến tháng']) : ''), ty: x['Loại quá trình'], b: x['Nội dung'], s: [x['Nơi'], x['Ngày hết hạn'] ? 'hết hạn ' + vn(x['Ngày hết hạn']) : ''].filter(Boolean).join(' · '), row: x }; });
     if (e['Ngày vào làm']) ev.push({ k: e['Ngày vào làm'], t: vn(e['Ngày vào làm']), ty: 'Tại công ty', b: 'Vào làm – ' + (e['Phòng ban'] || ''), s: '' });
@@ -8867,7 +8960,7 @@ if (typeof module !== 'undefined') module.exports = XW;
      (thông tin công ty lấy từ "Thông tin công ty trên hợp đồng" của từng công ty). Mặc định 2 mẫu gốc: HĐ lao động, HĐ thử việc. */
   var TPL_FIELDS = [
     ['Công ty', [['ten_cong_ty', 'Tên công ty'], ['dia_chi_cong_ty', 'Địa chỉ trụ sở'], ['mst_cong_ty', 'Mã số thuế'], ['dien_thoai_cong_ty', 'Điện thoại'], ['nguoi_dai_dien', 'Người đại diện'], ['chuc_vu_dai_dien', 'Chức vụ người đại diện'], ['dia_diem_lam_viec', 'Địa điểm làm việc'], ['ngay_tra_luong', 'Ngày trả lương hằng tháng']]],
-    ['Người lao động', [['ho_ten', 'Họ và tên'], ['ong_ba', 'Ông/Bà (theo giới tính)'], ['ong_ba_thuong', 'ông/bà (giữa câu)'], ['ma_nv', 'Mã NV'], ['gioi_tinh', 'Giới tính'], ['ngay_sinh', 'Ngày sinh'], ['cccd', 'Số CCCD'], ['ngay_cap_cccd', 'Ngày cấp CCCD'], ['noi_cu_tru', 'Địa chỉ thường trú'], ['sdt', 'Điện thoại'], ['email', 'Email'], ['trinh_do', 'Trình độ'], ['ngan_hang', 'Ngân hàng'], ['so_tai_khoan', 'Số tài khoản']]],
+    ['Người lao động', [['ho_ten', 'Họ và tên'], ['ong_ba', 'Ông/Bà (theo giới tính)'], ['ong_ba_thuong', 'ông/bà (giữa câu)'], ['ma_nv', 'Mã NV'], ['gioi_tinh', 'Giới tính'], ['ngay_sinh', 'Ngày sinh'], ['cccd', 'Số CCCD'], ['ngay_cap_cccd', 'Ngày cấp CCCD'], ['noi_cu_tru', 'Địa chỉ thường trú'], ['cho_o', 'Chỗ ở hiện tại (trống thì lấy địa chỉ thường trú)'], ['sdt', 'Điện thoại'], ['email', 'Email'], ['trinh_do', 'Trình độ'], ['ngan_hang', 'Ngân hàng'], ['so_tai_khoan', 'Số tài khoản']]],
     ['Hợp đồng', [['so_hd', 'Số hợp đồng'], ['loai_hd', 'Loại hợp đồng'], ['ngay_ky_chu', 'Ngày ký (ngày … tháng … năm …)'], ['ngay_ky', 'Ngày ký dd/mm/yyyy'], ['ngay_hieu_luc_chu', 'Ngày hiệu lực (chữ)'], ['ngay_het_han_chu', 'Ngày hết hạn (chữ)'], ['thoi_han', 'Thời hạn (từ … đến … / không xác định)'], ['so_ngay', 'Số ngày (thử việc)'], ['chuc_danh', 'Chức danh'], ['phong_ban', 'Phòng ban'], ['muc_luong', 'Mức lương (… đồng)'], ['phu_cap_khac', 'Phụ cấp, khoản bổ sung khác (theo HĐ)'], ['phu_cap_chuc_vu', 'Phụ cấp chức vụ (trống nếu 0)'], ['luong_hieu_suat', 'Lương hiệu suất mục tiêu (trống nếu 0)'], ['tong_thu_nhap', 'Tổng thu nhập thỏa thuận = lương cơ bản + phụ cấp + lương hiệu suất (trống nếu chỉ có lương cơ bản)'], ['gio_lam_viec', 'Thời giờ làm việc']]]
   ];
   var TPL_KEYS = {}; TPL_FIELDS.forEach(function (g) { g[1].forEach(function (f) { TPL_KEYS[f[0]] = f[1]; }); });
@@ -8945,7 +9038,7 @@ if (typeof module !== 'undefined') module.exports = XW;
     var nd = h['Ngày hết hạn'] && h['Ngày hiệu lực'] ? HR.dnum(h['Ngày hết hạn']) - HR.dnum(h['Ngày hiệu lực']) + 1 : '';
     var ex = tplSxVals(u);
     return Object.assign(ex, { ten_cong_ty: c.ten, dia_chi_cong_ty: c.dc, mst_cong_ty: c.mst, dien_thoai_cong_ty: c.dt, nguoi_dai_dien: c.dd, chuc_vu_dai_dien: c.cv, dia_diem_lam_viec: c.nl, ngay_tra_luong: c.tl || '10',
-      ho_ten: e['Họ và tên'] || h['Họ và tên'] || '', ong_ba: xungHo(e['Giới tính']), ong_ba_thuong: xungHo(e['Giới tính']).toLowerCase(), ma_nv: h['Mã NV'], gioi_tinh: e['Giới tính'] || '', ngay_sinh: e['Ngày sinh'] ? vn(e['Ngày sinh']) : '', cccd: e['Số CCCD/Mã số thuế'] || '', ngay_cap_cccd: e['Ngày cấp CCCD'] ? vn(e['Ngày cấp CCCD']) : '', noi_cu_tru: e['Địa chỉ thường trú'] || '', sdt: e['Số điện thoại'] || '', email: e['Email công ty'] || '', trinh_do: e['Trình độ'] || '', ngan_hang: e['Ngân hàng'] || '', so_tai_khoan: e['Số tài khoản'] || '',
+      ho_ten: e['Họ và tên'] || h['Họ và tên'] || '', ong_ba: xungHo(e['Giới tính']), ong_ba_thuong: xungHo(e['Giới tính']).toLowerCase(), ma_nv: h['Mã NV'], gioi_tinh: e['Giới tính'] || '', ngay_sinh: e['Ngày sinh'] ? vn(e['Ngày sinh']) : '', cccd: e['Số CCCD/Mã số thuế'] || '', ngay_cap_cccd: e['Ngày cấp CCCD'] ? vn(e['Ngày cấp CCCD']) : '', noi_cu_tru: e['Địa chỉ thường trú'] || '', cho_o: e['Chỗ ở hiện tại'] || e['Địa chỉ thường trú'] || '', sdt: e['Số điện thoại'] || '', email: e['Email công ty'] || '', trinh_do: e['Trình độ'] || '', ngan_hang: e['Ngân hàng'] || '', so_tai_khoan: e['Số tài khoản'] || '',
       so_hd: h['Số hợp đồng'] || '', loai_hd: h['Loại hợp đồng'] || '', ngay_ky_chu: dChu(h['Ngày ký']), ngay_ky: h['Ngày ký'] ? vn(h['Ngày ký']) : '', ngay_hieu_luc_chu: dChu(h['Ngày hiệu lực']), ngay_het_han_chu: h['Ngày hết hạn'] ? dChu(h['Ngày hết hạn']) : '',
       thoi_han: h['Ngày hết hạn'] ? 'từ ' + dChu(h['Ngày hiệu lực']) + ' đến ' + dChu(h['Ngày hết hạn']) : 'không xác định thời hạn, bắt đầu từ ' + dChu(h['Ngày hiệu lực']), so_ngay: nd === '' ? '' : String(nd),
       chuc_danh: h['Chức danh'] || e['Chức danh công việc'] || '', phong_ban: h['Phòng ban'] || e['Phòng ban'] || '', muc_luong: h['Mức lương theo HĐ'] ? fmtInt(h['Mức lương theo HĐ']) + ' đồng' : '', phu_cap_chuc_vu: +h['Phụ cấp chức vụ'] ? fmtInt(h['Phụ cấp chức vụ']) + ' đồng' : '', luong_hieu_suat: +h['Lương hiệu suất mục tiêu'] ? fmtInt(h['Lương hiệu suất mục tiêu']) + ' đồng' : '', tong_thu_nhap: (+h['Phụ cấp chức vụ'] || +h['Lương hiệu suất mục tiêu'] || +h['Phụ cấp khác/tháng']) ? fmtInt((+h['Mức lương theo HĐ'] || 0) + (+h['Phụ cấp chức vụ'] || 0) + (+h['Phụ cấp khác/tháng'] || 0) + (+h['Lương hiệu suất mục tiêu'] || 0)) + ' đồng' : '', phu_cap_khac: h['Phụ cấp khác'] || '',
@@ -9720,7 +9813,7 @@ if (typeof module !== 'undefined') module.exports = XW;
   }
 
   /* ---------- Kho HĐ mẫu: Xem thử · Tải mẫu trống · Tải lên Word/PDF (anh yêu cầu 07/11 07:44) ---------- */
-  var WORKER_KEYS = ['ho_ten', 'ma_nv', 'gioi_tinh', 'ngay_sinh', 'cccd', 'ngay_cap_cccd', 'noi_cu_tru', 'sdt', 'email', 'trinh_do', 'ngan_hang', 'so_tai_khoan', 'so_hd', 'loai_hd', 'ngay_ky', 'chuc_danh', 'phong_ban', 'muc_luong', 'phu_cap_chuc_vu', 'luong_hieu_suat', 'tong_thu_nhap', 'so_ngay'];
+  var WORKER_KEYS = ['ho_ten', 'ma_nv', 'gioi_tinh', 'ngay_sinh', 'cccd', 'ngay_cap_cccd', 'noi_cu_tru', 'cho_o', 'sdt', 'email', 'trinh_do', 'ngan_hang', 'so_tai_khoan', 'so_hd', 'loai_hd', 'ngay_ky', 'chuc_danh', 'phong_ban', 'muc_luong', 'phu_cap_chuc_vu', 'luong_hieu_suat', 'tong_thu_nhap', 'so_ngay'];
   // giá trị cho mẫu trống: giữ thông tin công ty, phần người lao động + hợp đồng để dòng chấm
   /* 1.0.10 (góp ý 07/12/2026): xưng hô theo giới tính – Nam → Ông, Nữ → Bà; chưa ghi giới tính → giữ "Ông/Bà" */
   function xungHo(g) { var s = HR.stripAcc(String(g || '')).toLowerCase().replace(/đ/g, 'd').trim(); return /^(nam|male|m)$/.test(s) ? 'Ông' : /^(nu|female|f)$/.test(s) ? 'Bà' : 'Ông/Bà'; }
@@ -9939,7 +10032,7 @@ if (typeof module !== 'undefined') module.exports = XW;
     ['địa chỉ(?: trụ sở(?: chính)?)?', 'dia_chi_cong_ty', 'A'], ['(?:số )?điện thoại', 'dien_thoai_cong_ty', 'A'],
     ['(?:họ (?:và )?tên|ông(?:/| \\()bà\\)?|anh/chị)', 'ho_ten', 'B'], ['giới tính', 'gioi_tinh', 'B'], ['(?:ngày,? tháng,? năm sinh|ngày sinh|sinh ngày)', 'ngay_sinh', 'B'],
     ['(?:số )?(?:cmnd|cccd|căn cước(?: công dân)?|chứng minh nhân dân|số định danh(?: cá nhân)?|hộ chiếu)(?:\\s*/\\s*(?:cmnd|cccd|căn cước(?: công dân)?|hộ chiếu))*(?: số)?', 'cccd', 'B'], ['(?:ngày cấp|cấp ngày)', 'ngay_cap_cccd', 'B'],
-    ['(?:nơi cư trú|địa chỉ thường trú|hộ khẩu thường trú|thường trú(?: tại)?|nơi ở hiện (?:tại|nay)|chỗ ở hiện (?:tại|nay)|địa chỉ(?: liên hệ)?)', 'noi_cu_tru', 'B'], ['(?:số )?điện thoại(?: liên hệ)?', 'sdt', 'B'], ['e-?mail', 'email', 'B'], ['trình độ(?: chuyên môn| học vấn)?', 'trinh_do', 'B'],
+    ['(?:nơi ở|chỗ ở) hiện (?:tại|nay)', 'cho_o', 'B'], ['(?:nơi cư trú|địa chỉ thường trú|hộ khẩu thường trú|thường trú(?: tại)?|địa chỉ(?: liên hệ)?)', 'noi_cu_tru', 'B'], ['(?:số )?điện thoại(?: liên hệ)?', 'sdt', 'B'], ['e-?mail', 'email', 'B'], ['trình độ(?: chuyên môn| học vấn)?', 'trinh_do', 'B'],
     ['số tài khoản', 'so_tai_khoan', ''], ['(?:mở )?tại ngân hàng|ngân hàng', 'ngan_hang', ''],
     ['loại hợp đồng(?: lao động)?', 'loai_hd', ''], ['(?:thời hạn hợp đồng|thời gian thử việc|thời hạn)', 'thoi_han', ''],
     ['(?:chức danh(?: chuyên môn| công việc)?|vị trí(?: công việc)?|chức vụ)', 'chuc_danh', 'B'], ['(?:phòng ban|bộ phận(?: làm việc)?)', 'phong_ban', ''], ['địa điểm làm việc', 'dia_diem_lam_viec', ''], ['thời giờ làm việc', 'gio_lam_viec', ''],
@@ -22583,7 +22676,8 @@ if (typeof module !== 'undefined') module.exports = XW;
     'Số CCCD/Mã số thuế': ['cccd', 'cmnd', 'so cccd', 'so cmnd', 'can cuoc', 'so can cuoc', 'can cuoc cong dan', 'cmt', 'cccd cmnd', 'cmnd cccd', 'ma so thue', 'mst', 'so cccd mst', 'so dinh danh'],
     'Ngày cấp CCCD': ['ngay cap', 'ngay cap cccd', 'ngay cap cmnd'],
     'Dân tộc': ['dan toc'], 'Quê quán': ['que quan', 'nguyen quan', 'que'],
-    'Địa chỉ thường trú': ['dia chi', 'dia chi thuong tru', 'thuong tru', 'ho khau', 'ho khau thuong tru', 'noi o', 'cho o hien tai', 'dia chi lien he'],
+    'Địa chỉ thường trú': ['dia chi', 'dia chi thuong tru', 'thuong tru', 'ho khau', 'ho khau thuong tru', 'noi o', 'dia chi lien he'],
+    'Chỗ ở hiện tại': ['cho o hien tai', 'cho o hien nay', 'noi o hien tai', 'noi o hien nay', 'dia chi hien tai', 'dia chi hien nay', 'tam tru', 'dia chi tam tru', 'noi tam tru'], // 1.0.10 (góp ý 08/12)
     'Số điện thoại': ['sdt', 'so dien thoai', 'dien thoai', 'so dt', 'dt', 'phone', 'mobile', 'di dong', 'tel', 'so di dong'],
     'Email công ty': ['email', 'mail', 'e mail', 'thu dien tu', 'email cong ty'],
     'Phòng ban': ['phong ban', 'bo phan', 'phong', 'department', 'dept', 'don vi', 'bp', 'ban', 'to bo phan'],
