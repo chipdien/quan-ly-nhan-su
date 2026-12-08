@@ -1379,6 +1379,10 @@ button.seat{background:none;border:0;padding:0;font:inherit;color:inherit;cursor
 .vc-foot{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-top:8px;font-size:12px}
 .vc-law{color:var(--info);font-weight:600}.vc-from{color:var(--muted)}
 .vc-done{margin-top:8px;font-size:12.5px;color:var(--pri-ink);font-weight:600}
+.vc-done.later{color:var(--muted,#6b7280)}
+.al-later{display:grid;grid-template-columns:1fr 1fr;gap:8px}.al-later .btn{flex-direction:column;align-items:flex-start;text-align:left;height:auto;padding:10px 12px;white-space:normal;gap:3px}.al-later .btn small{font-weight:400;font-size:12px;color:var(--muted,#6b7280);line-height:1.35}
+@media (max-width:520px){.al-later{grid-template-columns:1fr}}
+.vc-later-bar{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin:0 0 10px;font-size:13px;color:var(--muted)}
 .vc-side{display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between;gap:10px;min-width:150px}
 .vc-when{display:flex;align-items:center;gap:10px}
 .vc-cal small{background:var(--lv)!important}
@@ -5648,7 +5652,13 @@ if (typeof module !== 'undefined') module.exports = XW;
     }
     return ACACHE.list;
   }
-  function isDone(a) { return !!S.done[a.key]; }
+  /* 1.0.10 (góp ý người dùng 07/12): mỗi việc có nút "Để sau" – Nhắc lại sau 1 / 3 / 7 ngày hoặc Bỏ qua; làm được cho cả danh sách đang lọc (đỡ ngợp lúc mới thiết lập).
+     Lưu chung S.done: { snz: 'yyyy-mm-dd' } = hẹn nhắc lại (đến ngày đó tự hiện lại), { skip: 1 } = bỏ qua. Hoàn tác như việc đã xử lý. */
+  function alToday() { var d = new Date(); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
+  function alPlus(n) { var d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
+  function alSt(k) { var d = S.done[k]; if (!d) return ''; if (d.snz) return d.snz > alToday() ? 'snz' : ''; return d.skip ? 'skip' : 'done'; }
+  function alStTxt(k) { var st = alSt(k), D = S.done[k] || {}; return st ? (st === 'snz' ? 'Hẹn nhắc lại ngày ' + vn(D.snz) : st === 'skip' ? 'Đã bỏ qua ' + (D.at || '') : 'Đã xử lý ' + (D.at || '')) + (D.note ? ' – ' + D.note : '') : ''; }
+  function isDone(a) { return !!alSt(a.key); }
   function navBadge() { if (!S.units.length) return 0; try { var L = alertList(); try { alPendCheck(L); } catch (e2) { } return L.filter(function (a) { return a.level !== 'nhac' && !isDone(a); }).length; } catch (e) { return 0; } }
 
   /* ---------------- Bảng dữ liệu dùng chung (sắp xếp, hiện thêm, xuất Excel) ---------------- */
@@ -5766,10 +5776,11 @@ if (typeof module !== 'undefined') module.exports = XW;
       '<div class="vc-title">' + esc(a.title) + '</div>' + (a.detail ? '<div class="vc-detail">' + esc(a.detail) + '</div>' : '') +
       '<div class="vc-foot">' + (K.law ? '<span class="vc-law">Căn cứ: ' + esc(K.law) + '</span>' : '') + (src ? '<span class="vc-from">Đối chiếu: ' + esc(src) + '</span>' : '') +
       (a.people && a.people.length ? '<button class="btn btn-sm" data-act="al-people" data-key="' + esc(a.key) + '">' + (a.miss ? 'Xem danh sách thiếu' : 'Xem ' + a.people.length + ' người') + '</button>' : '') + '</div>' +
-      (done ? '<div class="vc-done">✓ Đã xử lý ' + esc(S.done[a.key].at || '') + (S.done[a.key].note ? ' – ' + esc(S.done[a.key].note) : '') + '</div>' : '') + '</div>' +
+      (done ? '<div class="vc-done' + (alSt(a.key) === 'done' ? '' : ' later') + '">' + (alSt(a.key) === 'snz' ? '⏰ ' : alSt(a.key) === 'skip' ? '⤼ ' : '✓ ') + esc(alStTxt(a.key)) + '</div>' : '') + '</div>' +
       '<div class="vc-side">' + (cal || when ? '<div class="vc-when">' + cal + (when ? '<span class="vc-d' + (a.days < 0 ? ' bad' : a.days <= 7 ? ' warn' : '') + '">' + when + '</span>' : '') + '</div>' : '') +
       '<div class="vc-btns">' + (fx && !done ? '<button class="btn btn-sm btn-primary" data-act="al-fix" data-key="' + esc(a.key) + '" title="' + esc(fx.tip || '') + '">' + esc(fx.t) + ' →</button>' : '') + (a.id && u && !noWho ? '<button class="btn btn-sm" data-act="profile" data-u="' + u.id + '" data-id="' + esc(a.id) + '">Mở hồ sơ</button>' : '') +
-      '<button class="btn btn-sm ' + (done || fx ? '' : 'btn-primary') + '" data-act="al-done" data-key="' + esc(a.key) + '" title="' + (fx ? 'Dùng khi đã xử lý ngoài phần mềm' : '') + '">' + (done ? 'Hoàn tác' : '✓ Đã xử lý') + '</button></div></div></div>';
+      (done ? '' : '<button class="btn btn-sm" data-act="al-later" data-key="' + esc(a.key) + '" title="Nhắc lại sau 1, 3, 7 ngày hoặc bỏ qua việc này">⏰ Để sau</button>') +
+      '<button class="btn btn-sm ' + (done || fx ? '' : 'btn-primary') + '" data-act="al-done" data-key="' + esc(a.key) + '" title="' + (done ? 'Đưa việc về danh sách Chưa xử lý' : fx ? 'Dùng khi đã xử lý ngoài phần mềm' : '') + '">' + (done ? 'Hoàn tác' : '✓ Đã xử lý') + '</button></div></div></div>';
   }
 
   /* 12/11 góp ý: nút "Xử lý" dẫn thẳng tới đúng chỗ cần sửa; việc do phần mềm tự đối chiếu tự đóng khi dữ liệu đã đúng (báo "Việc đã tự đóng").
@@ -5808,10 +5819,38 @@ if (typeof module !== 'undefined') module.exports = XW;
   function findAlert(key) { return alertList().filter(function (a) { return a.key === key; })[0]; }
   ACTS['al-done'] = function (a) {
     var key = a.getAttribute('data-key'), al = findAlert(key); if (!al) return;
-    if (S.done[key]) { delete S.done[key]; saveDone(); log('Bỏ đánh dấu đã xử lý: ' + al.title); render(); return; }
+    if (S.done[key]) { delete S.done[key]; saveDone(); log('Đưa về chưa xử lý: ' + al.title); render(); return; }
     var m = modal('Đánh dấu đã xử lý', al.title, '<div class="field"><label for="dnNote">Ghi chú (không bắt buộc)</label><input class="input" id="dnNote" placeholder="vd: đã ký HĐ 045/2026, đã duyệt đơn…" maxlength="200"></div><p class="faint" style="font-size:12.5px">Việc đã đánh dấu được ẩn khỏi danh sách "Chưa xử lý"; xem lại ở bộ lọc "Đã xử lý". Nếu dữ liệu thay đổi khiến việc này xuất hiện lại với nội dung khác, phần mềm sẽ báo lại.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-close>Hủy</button><button class="btn btn-primary" id="dnOk">Lưu</button></div>', true);
     function ok() { S.done[key] = { at: nowVn().slice(0, 10), note: $('#dnNote', m).value.trim(), title: al.title }; saveDone(); log('Đánh dấu đã xử lý: ' + al.title); m.close(); render(); }
     $('#dnOk', m).addEventListener('click', ok); $('#dnNote', m).addEventListener('keydown', function (e) { if (e.key === 'Enter') ok(); });
+  };
+  function alLater(list, sub) {
+    var gapN = list.filter(function (a) { return a.level === 'gap'; }).length, many = list.length > 1;
+    var O = [[1, 'Nhắc lại sau 1 ngày'], [3, 'Nhắc lại sau 3 ngày'], [7, 'Nhắc lại sau 7 ngày'], [0, 'Bỏ qua']];
+    var m = modal(many ? 'Để sau ' + list.length + ' việc' : 'Để sau', sub,
+      '<div class="al-later">' + O.map(function (o) { return '<button type="button" class="btn" data-n="' + o[0] + '"><b>' + (o[0] ? '⏰ ' : '⤼ ') + o[1] + '</b><small>' + (o[0] ? 'Ẩn đến ngày ' + vn(alPlus(o[0])) + ', sau đó tự hiện lại' : 'Không nhắc nữa (vd: không áp dụng với đơn vị). Xem lại, hoàn tác ở bộ lọc "Bỏ qua, nhắc sau"') + '</small></button>'; }).join('') + '</div>' +
+      (gapN ? '<div class="notice warn" style="margin-top:10px">' + ic('info') + '<div>' + (many ? 'Có <b>' + gapN + ' việc Gấp</b>' : 'Đây là <b>việc Gấp</b>') + ' – thường có rủi ro pháp lý hoặc tiền. Chỉ nên bỏ qua khi chắc chắn không áp dụng; nếu chưa làm kịp, nên chọn nhắc lại.</div></div>' : '') +
+      '<div class="field" style="margin-top:10px"><label for="alNote">Ghi chú (không bắt buộc)</label><input class="input" id="alNote" maxlength="200" placeholder="vd: đang chờ bổ sung giấy tờ, chưa áp dụng…"></div>' +
+      '<p class="faint" style="font-size:12.5px">Việc để sau không tính vào số việc chưa xử lý ở trang chủ, menu và báo cáo gửi định kỳ.</p><div style="display:flex;justify-content:flex-end"><button class="btn" data-close>Hủy</button></div>', true);
+    $$('.al-later [data-n]', m).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var n = +b.getAttribute('data-n'), at = nowVn().slice(0, 10), note = $('#alNote', m).value.trim();
+        list.forEach(function (a) { S.done[a.key] = n ? { snz: alPlus(n), at: at, note: note, title: a.title } : { skip: 1, at: at, note: note, title: a.title }; });
+        saveDone(); log((n ? 'Hẹn nhắc lại sau ' + n + ' ngày: ' : 'Bỏ qua: ') + (many ? list.length + ' việc' : list[0].title));
+        m.close(); toast(n ? 'Đã hẹn nhắc lại ngày ' + vn(alPlus(n)) : 'Đã bỏ qua', 'ok', (many ? list.length + ' việc' : '"' + list[0].title + '"') + ' – xem lại ở bộ lọc Trạng thái → Bỏ qua, nhắc sau.'); render();
+      });
+    });
+  }
+  ACTS['al-later'] = function (a) { var al = findAlert(a.getAttribute('data-key')); if (al) alLater([al], al.title); };
+  ACTS['al-later-all'] = function () {
+    var L = viecFiltered().filter(function (a) { return !isDone(a); });
+    if (!L.length) { toast('Không có việc chưa xử lý nào trong bộ lọc đang chọn', 'err'); return; }
+    alLater(L, 'Áp dụng cho ' + L.length + ' việc chưa xử lý đang hiện theo bộ lọc (tab hạn, mức độ, loại, phòng ban, ô tìm). Muốn để sau một nhóm: lọc nhóm đó trước rồi bấm.');
+  };
+  ACTS['al-later-undo'] = function () {
+    var L = viecFiltered().filter(function (a) { var st = alSt(a.key); return st === 'snz' || st === 'skip'; }); if (!L.length) return;
+    var m = modal('Hiện lại ' + L.length + ' việc', 'Đưa các việc bỏ qua / hẹn nhắc lại đang hiện về danh sách Chưa xử lý', '<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-close>Hủy</button><button class="btn btn-primary" id="alUn">Hiện lại</button></div>', true);
+    $('#alUn', m).addEventListener('click', function () { L.forEach(function (a) { delete S.done[a.key]; }); saveDone(); log('Hiện lại ' + L.length + ' việc đã để sau'); m.close(); toast('Đã đưa ' + L.length + ' việc về Chưa xử lý', 'ok'); render(); });
   };
   ACTS['al-people'] = function (a) {
     var al = findAlert(a.getAttribute('data-key')); if (!al) return;
@@ -5930,7 +5969,7 @@ if (typeof module !== 'undefined') module.exports = XW;
   PAGES.viec = function () {
     var f = ps('viec', { lv: '', han: '7', kind: '', dept: '', q: '', st: 'todo', view: 'lv' }); if (!f.view) f.view = 'lv'; if (!f.han) f.han = '7'; if (f.lv === 'open' && !f.who) f.lv = '';
     var all = alertList();
-    var cnt = { gap: 0, canh: 0, nhac: 0 }, doneN = 0; all.forEach(function (a) { if (isDone(a)) doneN++; else cnt[a.level]++; });
+    var cnt = { gap: 0, canh: 0, nhac: 0 }, doneN = 0, hoanN = 0; all.forEach(function (a) { var st = alSt(a.key); if (st) { doneN++; if (st !== 'done') hoanN++; } else cnt[a.level]++; });
     var kinds = {}; all.forEach(function (a) { kinds[a.kind] = (kinds[a.kind] || 0) + 1; });
     var off = Object.keys(cfg().off || {}).filter(function (k) { return cfg().off[k]; }).length, pct = all.length ? Math.round(doneN / all.length * 100) : 0;
     var LVN = { gap: ['Gấp', 'xử lý ngay, có rủi ro pháp lý / tiền'], canh: ['Cần xử lý', 'trong thời gian tới'], nhac: ['Theo dõi', 'nhắc nhẹ, không gấp'] };
@@ -5940,15 +5979,15 @@ if (typeof module !== 'undefined') module.exports = XW;
     var hanTabs = VIEC_HAN.map(function (h) { return '<button type="button" class="seg-b' + (f.han === h[0] ? ' on' : '') + '" role="tab" aria-selected="' + (f.han === h[0]) + '" data-act="viec-han" data-id="' + h[0] + '">' + h[1] + ' <b class="vc-hn">' + hc[h[0]] + '</b></button>'; }).join('');
     var views = [['lv', 'Theo mức độ'], ['nguoi', 'Theo người'], ['han', 'Theo hạn']].map(function (v) { return '<button type="button" class="seg-b' + (f.view === v[0] ? ' on' : '') + '" data-act="viec-view" data-id="' + v[0] + '">' + v[1] + '</button>'; }).join('');
     return pageHead('Việc cần xử lý', 'Phần mềm tự đối chiếu hồ sơ, hợp đồng, chấm công, nghỉ phép, bảng lương · tính đến ' + vn(refDate()) + (off ? ' · đang tắt ' + off + ' loại cảnh báo (Cài đặt)' : ''), '<button class="btn" data-act="viec-export">' + ic('xuat') + 'Xuất Excel</button>') +
-      '<div class="vc-band"><div class="vc-prog"><span class="vc-prog-l">Tiến độ xử lý</span><div class="vc-prog-n"><b class="num">' + doneN + '</b><span>/ ' + all.length + ' việc đã xử lý</span></div><div class="vc-bar"><i style="width:' + pct + '%"></i></div>' +
-      '<small>' + (all.length - doneN ? 'Xử lý xong việc nào, bấm "✓ Đã xử lý" để gạch khỏi danh sách.' : 'Đã xử lý hết. Tuyệt vời!') + '</small></div>' + tiles + '</div>' +
+      '<div class="vc-band"><div class="vc-prog"><span class="vc-prog-l">Tiến độ xử lý</span><div class="vc-prog-n"><b class="num">' + doneN + '</b><span>/ ' + all.length + ' việc đã xử lý' + (hoanN ? ' (' + hoanN + ' để sau)' : '') + '</span></div><div class="vc-bar"><i style="width:' + pct + '%"></i></div>' +
+      '<small>' + (all.length - doneN ? 'Xử lý xong việc nào, bấm "✓ Đã xử lý" để gạch khỏi danh sách. Chưa làm ngay được: bấm "⏰ Để sau" để nhắc lại sau 1, 3, 7 ngày hoặc bỏ qua.' : 'Đã xử lý hết. Tuyệt vời!') + '</small></div>' + tiles + '</div>' +
       dkCard() + '<div class="vc-bar2"><div class="seg vc-han" role="tablist" aria-label="Lọc theo hạn">' + hanTabs + '</div><div class="vc-bar3"><span class="vc-lbl">Sắp xếp</span><div class="seg" role="tablist" aria-label="Cách xem">' + views + '</div>' + (f.lv ? '<span class="vc-lvtxt">' + (f.lv === 'open' ? 'Mức Gấp + Cần xử lý' : 'Đang lọc mức: ' + LVN[f.lv][0]) + ' · <button type="button" class="lnk" data-act="viec-lv" data-id="">Bỏ lọc mức</button></span>' : '') + '</div></div>' +
       '<p class="vc-hnote">Việc quá hạn và việc Gấp chưa có hạn luôn hiện ở mọi tab. Việc Cần xử lý / Theo dõi không gắn hạn (hồ sơ thiếu, tăng ca, đi muộn…) xem ở tab Tất cả.</p>' +
       (f.who ? (function () { var p = f.who.split('|'), u = unitById(p[0]), e = u ? nvIndex(u)[p.slice(1).join('|')] : null; return '<div class="who-chip">Đang xem việc của <b>' + esc(e ? e['Họ và tên'] : p[1]) + '</b>' + (e ? ' · ' + esc(e['Mã NV']) + (isMulti() ? ' · ' + esc(shortUnit(u.name)) : '') : '') + '<button type="button" class="btn btn-sm" data-act="profile" data-u="' + esc(p[0]) + '" data-id="' + esc(p[1]) + '">Mở hồ sơ</button><button type="button" class="btn btn-sm" data-act="viec-who-off">× Xem việc của mọi người</button></div>'; })() : '') +
       '<div class="filters card card-pad vc-filters">' + searchBox('vQ', f.q, 'Tên, mã NV, nội dung…') +
       selectBox('vKind', 'Loại việc', [['', 'Tất cả loại']].concat(Object.keys(HRR.KINDS).filter(function (k) { return kinds[k]; }).map(function (k) { return [k, HRR.KINDS[k].name + ' (' + kinds[k] + ')']; })), f.kind, 220) +
       selectBox('vDept', 'Phòng ban', [['', 'Tất cả phòng ban']].concat(depts().map(function (d) { return [d, d]; })), f.dept) +
-      selectBox('vSt', 'Trạng thái', [['todo', 'Chưa xử lý'], ['done', 'Đã xử lý'], ['all', 'Tất cả']], f.st) + '</div><div id="vArea"></div>';
+      selectBox('vSt', 'Trạng thái', [['todo', 'Chưa xử lý'], ['done', 'Đã xử lý'], ['hoan', 'Bỏ qua, nhắc sau'], ['all', 'Tất cả']], f.st) + '</div><div id="vArea"></div>';
   };
   var VIEC_HAN = [['qua', 'Quá hạn'], ['7', 'Trong 07 ngày'], ['14', 'Trong 14 ngày'], ['30', 'Trong 30 ngày'], ['sau', 'Sau 30 ngày'], ['all', 'Tất cả']];
   // quá hạn + Gấp không gắn hạn: mọi tab · có hạn: cộng dồn 0–7 / 0–14 / 0–30, hoặc > 30 · không gắn hạn (Cần xử lý, Theo dõi): chỉ Tất cả (anh chốt 07/11 10:10)
@@ -5966,7 +6005,7 @@ if (typeof module !== 'undefined') module.exports = XW;
       if (f.who && (a.unitId + '|' + a.id) !== f.who) return false;
       if (f.kind && a.kind !== f.kind) return false;
       if (f.dept && !pbIs(a.dept, f.dept)) return false;
-      if (f.st === 'todo' && isDone(a)) return false; if (f.st === 'done' && !isDone(a)) return false;
+      var st = alSt(a.key); if (f.st === 'todo' && st) return false; if (f.st === 'done' && st !== 'done') return false; if (f.st === 'hoan' && st !== 'snz' && st !== 'skip') return false;
       if (q && norm(a.title + ' ' + a.detail + ' ' + a.name + ' ' + a.id + ' ' + a.dept).indexOf(q) < 0) return false;
       return true;
     });
@@ -5998,7 +6037,9 @@ if (typeof module !== 'undefined') module.exports = XW;
         } else head = '<div class="vc-gh' + (g.lv ? ' lv-' + g.lv : '') + '">' + (g.lv ? lvIcon(g.lv) : '') + esc(g.t) + '<span>' + g.items.length + '</span></div>';
         return '<section class="vc-g' + (g.person ? ' person' : '') + '">' + head + rows.map(function (a) { return alertRow(a, !!g.person); }).join('') + '</section>';
       }).join('');
-      $('#vArea').innerHTML = list.length ? html + (list.length > lim ? '<div class="tb-foot"><button class="btn btn-sm" data-act="viec-more">Hiện thêm (còn ' + (list.length - lim) + ' việc)</button></div>' : '')
+      var nTodo = list.filter(function (a) { return !isDone(a); }).length, nHoan = f.st === 'hoan' || f.st === 'all' ? list.filter(function (a) { var st = alSt(a.key); return st === 'snz' || st === 'skip'; }).length : 0;
+      var bar = nTodo || nHoan ? '<div class="vc-later-bar">' + (nTodo ? '<span>' + nTodo + ' việc chưa xử lý trong bộ lọc này</span><button class="btn btn-sm" data-act="al-later-all" title="Nhắc lại sau 1, 3, 7 ngày hoặc bỏ qua cả danh sách đang lọc">⏰ Để sau cả ' + nTodo + ' việc</button>' : '') + (nHoan ? '<button class="btn btn-sm" data-act="al-later-undo">Hiện lại ' + nHoan + ' việc để sau</button>' : '') + '</div>' : '';
+      $('#vArea').innerHTML = list.length ? bar + html + (list.length > lim ? '<div class="tb-foot"><button class="btn btn-sm" data-act="viec-more">Hiện thêm (còn ' + (list.length - lim) + ' việc)</button></div>' : '')
         : '<div class="card empty"><img class="dom-img" alt="Đốm"><h2>' + (PS.viec.st === 'todo' && alertList().length ? 'Không còn việc nào chưa xử lý' : 'Không có việc nào') + '</h2><p>' + (PS.viec.st === 'todo' && alertList().length ? 'Anh/chị đã xử lý hết các việc khớp bộ lọc này. Đốm sẽ nhắc khi có việc mới.' : 'Không có việc khớp bộ lọc đang chọn.') + '</p></div>';
       $$('#vArea img.dom-img').forEach(function (i) { i.src = mascotSrc(true) || DOM_HERO; });
     }
@@ -6024,7 +6065,7 @@ if (typeof module !== 'undefined') module.exports = XW;
       { t: 'Nội dung', f: function (a) { return a.title; } }, { t: 'Chi tiết', f: function (a) { return a.detail + (a.people ? ' Danh sách mã NV: ' + a.people.join(', ') : ''); } },
       { t: 'Hạn / ngày liên quan', f: function (a) { return a.due || ''; } }, { t: 'Còn (ngày)', f: function (a) { return a.days; } },
       { t: 'Đối chiếu từ', f: function (a) { return (a.sources || []).join(', '); } }, { t: 'Căn cứ', f: function (a) { return (HRR.KINDS[a.kind] || {}).law; } },
-      { t: 'Đã xử lý', f: function (a) { return isDone(a) ? 'Đã xử lý ' + (S.done[a.key].at || '') + (S.done[a.key].note ? ' – ' + S.done[a.key].note : '') : ''; } }]);
+      { t: 'Trạng thái xử lý', f: function (a) { return alStTxt(a.key); } }]);
     exportRows('Viec can xu ly', cols, viecFiltered(), 'Tính đến ' + vn(refDate()));
   };
 
@@ -21419,7 +21460,7 @@ if (typeof module !== 'undefined') module.exports = XW;
   function bcdSnap(u) {
     var R = refDate(), s = ccOf(u), rule = s.rule || {}, viec = [], kinds = {};
     try { viec = HRR.alerts(ccUnit(u), R, cfgFor(u)); if (typeof lcAlerts === 'function') viec = viec.concat(lcAlerts(u)); } catch (e) { logErr('Ảnh chụp báo cáo định kỳ', e); }
-    viec = viec.filter(function (a) { return !S.done[a.key]; }).slice(0, 600).map(function (a) { return { kind: a.kind, level: a.level, id: a.id, name: a.name, dept: a.dept, title: a.title, detail: String(a.detail || '').slice(0, 200) }; });
+    viec = viec.filter(function (a) { return typeof isDone === 'function' ? !isDone(a) : !S.done[a.key]; }).slice(0, 600).map(function (a) { return { kind: a.kind, level: a.level, id: a.id, name: a.name, dept: a.dept, title: a.title, detail: String(a.detail || '').slice(0, 200) }; });
     Object.keys(HRR.KINDS).forEach(function (k) { kinds[k] = HRR.KINDS[k].name; });
     var iso = function (v) { var n = HR.dnum(v); return n === null || n === undefined || isNaN(n) ? '' : new Date(n * 864e5).toISOString().slice(0, 10); };
     var nv = (u.data.NV || []).filter(function (e) { return e['Mã NV']; }).map(function (e) { return { ma: e['Mã NV'], ten: e['Họ và tên'] || '', pb: e['Phòng ban'] || '', vao: iso(e['Ngày vào làm']), nghi: iso(e['Ngày nghỉ việc']) }; });
