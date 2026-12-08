@@ -2371,6 +2371,8 @@ body.no-mascot .cmd-in img{display:none}
 .cl-tbl td a:hover{text-decoration:underline}
 .cl-0{color:var(--ink-3,#aaa)}
 .cl-grp td{background:var(--pri-soft,#eef4ee);font-weight:700}
+.dg-mau{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line)}
+.cl-sub td{background:var(--surface-2)}
 .cl-tot td{background:var(--surface-2);font-weight:700;border-top:2px solid var(--line)}
 .cl-note{font-size:12.5px;margin-top:10px;line-height:1.5;text-align:justify}
 .pa-kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:0 0 16px}
@@ -26430,16 +26432,37 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     snaps.forEach(function (p) { var k = rowKey(p.u, p.dept); keys.forEach(function (key) { if (key.indexOf('mv:') !== 0 && clHit(p, key, bins)) cell(k, key, p); }); });
     mv.forEach(function (m) { cell(rowKey(m.u, m.dept), 'mv:' + m.k, m); });
     var rows = order.map(function (k) { return rowsBy[k]; });
-    if (!f.rong) rows = rows.filter(function (R) { return Object.keys(R.ids).length; });
-    // gom nhóm
+    // gom nhóm (lọc dòng trống làm sau khi dựng cây – 08/12 góp ý: phòng cha không có người trực tiếp bị ẩn, phòng con hiện dưới nhầm phòng khác)
     var groups = [], gBy = {};
     rows.forEach(function (R) {
       var g = mode === 'cty' ? shortUnit(R.u.name) : mode === 'khoi' ? 'Khối ' + clKhoi(R.u, R.dept).toLowerCase() : mode === 'cap1' ? ((typeof pbAncG === 'function' ? pbAncG(R.dept).slice(-1)[0] : '') || R.dept) : '';
       if (!gBy[g]) { gBy[g] = { t: g, rows: [] }; groups.push(gBy[g]); } gBy[g].rows.push(R);
     });
     if (mode === 'khoi') groups.sort(function (x, y) { return x.t === 'Khối văn phòng' ? -1 : y.t === 'Khối văn phòng' ? 1 : 0; });
+    groups.forEach(function (g) { g.rows = clTree(g.rows, f.rong, mode === 'cap1'); });
+    groups = groups.filter(function (g) { return g.rows.length; });
     return { G: G, keys: keys, groups: groups, mode: mode, snaps: snaps, mv: mv, iso: iso, a: a, bins: bins };
   }
+  /* 1.0.11 (08/12/2026 – góp ý anh Trung: "hiển thị sai phòng ban cha – con"): dựng cây trong từng nhóm.
+     - Phòng cấp trên luôn hiện khi phòng con có người, số liệu = cộng cả phòng con (dòng in đậm).
+     - Người ghi trực tiếp ở phòng cấp trên tách 1 dòng "Trực tiếp tại …" ngay dưới, để cộng nhóm / tổng không đếm 2 lần.
+     - Thụt lề theo số phòng cấp trên có mặt trong cùng nhóm (gom theo phòng cấp cao nhất: phòng đứng đầu nhóm không lặp lại thành dòng).
+     R.ids = người tính vào cộng nhóm / tổng; R.show = số hiện trên dòng. */
+  function clTree(list, rong, cap1) {
+    var inG = {}, kU = function (u, d) { return u.id + '|' + d; };
+    list.forEach(function (R) { inG[kU(R.u, R.dept)] = R; });
+    list.forEach(function (R) { R.anc = (typeof pbAncG === 'function' ? pbAncG(R.dept) : []).filter(function (a) { return inG[kU(R.u, a)]; }); R.all = {}; });
+    list.forEach(function (R) { [R].concat(R.anc.map(function (a) { return inG[kU(R.u, a)]; })).forEach(function (T) { Object.keys(R.ids).forEach(function (k) { (T.all[k] = T.all[k] || []).push.apply(T.all[k], R.ids[k]); }); }); });
+    var vis = list.filter(function (R) { return rong || Object.keys(R.all).length; }), out = [];
+    vis.forEach(function (R) {
+      var kid = vis.some(function (X) { return X !== R && X.u === R.u && X.anc.indexOf(R.dept) >= 0; }), lvl = R.anc.length;
+      if (!kid) { out.push({ u: R.u, dept: R.dept, lvl: lvl, ids: R.ids, show: R.ids }); return; }
+      if (!(cap1 && !lvl)) out.push({ u: R.u, dept: R.dept, lvl: lvl, sub: 1, ids: {}, show: R.all });
+      if (Object.keys(R.ids).length) out.push({ u: R.u, dept: R.dept, lvl: lvl + 1, dir: 1, ids: R.ids, show: R.ids });
+    });
+    return out;
+  }
+  function clLbl(R, plain) { var t = R.dir ? 'Trực tiếp tại ' + R.dept : R.dept; return R.lvl ? new Array(R.lvl + 1).join(plain ? '    ' : '\u00a0\u00a0\u00a0\u00a0') + '└ ' + t : t; }
   function clSum(rows, key) { var o = []; rows.forEach(function (R) { (R.ids[key] || []).forEach(function (x) { o.push(x); }); }); return o; }
   var CL_ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV'];
   var CL_LAST = null;
@@ -26460,7 +26483,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     var body = '', stt = 0, multiG = B.groups.length > 1 || B.mode !== 'none';
     B.groups.forEach(function (g, gi) {
       if (multiG && g.t) body += '<tr class="cl-grp"><td class="c">' + (CL_ROMAN[gi] || gi + 1) + '</td><td class="l">' + esc(g.t) + '</td>' + B.keys.map(function (k) { return td(clSum(g.rows, k), k, 'g' + gi); }).join('') + '</tr>';
-      g.rows.forEach(function (R, ri) { stt++; body += '<tr><td class="c">' + stt + '</td><td class="l">' + (isMulti() && B.mode !== 'cty' ? '<span class="faint">' + esc(shortUnit(R.u.name)) + ' · </span>' : '') + esc(typeof pbLbl === 'function' ? pbLbl(R.dept) : R.dept) + '</td>' + B.keys.map(function (k) { return td(R.ids[k] || [], k, 'r' + gi + '.' + ri); }).join('') + '</tr>'; });
+      g.rows.forEach(function (R, ri) { stt++; body += '<tr' + (R.sub ? ' class="cl-sub"' : '') + '><td class="c">' + stt + '</td><td class="l">' + (isMulti() && B.mode !== 'cty' ? '<span class="faint">' + esc(shortUnit(R.u.name)) + ' · </span>' : '') + (R.sub ? '<b>' + esc(clLbl(R)) + '</b>' : R.dir ? '<i>' + esc(clLbl(R)) + '</i>' : esc(clLbl(R))) + '</td>' + B.keys.map(function (k) { return td(R.show[k] || [], k, 'r' + gi + '.' + ri); }).join('') + '</tr>'; });
     });
     var all = []; B.groups.forEach(function (g) { all = all.concat(g.rows); });
     body += '<tr class="cl-tot"><td></td><td class="l">TỔNG</td>' + B.keys.map(function (k) { return td(clSum(all, k), k, 'all'); }).join('') + '</tr>';
@@ -26480,7 +26503,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     var B = CL_LAST; if (!B) return []; var rows = [];
     if (ref === 'all') B.groups.forEach(function (g) { rows = rows.concat(g.rows); });
     else if (ref.charAt(0) === 'g') rows = (B.groups[+ref.slice(1)] || { rows: [] }).rows;
-    else { var p = ref.slice(1).split('.'), g = B.groups[+p[0]]; rows = g && g.rows[+p[1]] ? [g.rows[+p[1]]] : []; }
+    else { var p = ref.slice(1).split('.'), g = B.groups[+p[0]], R = g && g.rows[+p[1]]; return R ? (R.show[key] || []).slice() : []; }
     return clSum(rows, key);
   }
   function clKeyName(key) { var B = CL_LAST, n = key; (B ? B.G : []).forEach(function (g) { g.c.forEach(function (c) { if (c[0] === key) n = g.t + ' – ' + c[1]; }); }); return n; }
@@ -26516,7 +26539,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     var B = CL_LAST, out = [], stt = 0, all = [];
     B.groups.forEach(function (g, gi) {
       if ((B.groups.length > 1 || B.mode !== 'none') && g.t) out.push({ grp: 1, c: [CL_ROMAN[gi] || gi + 1, g.t].concat(B.keys.map(function (k) { return clSum(g.rows, k).length; })) });
-      g.rows.forEach(function (R) { stt++; all.push(R); out.push({ c: [stt, (isMulti() && B.mode !== 'cty' ? shortUnit(R.u.name) + ' · ' : '') + R.dept].concat(B.keys.map(function (k) { return (R.ids[k] || []).length; })) }); });
+      g.rows.forEach(function (R) { stt++; all.push(R); out.push({ sub: R.sub, c: [stt, (isMulti() && B.mode !== 'cty' ? shortUnit(R.u.name) + ' · ' : '') + clLbl(R, 1)].concat(B.keys.map(function (k) { return (R.show[k] || []).length; })) }); });
     });
     out.push({ tot: 1, c: ['', 'TỔNG'].concat(B.keys.map(function (k) { return clSum(all, k).length; })) });
     return out;
@@ -26532,10 +26555,10 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
   ACTS['ccl-print'] = function () {
     var B = CL_LAST; if (!B) return; var T = clTable();
     var h = '<h1>' + esc(clTitle()) + '</h1><p class="sub">' + esc(selUnits().map(function (u) { return u.name.replace(/\s*\(dữ liệu mẫu\)/, ''); }).join(' + ')) + '</p><table><thead><tr><th rowspan="2">STT</th><th rowspan="2">Phòng ban</th>' + B.G.map(function (g) { return '<th colspan="' + g.c.length + '">' + esc(g.t) + '</th>'; }).join('') + '</tr><tr>' + B.G.map(function (g) { return g.c.map(function (c) { return '<th>' + esc(c[1]) + '</th>'; }).join(''); }).join('') + '</tr></thead><tbody>' +
-      T.map(function (r) { return '<tr class="' + (r.grp ? 'g' : r.tot ? 't' : '') + '">' + r.c.map(function (v, i) { return '<td' + (i === 1 ? ' class="l"' : '') + '>' + esc(v) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>' +
+      T.map(function (r) { return '<tr class="' + (r.grp ? 'g' : r.tot ? 't' : r.sub ? 's' : '') + '">' + r.c.map(function (v, i) { return '<td' + (i === 1 ? ' class="l"' : '') + '>' + esc(v) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>' +
       '<div class="sign"><div></div><div><i>…………, ngày …… tháng …… năm ……</i><b>NGƯỜI LẬP BIỂU</b></div></div>';
     var w = window.open('', '_blank'); if (!w) { toast('Trình duyệt chặn cửa sổ in', 'err', 'Cho phép cửa sổ bật lên rồi bấm In lại, hoặc dùng Tải Excel.'); return; }
-    w.document.write('<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>' + esc(clTitle()) + '</title><style>@page{size:A4 landscape;margin:10mm}body{font:11px/1.35 Arial,sans-serif;color:#111}h1{font-size:15px;text-align:center;margin:0 0 2px}.sub{text-align:center;margin:0 0 10px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #444;padding:3px 4px;text-align:center}th{background:#eee;font-weight:700}td.l{text-align:left}tr.g td{font-weight:700;background:#f4f4f4}tr.t td{font-weight:700;background:#e8e8e8}.sign{display:flex;justify-content:space-between;margin-top:18px}.sign div{text-align:center;min-width:220px}.sign b{display:block;margin-top:4px}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}</style></head><body>' + h + '<script>setTimeout(function(){window.print()},300)<\/script></body></html>');
+    w.document.write('<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>' + esc(clTitle()) + '</title><style>@page{size:A4 landscape;margin:10mm}body{font:11px/1.35 Arial,sans-serif;color:#111}h1{font-size:15px;text-align:center;margin:0 0 2px}.sub{text-align:center;margin:0 0 10px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #444;padding:3px 4px;text-align:center}th{background:#eee;font-weight:700}td.l{text-align:left}tr.g td{font-weight:700;background:#f4f4f4}tr.s td{font-weight:700}td.l{white-space:pre}tr.t td{font-weight:700;background:#e8e8e8}.sign{display:flex;justify-content:space-between;margin-top:18px}.sign div{text-align:center;min-width:220px}.sign b{display:block;margin-top:4px}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}</style></head><body>' + h + '<script>setTimeout(function(){window.print()},300)<\/script></body></html>');
     w.document.close(); log('In Báo cáo cơ cấu lao động tại ' + vn(B.iso));
   };
 
@@ -26670,7 +26693,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     var us = selUnits(), L = dgList(us), N = dgDays(); dgAuto(L);
     var due = L.filter(function (p) { return !p.x.chot && p.left <= N; }).length;
     var head = pageHead('Đánh giá thử việc', 'Nhắc trước ' + N + ' ngày khi hết thử việc (đổi ở Cài đặt) · gửi phiếu cho nhân viên và trưởng bộ phận · ghi kết quả, lập hợp đồng chính thức hoặc thông báo kết quả (Điều 27 BLLĐ 2019)',
-      '<button class="btn" data-act="dg-tc">Tiêu chí đánh giá</button><button class="btn" data-act="dg-mau">' + ic('dl', 15) + 'Tải phiếu trống</button>');
+      '<button class="btn" data-act="dg-cty">Phiếu của công ty</button><button class="btn" data-act="dg-tc">Tiêu chí đánh giá</button><button class="btn" data-act="dg-mau">' + ic('dl', 15) + 'Tải phiếu trống</button>');
     var auto = us.length === 1 ? '<label class="radio" style="margin:0"><input type="checkbox" id="dgAuto"' + (dgOf(us[0]).auto ? ' checked' : '') + '> Tự gửi phiếu qua email khi đến hạn</label><span class="faint" style="font-size:12.5px">Bản đầy đủ đã thiết lập gửi email: phần mềm gửi khi được mở, mỗi người 1 lần.</span>' : '<span class="faint" style="font-size:12.5px">Chọn 1 công ty để bật tự gửi phiếu.</span>';
     var kpi = '<div class="org-kpi"><div><b>' + L.filter(function (p) { return !p.x.chot; }).length + '</b><span>người đang theo dõi</span></div><div class="' + (due ? 'k-warn' : '') + '"><b>' + due + '</b><span>đến hạn đánh giá</span></div><div><b>' + L.filter(function (p) { return p.x.chot; }).length + '</b><span>đã chốt kết quả</span></div></div>';
     if (!L.length) return head + kpi + '<div class="card card-pad"><p class="muted">Không có ai đang thử việc hoặc vừa hết thử việc.</p></div>';
@@ -26699,10 +26722,89 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
       '<table style="width:100%;margin-top:22px;border:0"><tr><td style="border:0;text-align:center;width:50%">' + (self ? '' : '<b>TRƯỞNG ĐƠN VỊ</b><br><i>(Ký, ghi rõ họ tên)</i>') + '</td><td style="border:0;text-align:center"><i>…………, ngày …… tháng …… năm ……</i><br><b>' + (self ? 'NGƯỜI TỰ ĐÁNH GIÁ' : 'NGƯỜI ĐÁNH GIÁ') + '</b><br><i>(Ký, ghi rõ họ tên)</i><br><br><br><br>' + esc(self ? e['Họ và tên'] || '' : p.head ? p.head['Họ và tên'] : '') + '</td></tr></table>';
     return '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>Phiếu đánh giá thử việc</title><style>body{font-family:"Times New Roman",serif;font-size:13pt;line-height:1.4}td,th{font-size:12pt;vertical-align:top}</style></head><body>' + body + '</body></html>';
   }
+  /* 1.0.10 vá 08/12/2026 (góp ý anh Trung): dùng phiếu của công ty thay phiếu có sẵn.
+     Mỗi công ty tải lên 2 file (phiếu NV tự đánh giá, phiếu trưởng bộ phận) – Word / Excel / PDF ≤ 1 MB, lưu ở u.dgtv.mau.{nv,tbp} = { name, type, data (base64), at }.
+     File .docx có ghi {{ho_ten}}, {{phong_ban}}… thì tự điền theo từng người (sửa thẳng word/document.xml, đầu/cuối trang; giữ nguyên định dạng); file khác gửi nguyên bản. */
+  var DG_F = [['ho_ten', 'Họ và tên người thử việc'], ['ong_ba', 'Ông / Bà theo giới tính'], ['ma_nv', 'Mã nhân viên'], ['chuc_danh', 'Chức danh, vị trí'], ['phong_ban', 'Phòng ban'], ['tu_ngay', 'Ngày bắt đầu thử việc'], ['den_ngay', 'Ngày hết thử việc'], ['nguoi_danh_gia', 'Trưởng bộ phận đánh giá'], ['cong_ty', 'Tên công ty'], ['ngay_lap', 'Ngày gửi phiếu']];
+  var DG_KIND = { nv: 'Phiếu nhân viên tự đánh giá', tbp: 'Phiếu trưởng bộ phận đánh giá' };
+  function dgMau(u, kind) { var M = dgOf(u).mau; return M && M[kind] && M[kind].data ? M[kind] : null; }
+  function dgVals(p) {
+    var e = p.e || {}, h = p.h || {}, c = typeof coInfo === 'function' ? coInfo(p.u) : { ten: p.u.name }, d = new Date();
+    return { ho_ten: e['Họ và tên'] || '', ong_ba: typeof xungHo === 'function' ? xungHo(e['Giới tính']) : 'Ông/Bà', ma_nv: e['Mã NV'] || '', chuc_danh: e['Chức danh công việc'] || h['Chức danh'] || '', phong_ban: e['Phòng ban'] || '', tu_ngay: vn(h['Ngày hiệu lực'] || ''), den_ngay: vn(h['Ngày hết hạn'] || ''), nguoi_danh_gia: p.head ? p.head['Họ và tên'] || '' : '', cong_ty: c.ten || '', ngay_lap: p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear() };
+  }
+  function dgXe(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  // điền {{truong}} trong 1 đoạn Word kể cả khi Word tách {{ }} ra nhiều mảnh chữ
+  function dgXmlFill(xml, V) {
+    return xml.replace(/<w:p[ >][\s\S]*?<\/w:p>/g, function (P) {
+      if (P.indexOf('{') < 0) return P;
+      var re = /(<w:t(?:\s[^>]*)?>)([^<]*)(<\/w:t>)/g, N = [], m, pos = 0;
+      while ((m = re.exec(P))) { N.push({ at: m.index, len: m[0].length, o: m[1], t: m[2], s: pos }); pos += m[2].length; }
+      var full = N.map(function (x) { return x.t; }).join(''), hits = [], r2 = /\{\{\s*([a-z_]+)\s*\}\}/gi, h;
+      while ((h = r2.exec(full))) { var k = h[1].toLowerCase(); if (Object.prototype.hasOwnProperty.call(V, k)) hits.push({ a: h.index, b: h.index + h[0].length, v: dgXe(V[k]) }); }
+      if (!hits.length) return P;
+      hits.reverse().forEach(function (H) {
+        N.forEach(function (x) {
+          var a = x.s, b = x.s + x.t.length; if (b <= H.a || a >= H.b) return;
+          var lo = Math.max(H.a, a) - a, hi = Math.min(H.b, b) - a;
+          x.t = x.t.slice(0, lo) + (H.a >= a && H.a < b ? H.v : '') + x.t.slice(hi); x.ch = 1;
+        });
+      });
+      for (var i = N.length - 1; i >= 0; i--) { var x = N[i]; if (!x.ch) continue; var o = /xml:space=/.test(x.o) ? x.o : x.o.replace('<w:t', '<w:t xml:space="preserve"'); P = P.slice(0, x.at) + o + x.t + '</w:t>' + P.slice(x.at + x.len); }
+      return P;
+    });
+  }
+  function dgU8(b64) { var s = atob(b64), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+  function dgU8B64(u8) { var out = ''; for (var i = 0; i < u8.length; i += 0x8000) out += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(out); }
+  // file phiếu gửi đi: { name, type, u8 }
+  function dgFile(p, kind, blank) {
+    var M = dgMau(p.u, kind), base = dgName(p, kind).replace(/\.doc$/, '');
+    if (!M) { var html = dgDoc(p, kind); return { name: base + '.doc', type: 'application/msword', u8: new TextEncoder().encode('\ufeff' + html) }; }
+    var ext = (/\.[A-Za-z0-9]+$/.exec(M.name) || ['.doc'])[0].toLowerCase(), u8 = dgU8(M.data);
+    if (!blank && ext === '.docx' && typeof fflate !== 'undefined') {
+      try {
+        var z = fflate.unzipSync(u8), V = dgVals(p), td = new TextDecoder(), te = new TextEncoder(), n = 0;
+        Object.keys(z).forEach(function (k) { if (!/^word\/(document|header\d*|footer\d*)\.xml$/.test(k)) return; var x = td.decode(z[k]), y = dgXmlFill(x, V); if (y !== x) { z[k] = te.encode(y); n++; } });
+        if (n) u8 = fflate.zipSync(z);
+      } catch (er) { logErr('Điền phiếu đánh giá thử việc của công ty', er); }
+    }
+    return { name: blank ? M.name : base + ext, type: M.type || 'application/octet-stream', u8: u8 };
+  }
+  function dgSaveFile(f) { var blob = new Blob([f.u8], { type: f.type }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = f.name; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800); }
+  ACTS['dg-cty'] = function () {
+    var us = selUnits(); if (us.length !== 1) { toast('Chọn 1 công ty', 'err', 'Phiếu của công ty lưu riêng từng công ty – chọn 1 công ty ở ô Đơn vị.'); return; }
+    var u = us[0];
+    var row = function (k) { var M = dgMau(u, k); return '<div class="dg-mau"><div><b>' + DG_KIND[k] + '</b><div class="faint" style="font-size:12.5px">' + (M ? esc(M.name) + ' · tải lên ' + esc(M.at || '') : 'Đang dùng phiếu có sẵn của phần mềm') + '</div></div><div class="link-row" style="gap:6px;margin:0"><button class="btn btn-sm btn-primary" data-up="' + k + '">' + (M ? 'Thay file' : 'Tải lên') + '</button>' + (M ? '<button class="btn btn-sm" data-see="' + k + '">' + ic('dl', 14) + 'Tải xem</button><button class="btn btn-sm" data-rm="' + k + '">Dùng phiếu phần mềm</button>' : '') + '</div></div>'; };
+    var m = modal('Phiếu đánh giá của công ty', shortUnit(u.name) + ' · dùng thay phiếu có sẵn khi gửi email và tải phiếu',
+      '<div id="dgMauL">' + row('nv') + row('tbp') + '</div>' +
+      '<div class="notice" style="margin-top:12px">' + ic('info') + '<div>Nhận file Word (.docx, .doc), Excel (.xlsx, .xls) hoặc PDF, tối đa 1 MB. <b>File Word .docx</b>: ghi các trường dưới đây vào chỗ cần điền, phần mềm tự thay bằng thông tin từng người khi gửi (giữ nguyên định dạng của công ty). File khác gửi nguyên bản – tên người, hạn thử việc có trong nội dung email.</div></div>' +
+      '<div class="tbl-wrap" style="margin-top:10px;max-height:34vh"><table class="tbl"><thead><tr><th class="l">Trường (chép vào file Word)</th><th class="l">Điền thành</th></tr></thead><tbody>' + DG_F.map(function (f) { return '<tr><td class="l"><code>{{' + f[0] + '}}</code></td><td class="l">' + esc(f[1]) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+      '<div class="link-row" style="justify-content:space-between;margin-top:12px"><button class="btn btn-sm" id="dgMauCp">Chép danh sách trường</button><button class="btn" data-close>Đóng</button></div>');
+    var redraw = function () { $('#dgMauL', m).innerHTML = row('nv') + row('tbp'); };
+    $('#dgMauCp', m).addEventListener('click', function () { var t = DG_F.map(function (f) { return '{{' + f[0] + '}}\t' + f[1]; }).join('\n'); (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast('Đã chép danh sách trường', 'ok'); }, function () { toast('Trình duyệt chặn chép', 'err'); }); });
+    m.addEventListener('click', function (ev) {
+      var up = ev.target.closest('[data-up]'), see = ev.target.closest('[data-see]'), rm = ev.target.closest('[data-rm]');
+      if (see) { dgSaveFile(dgFile({ u: u, e: {}, h: {} }, see.getAttribute('data-see'), true)); return; }
+      if (rm) { var k0 = rm.getAttribute('data-rm'); confirmBox('Bỏ phiếu của công ty?', DG_KIND[k0] + ' quay về phiếu có sẵn của phần mềm.', 'Bỏ phiếu', function () { delete dgOf(u).mau[k0]; dgSave(u, 'bỏ ' + DG_KIND[k0].toLowerCase() + ' của công ty'); redraw(); render(); }); return; }
+      if (!up) return; var k = up.getAttribute('data-up'), inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.docx,.doc,.xlsx,.xls,.pdf';
+      inp.addEventListener('change', function () {
+        var f = inp.files && inp.files[0]; if (!f) return;
+        if (!/\.(docx?|xlsx?|pdf)$/i.test(f.name)) { toast('Chưa nhận loại file này', 'err', 'Dùng Word (.docx, .doc), Excel (.xlsx, .xls) hoặc PDF.'); return; }
+        if (f.size > 1048576) { toast('File lớn hơn 1 MB', 'err', 'Giảm dung lượng (bỏ ảnh lớn) rồi tải lại.'); return; }
+        var rd = new FileReader(); rd.onload = function () {
+          var u8 = new Uint8Array(rd.result), D = dgOf(u); D.mau = D.mau || {};
+          var n = 0; if (/\.docx$/i.test(f.name) && typeof fflate !== 'undefined') { try { var z = fflate.unzipSync(u8), x = new TextDecoder().decode(z['word/document.xml'] || new Uint8Array()); n = (x.replace(/<[^>]+>/g, '').match(/\{\{\s*[a-z_]+\s*\}\}/gi) || []).length; if (!z['word/document.xml']) throw 0; } catch (er) { toast('File Word chưa đọc được', 'err', 'Mở bằng Word, lưu lại dạng .docx rồi tải lên lại.'); return; } }
+          D.mau[k] = { name: f.name, type: f.type || '', data: dgU8B64(u8), at: nowVn().slice(0, 10) }; dgSave(u, 'tải lên ' + DG_KIND[k].toLowerCase() + ' của công ty: ' + f.name);
+          redraw(); toast('Đã lưu ' + DG_KIND[k].toLowerCase(), 'ok', /\.docx$/i.test(f.name) ? (n ? 'Có ' + n + ' trường {{…}} sẽ tự điền theo từng người.' : 'Chưa thấy trường {{…}} nào – phiếu gửi nguyên bản.') : 'Phiếu gửi nguyên bản kèm email.');
+        }; rd.readAsArrayBuffer(f);
+      });
+      inp.click();
+    });
+  };
   function dgName(p, kind) { return HR.stripAcc((kind === 'nv' ? 'Phieu_tu_danh_gia_thu_viec_' : 'Phieu_danh_gia_thu_viec_TBP_') + (p.e['Mã NV'] || '') + '_' + (p.e['Họ và tên'] || '')).replace(/[^A-Za-z0-9]+/g, '_').replace(/_$/, '') + '.doc'; }
   function dgDl(name, html) { var blob = new Blob(['﻿' + html], { type: 'application/msword' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800); }
   function dgB64(s) { var b = new TextEncoder().encode('﻿' + s), out = ''; for (var i = 0; i < b.length; i += 0x8000) out += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(out); }
-  ACTS['dg-mau'] = function () { var u = selUnits()[0] || S.units[0], p = { u: u, e: {}, h: {}, head: null }; dgDl('Phieu_tu_danh_gia_thu_viec_mau.doc', dgDoc(p, 'nv')); setTimeout(function () { dgDl('Phieu_danh_gia_thu_viec_truong_don_vi_mau.doc', dgDoc(p, 'tbp')); }, 600); toast('Đã tải 2 phiếu trống', 'ok', 'Mở bằng Word, WPS hoặc Google Docs.'); };
+  ACTS['dg-mau'] = function () { var u = selUnits()[0] || S.units[0], p = { u: u, e: {}, h: {}, head: null };
+    if (dgMau(u, 'nv') || dgMau(u, 'tbp')) { dgSaveFile(dgFile(p, 'nv', true)); setTimeout(function () { dgSaveFile(dgFile(p, 'tbp', true)); }, 600); toast('Đã tải 2 phiếu', 'ok', 'Phiếu của công ty (nếu đã tải lên) hoặc phiếu có sẵn.'); return; } dgDl('Phieu_tu_danh_gia_thu_viec_mau.doc', dgDoc(p, 'nv')); setTimeout(function () { dgDl('Phieu_danh_gia_thu_viec_truong_don_vi_mau.doc', dgDoc(p, 'tbp')); }, 600); toast('Đã tải 2 phiếu trống', 'ok', 'Mở bằng Word, WPS hoặc Google Docs.'); };
   ACTS['dg-tc'] = function () {
     var m = modal('Tiêu chí đánh giá thử việc', 'Dùng chung cho phiếu tự đánh giá và phiếu của trưởng đơn vị', '<div class="field"><label for="dgTcT">Mỗi dòng 1 tiêu chí</label><textarea class="input" id="dgTcT" rows="8">' + esc(dgTc().join('\n')) + '</textarea></div><div class="link-row" style="justify-content:space-between;margin-top:12px"><button class="btn" id="dgTcR">Dùng tiêu chí gợi ý</button><span class="link-row" style="margin:0"><button class="btn" data-close>Đóng</button><button class="btn btn-primary" id="dgTcOk">Lưu</button></span></div>');
     $('#dgTcR', m).addEventListener('click', function () { $('#dgTcT', m).value = DG_TC.join('\n'); });
@@ -26716,19 +26818,19 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
   }
   function dgSendMail(p, who) {
     var to = who === 'nv' ? p.e['Email công ty'] : p.head && p.head['Email công ty']; if (!to) return Promise.resolve({ ok: false, loi: 'chưa có email' });
-    var m = dgMail(p, who), f = { name: dgName(p, who), type: 'application/msword', data: dgB64(dgDoc(p, who)) };
+    var m = dgMail(p, who), F = dgFile(p, who), f = { name: F.name, type: F.type, data: dgU8B64(F.u8) };
     return typeof svApi === 'function' && typeof SV !== 'undefined' && SV ? svApi('email-gui', { to: to, subject: m.s, text: m.b, files: [f] }) : Promise.resolve({ ok: false, loi: 'Gửi email tự động có ở bản đầy đủ.' });
   }
   function dgMark(p, how, to) { var D = dgOf(p.u).ds, x = D[p.h['Số hợp đồng']] = D[p.h['Số hợp đồng']] || {}; (x.gui = x.gui || []).push({ at: nowVn(), how: how, to: to || '' }); p.x = x; dgSave(p.u, 'gửi phiếu đánh giá cho ' + p.e['Họ và tên'] + ' (' + how + ')'); }
   ACTS['dg-gui'] = function (a) {
     var p = dgFind(a); if (!p) return; var mN = dgMail(p, 'nv'), mT = dgMail(p, 'tbp'), eN = p.e['Email công ty'] || '', eT = p.head ? p.head['Email công ty'] || '' : '', full = typeof SV !== 'undefined' && !!SV;
-    var box = function (id, t, mm, to) { return '<div class="dg-mail"><div class="link-row" style="justify-content:space-between;margin:0 0 4px"><b>' + t + '</b><span class="faint" style="font-size:12.5px">' + (to ? esc(to) : 'chưa có email trong hồ sơ') + '</span></div><div class="faint" style="font-size:12.5px;margin-bottom:4px">' + esc(mm.s) + '</div><textarea class="input" id="' + id + '" rows="6" readonly>' + esc(mm.b) + '</textarea><div class="link-row" style="margin-top:6px;gap:6px"><button class="btn btn-sm" data-cp="' + id + '">Chép nội dung (Zalo)</button><button class="btn btn-sm" data-dl="' + id + '">' + ic('dl', 14) + 'Tải phiếu Word</button></div></div>'; };
+    var box = function (id, t, mm, to) { return '<div class="dg-mail"><div class="link-row" style="justify-content:space-between;margin:0 0 4px"><b>' + t + '</b><span class="faint" style="font-size:12.5px">' + (to ? esc(to) : 'chưa có email trong hồ sơ') + '</span></div><div class="faint" style="font-size:12.5px;margin-bottom:4px">' + esc(mm.s) + '</div><textarea class="input" id="' + id + '" rows="6" readonly>' + esc(mm.b) + '</textarea><div class="link-row" style="margin-top:6px;gap:6px"><button class="btn btn-sm" data-cp="' + id + '">Chép nội dung (Zalo)</button><button class="btn btn-sm" data-dl="' + id + '">' + ic('dl', 14) + (dgMau(p.u, id === 'dgN' ? 'nv' : 'tbp') ? 'Tải phiếu của công ty' : 'Tải phiếu Word') + '</button></div></div>'; };
     var m = modal('Gửi phiếu đánh giá thử việc', p.e['Họ và tên'] + ' · hết thử việc ' + vn(p.h['Ngày hết hạn']), box('dgN', 'Gửi nhân viên – Phiếu tự đánh giá', mN, eN) + box('dgT', 'Gửi trưởng bộ phận' + (p.head ? ' – ' + p.head['Họ và tên'] : ''), mT, eT) +
       (full ? '' : '<div class="notice" style="margin-top:10px">' + ic('info') + '<div>Gửi email tự động có ở bản đầy đủ (máy chủ riêng đã thiết lập gửi email). Ở bản này: tải phiếu, chép nội dung gửi qua Zalo, rồi bấm <b>Đánh dấu đã gửi</b>.</div></div>') +
       '<div class="link-row" style="justify-content:flex-end;margin-top:12px;gap:8px"><button class="btn" data-close>Đóng</button><button class="btn" id="dgMk">Đánh dấu đã gửi</button>' + (full ? '<button class="btn btn-primary" id="dgGo"' + (eN || eT ? '' : ' disabled') + '>Gửi email kèm phiếu</button>' : '') + '</div>');
     m.addEventListener('click', function (ev) {
       var c = ev.target.closest('[data-cp]'); if (c) { var t = $('#' + c.getAttribute('data-cp'), m).value; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast('Đã chép nội dung', 'ok'); }, function () { $('#' + c.getAttribute('data-cp'), m).select(); toast('Bôi đen sẵn – nhấn Ctrl+C', 'ok'); }); return; }
-      var d = ev.target.closest('[data-dl]'); if (d) { var k = d.getAttribute('data-dl') === 'dgN' ? 'nv' : 'tbp'; dgDl(dgName(p, k), dgDoc(p, k)); }
+      var d = ev.target.closest('[data-dl]'); if (d) { var k = d.getAttribute('data-dl') === 'dgN' ? 'nv' : 'tbp'; dgSaveFile(dgFile(p, k)); }
     });
     $('#dgMk', m).addEventListener('click', function () { dgMark(p, 'tự gửi (Zalo, giấy…)'); m.close(); render(); toast('Đã ghi nhận gửi phiếu', 'ok'); });
     var go2 = $('#dgGo', m); if (go2) go2.addEventListener('click', function () {
