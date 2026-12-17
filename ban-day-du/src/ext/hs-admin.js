@@ -1,4 +1,4 @@
-export function extAdminClient() {
+export const EXT_ADMIN_JS = String.raw`;(function () {
   'use strict';
   if (window.__extHsAdminLoaded) return;
   window.__extHsAdminLoaded = true;
@@ -287,4 +287,4 @@ export function extAdminClient() {
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
-}
+})();`;

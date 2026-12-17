@@ -1,8 +1,5 @@
-import { extAppClient } from './hs-app.js';
-import { extAdminClient } from './hs-admin.js';
-
-const EXT_APP_JS = ';(' + extAppClient.toString() + ')();';
-const EXT_ADMIN_JS = ';(' + extAdminClient.toString() + ')();';
+import { EXT_APP_JS } from './hs-app.js';
+import { EXT_ADMIN_JS } from './hs-admin.js';
 
 const VN_MS = 7 * 3600e3;
 const MAX_CH = 400000;

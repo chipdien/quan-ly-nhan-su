@@ -1,4 +1,4 @@
-export function extAppClient() {
+export const EXT_APP_JS = String.raw`;(function () {
   'use strict';
   if (window.__extHsAppLoaded) return;
   window.__extHsAppLoaded = true;
@@ -290,4 +290,4 @@ export function extAppClient() {
     mo.observe(appEl, { childList: true, subtree: true });
     loadAndRender(false);
   }
-}
+})();`;
