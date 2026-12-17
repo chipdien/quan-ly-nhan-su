@@ -12,5 +12,16 @@
   ],
   // Gửi báo cáo định kỳ: máy chủ tự kiểm tra 15 phút/lần, đến giờ thì gửi
   "triggers": { "crons": ["*/15 * * * *"] },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Môi trường dev/preview tách riêng Worker và D1 khỏi production
+  "env": {
+    "dev": {
+      "name": "quan-ly-nhan-su-dev",
+      "workers_dev": true,
+      "d1_databases": [
+        { "binding": "DB", "database_name": "vietelite-nhansu-db-dev", "database_id": "f83e2ef8-dff7-4466-8b98-e5ab8a940f0d" }
+      ],
+      "triggers": { "crons": [] }
+    }
+  }
 }

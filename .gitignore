@@ -9,3 +9,9 @@ Thumbs.db
 _to_delete/
 *.truoc-*
 *.tgz
+
+# Graphify
+graphify-out/
+.graphify_*
+.agents/
+.gitattributes
