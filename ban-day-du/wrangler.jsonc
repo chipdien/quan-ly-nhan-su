@@ -6,13 +6,19 @@
   "main": "src/worker.js",
   "compatibility_date": "2025-09-01",
   "workers_dev": true,
-  "preview_urls": false,
+  "preview_urls": true,
   "d1_databases": [
     { "binding": "DB", "database_name": "vietelite-nhansu-db", "database_id": "d07b031d-dd6e-4bde-a7f7-014e7363702a" }
   ],
   // Gửi báo cáo định kỳ: máy chủ tự kiểm tra 15 phút/lần, đến giờ thì gửi
   "triggers": { "crons": ["*/15 * * * *"] },
   "observability": { "enabled": true },
+  // Cấu hình Cloudflare Worker Previews (khi push nhánh non-production) dùng D1 dev riêng
+  "previews": {
+    "d1_databases": [
+      { "binding": "DB", "database_name": "vietelite-nhansu-db-dev", "database_id": "f83e2ef8-dff7-4466-8b98-e5ab8a940f0d" }
+    ]
+  },
   // Môi trường dev/preview tách riêng Worker và D1 khỏi production
   "env": {
     "dev": {
