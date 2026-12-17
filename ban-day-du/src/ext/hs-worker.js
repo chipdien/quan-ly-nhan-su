@@ -79,6 +79,11 @@ export async function extEnsureSchema(db) {
   await db.batch(EXT_SCHEMA.map(s => db.prepare(s)));
 }
 
+export function extInjectBodyEnd(html, tag) {
+  const i = html.lastIndexOf('</body>');
+  return i >= 0 ? html.slice(0, i) + tag + html.slice(i) : html + tag;
+}
+
 function hsMask(v) {
   const s = String(v == null ? '' : v).replace(/\s+/g, '');
   if (!s) return '';
