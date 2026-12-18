@@ -1,8 +1,11 @@
 import { EXT_APP_JS } from './hs-app.js';
+import { EXT_KPI_APP_JS } from './kpi-app.js';
 import { EXT_ADMIN_JS } from './hs-admin.js';
+import { EXT_KPI_ADMIN_JS } from './kpi-admin.js';
 import { handleR2Routes, handleR2StatusNoBinding } from './r2-storage.js';
+import { kpiEnsureSchema, kpiFetch } from './kpi-worker.js';
 
-export const EXT_REV = 2;
+export const EXT_REV = 3;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }
@@ -138,6 +141,12 @@ export async function extEnsureSchema(db) {
       await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '2') ON CONFLICT(k) DO UPDATE SET v = '2'").run();
     } catch { }
   }
+  if (sv < 3) {
+    await kpiEnsureSchema(db);
+    try {
+      await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '3') ON CONFLICT(k) DO UPDATE SET v = '3'").run();
+    } catch { }
+  }
 }
 
 export function extInjectBodyEnd(html, tag) {
@@ -267,6 +276,9 @@ async function findEmployeeUnit(db, ma, uidHint, helpers) {
       return { k, uid: k.slice(5), L0, idx, e: L0.u.data.NV[idx] };
     }
   }
+  const kpiRes = await kpiFetch(req, env, url, helpers);
+  if (kpiRes) return kpiRes;
+
   return null;
 }
 
@@ -468,10 +480,10 @@ function canApproveHs(QS) {
 export async function extFetch(req, env, url, helpers) {
   const p = url.pathname;
   if (p === '/ext/app.js') {
-    return new Response(EXT_APP_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
+    return new Response(EXT_APP_JS + '\n' + EXT_KPI_APP_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
   }
   if (p === '/ext/admin.js') {
-    return new Response(EXT_ADMIN_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
+    return new Response(EXT_ADMIN_JS + '\n' + EXT_KPI_ADMIN_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
   }
   const r2Res = await handleR2Routes(req, env, url, helpers);
   if (r2Res) return r2Res;
@@ -902,6 +914,9 @@ export async function extFetch(req, env, url, helpers) {
 
     return bad('Không có API này.', 404);
   }
+
+  const kpiRes = await kpiFetch(req, env, url, helpers);
+  if (kpiRes) return kpiRes;
 
   return null;
 }
