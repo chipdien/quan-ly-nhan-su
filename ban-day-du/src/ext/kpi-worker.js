@@ -813,6 +813,28 @@ export async function kpiFetch(req, env, url, helpers) {
     return json({ ok: true });
   }
 
+  if (p === '/api/ext/kpi/kho/delete' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_kho');
+    if (chk.err) return chk.err;
+    const id = cleanStr(body.id, 60);
+    if (!id) return bad('Thiếu id.');
+
+    const tpls = (await db.prepare('SELECT id, ten, tieu_chi_json FROM ext_kpi_template WHERE uid = ?').bind(uid).all()).results;
+    const usedTpl = tpls.find(t => parseJsonSafe(t.tieu_chi_json, []).some(x => x.kho_id === id));
+    if (usedTpl) return bad(`Không thể xóa: Tiêu chí đang được dùng trong Template "${usedTpl.ten}". Hãy dùng chức năng Tắt.`);
+
+    const phs = (await db.prepare('SELECT id, thang, ma_nv, chi_tiet_json FROM ext_kpi_phieu WHERE uid = ?').bind(uid).all()).results;
+    const usedPh = phs.find(ph => parseJsonSafe(ph.chi_tiet_json, []).some(x => x.kho_id === id));
+    if (usedPh) return bad(`Không thể xóa: Tiêu chí đã phát sinh trong phiếu KPI (${usedPh.thang} - ${usedPh.ma_nv}). Hãy dùng chức năng Tắt.`);
+
+    await db.prepare('DELETE FROM ext_kpi_kho WHERE id = ? AND uid = ?').bind(id, uid).run();
+    await kpiWriteLog(db, uid, 'xóa tiêu chí KPI', id, actor);
+    return json({ ok: true });
+  }
+
   // 4. Quy tac Xep loai & Tinh thuong
   if (p === '/api/ext/kpi/quytac' && req.method === 'GET') {
     const uid = cleanStr(url.searchParams.get('uid') || '', 80);
@@ -870,6 +892,38 @@ export async function kpiFetch(req, env, url, helpers) {
     ).bind(newId, uid, ten, JSON.stringify(xepLoai), pp, JSON.stringify(thuong), now, now).run();
     await kpiWriteLog(db, uid, 'thêm bộ quy tắc KPI', ten, actor);
     return json({ ok: true, id: newId });
+  }
+
+  if (p === '/api/ext/kpi/quytac/toggle' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_template');
+    if (chk.err) return chk.err;
+    const id = cleanStr(body.id, 60);
+    if (!id) return bad('Thiếu id.');
+    const active = body.active ? 1 : 0;
+    await db.prepare('UPDATE ext_kpi_quytac SET active = ?, cap_nhat = ? WHERE id = ? AND uid = ?').bind(active, Date.now(), id, uid).run();
+    return json({ ok: true });
+  }
+
+  if (p === '/api/ext/kpi/quytac/delete' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_template');
+    if (chk.err) return chk.err;
+    const id = cleanStr(body.id, 60);
+    if (!id) return bad('Thiếu id.');
+
+    const usedTpl = await db.prepare('SELECT ten FROM ext_kpi_template WHERE uid = ? AND quytac_id = ? LIMIT 1').bind(uid, id).first();
+    if (usedTpl) return bad(`Không thể xóa: Quy tắc đang được dùng trong Template "${usedTpl.ten}". Hãy dùng chức năng Tắt.`);
+    const usedPh = await db.prepare('SELECT thang, ma_nv FROM ext_kpi_phieu WHERE uid = ? AND quytac_id = ? LIMIT 1').bind(uid, id).first();
+    if (usedPh) return bad(`Không thể xóa: Quy tắc đã được dùng trong phiếu KPI (${usedPh.thang} - ${usedPh.ma_nv}). Hãy dùng chức năng Tắt.`);
+
+    await db.prepare('DELETE FROM ext_kpi_quytac WHERE id = ? AND uid = ?').bind(id, uid).run();
+    await kpiWriteLog(db, uid, 'xóa bộ quy tắc KPI', id, actor);
+    return json({ ok: true });
   }
 
   if (p === '/api/ext/kpi/quytac/preview' && req.method === 'POST') {
@@ -958,6 +1012,36 @@ export async function kpiFetch(req, env, url, helpers) {
     ).bind(newId, uid, ten, pb, cv, quytacId, JSON.stringify(cleanItems), now, now).run();
     await kpiWriteLog(db, uid, 'thêm template KPI', ten, actor);
     return json({ ok: true, id: newId });
+  }
+
+  if (p === '/api/ext/kpi/template/toggle' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_template');
+    if (chk.err) return chk.err;
+    const id = cleanStr(body.id, 60);
+    if (!id) return bad('Thiếu id.');
+    const active = body.active ? 1 : 0;
+    await db.prepare('UPDATE ext_kpi_template SET active = ?, cap_nhat = ? WHERE id = ? AND uid = ?').bind(active, Date.now(), id, uid).run();
+    return json({ ok: true });
+  }
+
+  if (p === '/api/ext/kpi/template/delete' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_template');
+    if (chk.err) return chk.err;
+    const id = cleanStr(body.id, 60);
+    if (!id) return bad('Thiếu id.');
+
+    const usedPh = await db.prepare('SELECT thang, ma_nv FROM ext_kpi_phieu WHERE uid = ? AND template_id = ? LIMIT 1').bind(uid, id).first();
+    if (usedPh) return bad(`Không thể xóa: Template đã được dùng trong phiếu KPI (${usedPh.thang} - ${usedPh.ma_nv}). Hãy dùng chức năng Tắt.`);
+
+    await db.prepare('DELETE FROM ext_kpi_template WHERE id = ? AND uid = ?').bind(id, uid).run();
+    await kpiWriteLog(db, uid, 'xóa template KPI', id, actor);
+    return json({ ok: true });
   }
 
   // 6. Bang ke du lieu ngoai (kpi_bang_ke)
@@ -1289,6 +1373,150 @@ export async function kpiFetch(req, env, url, helpers) {
 
     await kpiWriteLog(db, uid, approve ? 'duyệt phiếu KPI' : 'chấm điểm KPI', `${ph.ma_nv}: ${calc.tong_diem}% (${grade.hang})`, actor, { thang: ph.thang, phieu_id: ph.id, ma_nv: ph.ma_nv });
     return json({ ok: true, trang_thai: nextSt, diem_chot: calc.tong_diem, xep_loai: grade.hang, ti_le_thuong: bonus });
+  }
+
+  if (p === '/api/ext/kpi/phieu/delete' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, null);
+    if (chk.err) return chk.err;
+    if (!chk.perms.kpi_cham && !chk.perms.kpi_ky) {
+      return bad('Không có quyền xóa phiếu KPI.', 403);
+    }
+    const ids = Array.isArray(body.ids) ? body.ids.map(x => cleanStr(x, 60)).filter(Boolean) : (body.id ? [cleanStr(body.id, 60)] : []);
+    if (!ids.length) return bad('Chưa chọn phiếu cần xóa.');
+
+    const allowPb = (!QS.sys && QS.pb && QS.pb.length) ? new Set(QS.pb.map(x => cleanStr(x, 100).toLowerCase())) : null;
+    let deleted = 0;
+    let skipped = 0;
+    for (const id of ids) {
+      const ph = await db.prepare('SELECT id, thang, ma_nv, pb, trang_thai FROM ext_kpi_phieu WHERE id = ? AND uid = ?').bind(id, uid).first();
+      if (!ph) continue;
+      if (allowPb && !allowPb.has(cleanStr(ph.pb, 100).toLowerCase())) { skipped++; continue; }
+      if (ph.trang_thai === 'da_chot') { skipped++; continue; }
+      await db.prepare('DELETE FROM ext_kpi_phieu WHERE id = ? AND uid = ?').bind(id, uid).run();
+      deleted++;
+    }
+    await kpiWriteLog(db, uid, 'xóa phiếu KPI', `Đã xóa ${deleted} phiếu (bỏ qua ${skipped})`, actor);
+    return json({ ok: true, deleted, skipped });
+  }
+
+  if (p === '/api/ext/kpi/phieu/regenerate' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, null);
+    if (chk.err) return chk.err;
+    if (!chk.perms.kpi_ky && !chk.perms.kpi_cham) {
+      return bad('Không có quyền regenerate phiếu KPI.', 403);
+    }
+
+    const thang = cleanStr(body.thang || '', 7);
+    const ids = Array.isArray(body.ids) ? body.ids.map(x => cleanStr(x, 60)).filter(Boolean) : (body.id ? [cleanStr(body.id, 60)] : []);
+    if (!ids.length && !/^\d{4}-\d{2}$/.test(thang)) {
+      return bad('Cần chọn danh sách phiếu hoặc chỉ định tháng (YYYY-MM).');
+    }
+
+    let phieus = [];
+    if (ids.length) {
+      for (const id of ids) {
+        const ph = await db.prepare('SELECT * FROM ext_kpi_phieu WHERE id = ? AND uid = ?').bind(id, uid).first();
+        if (ph) phieus.push(ph);
+      }
+    } else {
+      phieus = (await db.prepare('SELECT * FROM ext_kpi_phieu WHERE uid = ? AND thang = ?').bind(uid, thang).all()).results;
+    }
+
+    const allowPb = (!QS.sys && QS.pb && QS.pb.length) ? new Set(QS.pb.map(x => cleanStr(x, 100).toLowerCase())) : null;
+    const khoRows = (await db.prepare('SELECT * FROM ext_kpi_kho WHERE uid = ?').bind(uid).all()).results;
+    const khoMap = Object.fromEntries(khoRows.map(k => [k.id, k]));
+    const qtRows = (await db.prepare('SELECT * FROM ext_kpi_quytac WHERE uid = ?').bind(uid).all()).results;
+    const qtMap = Object.fromEntries(qtRows.map(q => [q.id, q]));
+    const tplRows = (await db.prepare('SELECT * FROM ext_kpi_template WHERE uid = ? AND active = 1').bind(uid).all()).results;
+    if (!tplRows.length) return bad('Không có Template KPI nào đang bật.');
+
+    const L = await helpers.xcLoad(db, 'unit:' + uid);
+    const nvMap = {};
+    if (!L.loi && L.u && L.u.data && Array.isArray(L.u.data.NV)) {
+      for (const emp of L.u.data.NV) {
+        if (!emp || typeof emp !== 'object') continue;
+        const m = cleanStr(emp['Mã NV'] || emp.ma || '', 40).toUpperCase();
+        if (m) nvMap[m] = emp;
+      }
+    }
+
+    const ccCache = {};
+    let regenerated = 0;
+    let skipped = 0;
+    const now = Date.now();
+
+    for (const ph of phieus) {
+      if (allowPb && !allowPb.has(cleanStr(ph.pb, 100).toLowerCase())) { skipped++; continue; }
+      if (ph.trang_thai === 'da_chot') { skipped++; continue; }
+
+      const maUp = cleanStr(ph.ma_nv, 40).toUpperCase();
+      const emp = nvMap[maUp];
+      const pb = emp ? cleanStr(emp['Phòng ban'] || '', 100) : ph.pb;
+      const cv = emp ? cleanStr(emp['Chức vụ'] || '', 100) : ph.chuc_vu;
+      const tenNv = emp ? cleanStr(emp['Họ và tên'] || emp.ten || maUp, 120) : ph.ten_nv;
+
+      const tpl = kpiPickTemplateForEmp(tplRows, pb, cv);
+      if (!tpl) { skipped++; continue; }
+
+      const oldItems = parseJsonSafe(ph.chi_tiet_json, []);
+      const oldByKho = Object.fromEntries(oldItems.map(it => [it.kho_id, it]));
+
+      const tplItems = parseJsonSafe(tpl.tieu_chi_json, []);
+      const rawItems = tplItems.map(ti => {
+        const k = khoMap[ti.kho_id];
+        const prev = oldByKho[ti.kho_id];
+        const isManual = !k || k.loai !== 'auto';
+        return {
+          kho_id: ti.kho_id,
+          ma: k ? k.ma : '',
+          ten: k ? k.ten : ti.kho_id,
+          loai: k ? k.loai : 'manual',
+          nguon: k ? k.nguon : '',
+          trong_so: Number(ti.trong_so) || 0,
+          tran_vuot: ti.tran_vuot_rieng != null ? Number(ti.tran_vuot_rieng) : (k && k.tran_vuot != null ? Number(k.tran_vuot) : null),
+          gia_tri_tho: null,
+          diem_tu_cham: isManual && prev ? prev.diem_tu_cham : null,
+          diem_auto: null,
+          diem_ql: isManual && prev ? prev.diem_ql : null
+        };
+      });
+
+      const ccStatsMap = ccCache[ph.thang] || (ccCache[ph.thang] = await kpiLoadChamCongStatsMonth(db, ph.thang));
+      const computedItems = await kpiRefreshAutoForTicket(db, uid, ph.thang, maUp, rawItems, khoMap, ccStatsMap);
+      const calc = kpiCalcTicketTotal(computedItems);
+
+      let tuChamTotal = 0;
+      for (const it of calc.items) {
+        const eff = it.loai === 'auto' ? (Number(it.diem_auto) || 0) : (Number(it.diem_tu_cham) || 0);
+        tuChamTotal += round2((eff * (Number(it.trong_so) || 0)) / 100);
+      }
+
+      const qt = qtMap[tpl.quytac_id];
+      const xlRules = qt ? parseJsonSafe(qt.xep_loai_json, []) : [];
+      const thuongCfg = qt ? parseJsonSafe(qt.thuong_json, {}) : {};
+      const grade = kpiEvalGrade(calc.tong_diem, xlRules);
+      const bonus = qt ? kpiEvalBonus(calc.tong_diem, grade, qt.phuong_phap_thuong, thuongCfg) : 0;
+
+      await db.prepare(
+        `UPDATE ext_kpi_phieu
+         SET ten_nv = ?, pb = ?, chuc_vu = ?, template_id = ?, quytac_id = ?, chi_tiet_json = ?,
+             diem_tu_cham = ?, diem_ql = ?, diem_chot = ?, xep_loai = ?, ti_le_thuong = ?, cap_nhat = ?
+         WHERE id = ?`
+      ).bind(
+        tenNv, pb, cv, tpl.id, tpl.quytac_id, JSON.stringify(calc.items),
+        round2(tuChamTotal), calc.tong_diem, calc.tong_diem, grade.hang, bonus, now, ph.id
+      ).run();
+      regenerated++;
+    }
+
+    await kpiWriteLog(db, uid, 'regenerate phiếu KPI', `Đã cập nhật ${regenerated} phiếu (bỏ qua ${skipped})`, actor, { thang });
+    return json({ ok: true, regenerated, skipped });
   }
 
   // 9. Bao cao & Xuat CSV (kpi_baocao)

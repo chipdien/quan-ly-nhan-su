@@ -39,6 +39,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     perms: [],
     kys: [],
     phieus: [],
+    selIds: {},
     gradePhieu: null,
     bangKe: [],
     bkCode: '',
@@ -367,7 +368,8 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
         '<td>' + (it.tran_vuot == null ? 'Không giới hạn' : esc(it.tran_vuot) + '%') + '</td>' +
         '<td>' + stBadge + '</td>' +
         '<td>' + (canEdit ? '<button type="button" class="btn btn-soft" data-kedit="' + esc(it.id) + '">Sửa</button> ' +
-          '<button type="button" class="btn btn-soft" data-ktog="' + esc(it.id) + '" data-act="' + (it.active ? '0' : '1') + '">' + (it.active ? 'Tắt' : 'Bật') + '</button>' : '') + '</td>' +
+          '<button type="button" class="btn btn-soft" data-ktog="' + esc(it.id) + '" data-act="' + (it.active ? '0' : '1') + '">' + (it.active ? 'Tắt' : 'Bật') + '</button> ' +
+          '<button type="button" class="btn btn-soft" data-kdel="' + esc(it.id) + '">Xóa</button>' : '') + '</td>' +
       '</tr>';
     }).join('') || '<tr><td colspan="6" style="color:var(--muted)">Chưa có tiêu chí nào trong kho.</td></tr>';
 
@@ -456,6 +458,19 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
           method: 'POST',
           body: { uid: st.uid, id: b.getAttribute('data-ktog'), active: b.getAttribute('data-act') === '1' }
         }).then(function () { loadTabData().then(drawKpiWorkspace); });
+      };
+    });
+    bd.querySelectorAll('[data-kdel]').forEach(function (b) {
+      b.onclick = function () {
+        if (!confirm('Xóa tiêu chí này khỏi kho?')) return;
+        api('/api/ext/kpi/kho/delete', {
+          method: 'POST',
+          body: { uid: st.uid, id: b.getAttribute('data-kdel') }
+        }).then(function (r) {
+          if (!r || !r.ok) { st.err = (r && r.error) || 'Không xóa được'; st.msg = ''; drawKpiWorkspace(); return; }
+          st.err = ''; st.msg = 'Đã xóa tiêu chí KPI.';
+          loadTabData().then(drawKpiWorkspace);
+        });
       };
     });
   }
@@ -562,18 +577,24 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
 
     var listHtml = (st.quytac || []).map(function (q) {
       var gTxt = (q.xep_loai || []).map(function (g) { return g.hang + ' (>=' + g.tu + ')'; }).join(' · ');
+      var stBadge = q.active
+        ? '<span class="ext-kpi-badge ext-kb-on">Đang dùng</span>'
+        : '<span class="ext-kpi-badge ext-kb-off">Đã tắt</span>';
       return '<tr>' +
         '<td><b>' + esc(q.ten) + '</b></td>' +
         '<td>' + esc(gTxt) + '</td>' +
         '<td>' + (q.phuong_phap_thuong === 'tuyen_tinh' ? 'Tuyến tính theo đoạn' : 'Theo hạng') + '</td>' +
-        '<td>' + (canEdit ? '<button type="button" class="btn btn-soft" data-qtedit="' + esc(q.id) + '">Sửa</button>' : '') + '</td>' +
+        '<td>' + stBadge + '</td>' +
+        '<td>' + (canEdit ? '<button type="button" class="btn btn-soft" data-qtedit="' + esc(q.id) + '">Sửa</button> ' +
+          '<button type="button" class="btn btn-soft" data-qttog="' + esc(q.id) + '" data-act="' + (q.active ? '0' : '1') + '">' + (q.active ? 'Tắt' : 'Bật') + '</button> ' +
+          '<button type="button" class="btn btn-soft" data-qtdel="' + esc(q.id) + '">Xóa</button>' : '') + '</td>' +
       '</tr>';
-    }).join('') || '<tr><td colspan="4" style="color:var(--muted)">Chưa có bộ quy tắc nào.</td></tr>';
+    }).join('') || '<tr><td colspan="5" style="color:var(--muted)">Chưa có bộ quy tắc nào.</td></tr>';
 
     bd.innerHTML =
       (canEdit && !e ? '<div style="margin-bottom:10px"><button type="button" id="qt-add" class="btn btn-pri">+ Thêm bộ quy tắc</button></div>' : '') +
       formHtml +
-      '<table class="ext-tbl"><thead><tr><th>Tên bộ quy tắc</th><th>Ngưỡng xếp loại</th><th>Cách tính thưởng</th><th></th></tr></thead><tbody>' + listHtml + '</tbody></table>';
+      '<table class="ext-tbl"><thead><tr><th>Tên bộ quy tắc</th><th>Ngưỡng xếp loại</th><th>Cách tính thưởng</th><th>Trạng thái</th><th></th></tr></thead><tbody>' + listHtml + '</tbody></table>';
 
     function syncFormToState() {
       if (!st.editQt) return;
@@ -717,6 +738,27 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
         drawKpiWorkspace();
       };
     });
+    bd.querySelectorAll('[data-qttog]').forEach(function (b) {
+      b.onclick = function () {
+        api('/api/ext/kpi/quytac/toggle', {
+          method: 'POST',
+          body: { uid: st.uid, id: b.getAttribute('data-qttog'), active: b.getAttribute('data-act') === '1' }
+        }).then(function () { loadTabData().then(drawKpiWorkspace); });
+      };
+    });
+    bd.querySelectorAll('[data-qtdel]').forEach(function (b) {
+      b.onclick = function () {
+        if (!confirm('Xóa bộ quy tắc này?')) return;
+        api('/api/ext/kpi/quytac/delete', {
+          method: 'POST',
+          body: { uid: st.uid, id: b.getAttribute('data-qtdel') }
+        }).then(function (r) {
+          if (!r || !r.ok) { st.err = (r && r.error) || 'Không xóa được'; st.msg = ''; drawKpiWorkspace(); return; }
+          st.err = ''; st.msg = 'Đã xóa bộ quy tắc.';
+          loadTabData().then(drawKpiWorkspace);
+        });
+      };
+    });
   }
 
   // ---------- TAB 3: TEMPLATE KPI ----------
@@ -774,19 +816,25 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     }
 
     var listHtml = (st.templates || []).map(function (t) {
+      var stBadge = t.active
+        ? '<span class="ext-kpi-badge ext-kb-on">Đang dùng</span>'
+        : '<span class="ext-kpi-badge ext-kb-off">Đã tắt</span>';
       return '<tr>' +
         '<td><b>' + esc(t.ten) + '</b></td>' +
         '<td>' + esc(t.phong_ban || 'Tất cả') + '</td>' +
         '<td>' + esc(t.chuc_vu || 'Tất cả') + '</td>' +
         '<td>' + (t.tieu_chi ? t.tieu_chi.length : 0) + ' tiêu chí</td>' +
-        '<td>' + (canEdit ? '<button type="button" class="btn btn-soft" data-tpledit="' + esc(t.id) + '">Sửa</button>' : '') + '</td>' +
+        '<td>' + stBadge + '</td>' +
+        '<td>' + (canEdit ? '<button type="button" class="btn btn-soft" data-tpledit="' + esc(t.id) + '">Sửa</button> ' +
+          '<button type="button" class="btn btn-soft" data-tpltog="' + esc(t.id) + '" data-act="' + (t.active ? '0' : '1') + '">' + (t.active ? 'Tắt' : 'Bật') + '</button> ' +
+          '<button type="button" class="btn btn-soft" data-tpldel="' + esc(t.id) + '">Xóa</button>' : '') + '</td>' +
       '</tr>';
-    }).join('') || '<tr><td colspan="5" style="color:var(--muted)">Chưa có template KPI nào.</td></tr>';
+    }).join('') || '<tr><td colspan="6" style="color:var(--muted)">Chưa có template KPI nào.</td></tr>';
 
     bd.innerHTML =
       (canEdit && !e ? '<div style="margin-bottom:10px"><button type="button" id="tpl-add" class="btn btn-pri">+ Tạo Template KPI</button></div>' : '') +
       formHtml +
-      '<table class="ext-tbl"><thead><tr><th>Tên template</th><th>Phòng ban</th><th>Chức vụ</th><th>Số tiêu chí</th><th></th></tr></thead><tbody>' + listHtml + '</tbody></table>';
+      '<table class="ext-tbl"><thead><tr><th>Tên template</th><th>Phòng ban</th><th>Chức vụ</th><th>Số tiêu chí</th><th>Trạng thái</th><th></th></tr></thead><tbody>' + listHtml + '</tbody></table>';
 
     function syncTplToState() {
       if (!st.editTpl) return;
@@ -872,6 +920,27 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
           if (st.templates[i].id === id) { st.editTpl = JSON.parse(JSON.stringify(st.templates[i])); break; }
         }
         drawKpiWorkspace();
+      };
+    });
+    bd.querySelectorAll('[data-tpltog]').forEach(function (b) {
+      b.onclick = function () {
+        api('/api/ext/kpi/template/toggle', {
+          method: 'POST',
+          body: { uid: st.uid, id: b.getAttribute('data-tpltog'), active: b.getAttribute('data-act') === '1' }
+        }).then(function () { loadTabData().then(drawKpiWorkspace); });
+      };
+    });
+    bd.querySelectorAll('[data-tpldel]').forEach(function (b) {
+      b.onclick = function () {
+        if (!confirm('Xóa Template KPI này?')) return;
+        api('/api/ext/kpi/template/delete', {
+          method: 'POST',
+          body: { uid: st.uid, id: b.getAttribute('data-tpldel') }
+        }).then(function (r) {
+          if (!r || !r.ok) { st.err = (r && r.error) || 'Không xóa được'; st.msg = ''; drawKpiWorkspace(); return; }
+          st.err = ''; st.msg = 'Đã xóa Template KPI.';
+          loadTabData().then(drawKpiWorkspace);
+        });
       };
     });
   }
@@ -967,6 +1036,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       '<div class="ext-kpi-row" style="margin:0">' +
         (canKy && !isLocked ? '<button type="button" id="kc-open" class="btn btn-pri">Mở kỳ / Sinh phiếu</button>' : '') +
         (canKy && kyCur && !isLocked ? '<button type="button" id="kc-recalc" class="btn btn-soft">Tính lại điểm tự động</button>' : '') +
+        ((canKy || canCham) && kyCur && !isLocked ? '<button type="button" id="kc-regen-all" class="btn btn-soft">Regenerate cả kỳ</button>' : '') +
         (canKy && kyCur && !isLocked ? '<button type="button" id="kc-lock" class="btn btn-soft">Chốt kỳ</button>' : '') +
         (canKy && kyCur && isLocked ? '<button type="button" id="kc-unlock" class="btn btn-soft">Mở khóa kỳ</button>' : '') +
       '</div>' +
@@ -996,13 +1066,29 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
         '<input id="gp-nx" class="ext-kpi-inp" style="width:100%" value="' + esc(gp.nhan_xet_ql || '') + '"' + (gp.trang_thai === 'da_chot' || !canCham ? ' disabled' : '') + '></div>' +
         '<div class="ext-acts">' +
           '<button type="button" id="gp-close" class="btn btn-soft">Đóng</button>' +
+          ((canCham || canKy) && gp.trang_thai !== 'da_chot' ? '<button type="button" id="gp-regen" class="btn btn-soft">Regenerate</button><button type="button" id="gp-del" class="btn btn-soft">Xóa phiếu</button>' : '') +
           (canCham && gp.trang_thai !== 'da_chot' ? '<button type="button" id="gp-save" class="btn btn-soft">Lưu điểm</button><button type="button" id="gp-approve" class="btn btn-pri">Lưu & Duyệt</button>' : '') +
         '</div>' +
       '</div>';
     }
 
+    var selCount = 0;
+    (st.phieus || []).forEach(function (ph) { if (st.selIds[ph.id]) selCount++; });
+    var bulkBar = ((canCham || canKy) && !isLocked && (st.phieus || []).length)
+      ? '<div class="ext-kpi-row" style="margin-bottom:8px;justify-content:space-between">' +
+          '<span style="font-size:13px;color:var(--muted)">Đã chọn <b>' + selCount + '</b> phiếu</span>' +
+          '<div class="ext-kpi-row" style="margin:0">' +
+            '<button type="button" id="kc-regen-sel" class="btn btn-soft"' + (selCount ? '' : ' disabled') + '>Regenerate đã chọn</button>' +
+            '<button type="button" id="kc-del-sel" class="btn btn-soft"' + (selCount ? '' : ' disabled') + '>Xóa đã chọn</button>' +
+          '</div>' +
+        '</div>'
+      : '';
+
     var rowsHtml = (st.phieus || []).map(function (ph) {
+      var checked = st.selIds[ph.id] ? ' checked' : '';
+      var disChk = ph.trang_thai === 'da_chot' ? ' disabled' : '';
       return '<tr>' +
+        '<td><input type="checkbox" class="kc-sel" data-id="' + esc(ph.id) + '"' + checked + disChk + '></td>' +
         '<td><b>' + esc(ph.ma_nv) + '</b></td>' +
         '<td>' + esc(ph.ten_nv) + '<div class="ext-req-meta">' + esc(ph.chuc_vu || '') + '</div></td>' +
         '<td>' + esc(ph.pb || '') + '</td>' +
@@ -1013,13 +1099,13 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
         '<td>' + statusBadge(ph.trang_thai) + '</td>' +
         '<td><button type="button" class="btn btn-soft" data-gp="' + esc(ph.id) + '">Chi tiết</button></td>' +
       '</tr>';
-    }).join('') || '<tr><td colspan="9" style="color:var(--muted)">Chưa có phiếu KPI cho tháng này. Bấm "Mở kỳ / Sinh phiếu" để khởi tạo.</td></tr>';
+    }).join('') || '<tr><td colspan="10" style="color:var(--muted)">Chưa có phiếu KPI cho tháng này. Bấm "Mở kỳ / Sinh phiếu" để khởi tạo.</td></tr>';
 
-    bd.innerHTML = kyBar + gradeBox +
-      '<table class="ext-tbl"><thead><tr><th>Mã NV</th><th>Họ tên</th><th>Phòng ban</th><th>Tự chấm</th><th>Điểm KPI</th><th>Xếp loại</th><th>Thưởng %</th><th>Trạng thái</th><th></th></tr></thead><tbody>' + rowsHtml + '</tbody></table>';
+    bd.innerHTML = kyBar + gradeBox + bulkBar +
+      '<table class="ext-tbl"><thead><tr><th><input type="checkbox" id="kc-sel-all"></th><th>Mã NV</th><th>Họ tên</th><th>Phòng ban</th><th>Tự chấm</th><th>Điểm KPI</th><th>Xếp loại</th><th>Thưởng %</th><th>Trạng thái</th><th></th></tr></thead><tbody>' + rowsHtml + '</tbody></table>';
 
     var thInp = document.getElementById('kc-thang');
-    if (thInp) thInp.onchange = function () { st.thang = thInp.value || curYm(); st.gradePhieu = null; loadTabData().then(drawKpiWorkspace); };
+    if (thInp) thInp.onchange = function () { st.thang = thInp.value || curYm(); st.gradePhieu = null; st.selIds = {}; loadTabData().then(drawKpiWorkspace); };
     var pbSel = document.getElementById('kc-pb');
     if (pbSel) pbSel.onchange = function () { st.fltPb = pbSel.value; loadTabData().then(drawKpiWorkspace); };
     var stSel = document.getElementById('kc-st');
@@ -1069,6 +1155,66 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
 
     var gpClose = document.getElementById('gp-close');
     if (gpClose) gpClose.onclick = function () { st.gradePhieu = null; drawKpiWorkspace(); };
+
+    function runRegen(ids, label) {
+      if (!confirm('Regenerate ' + label + ' theo Template hiện tại? Điểm tự chấm/quản lý của tiêu chí trùng vẫn được giữ lại.')) return;
+      api('/api/ext/kpi/phieu/regenerate', {
+        method: 'POST',
+        body: { uid: st.uid, thang: st.thang, ids: ids }
+      }).then(function (r) {
+        if (!r || !r.ok) { st.err = (r && r.error) || 'Regenerate thất bại'; st.msg = ''; drawKpiWorkspace(); return; }
+        st.err = ''; st.msg = 'Đã regenerate ' + r.regenerated + ' phiếu' + (r.skipped ? ' (bỏ qua ' + r.skipped + ')' : '') + '.';
+        st.selIds = {}; st.gradePhieu = null;
+        loadTabData().then(drawKpiWorkspace);
+      });
+    }
+    function runDelPhieu(ids) {
+      if (!confirm('Xóa ' + ids.length + ' phiếu KPI đã chọn? Thao tác này không hoàn tác được.')) return;
+      api('/api/ext/kpi/phieu/delete', {
+        method: 'POST',
+        body: { uid: st.uid, ids: ids }
+      }).then(function (r) {
+        if (!r || !r.ok) { st.err = (r && r.error) || 'Xóa thất bại'; st.msg = ''; drawKpiWorkspace(); return; }
+        st.err = ''; st.msg = 'Đã xóa ' + r.deleted + ' phiếu' + (r.skipped ? ' (bỏ qua ' + r.skipped + ')' : '') + '.';
+        st.selIds = {}; st.gradePhieu = null;
+        loadTabData().then(drawKpiWorkspace);
+      });
+    }
+
+    var selAll = document.getElementById('kc-sel-all');
+    if (selAll) selAll.onchange = function () {
+      (st.phieus || []).forEach(function (ph) {
+        if (ph.trang_thai !== 'da_chot') {
+          if (selAll.checked) st.selIds[ph.id] = true;
+          else delete st.selIds[ph.id];
+        }
+      });
+      drawKpiWorkspace();
+    };
+    bd.querySelectorAll('.kc-sel').forEach(function (chk) {
+      chk.onchange = function () {
+        var id = chk.getAttribute('data-id');
+        if (chk.checked) st.selIds[id] = true;
+        else delete st.selIds[id];
+        drawKpiWorkspace();
+      };
+    });
+    var regenAll = document.getElementById('kc-regen-all');
+    if (regenAll) regenAll.onclick = function () { runRegen([], 'toàn bộ phiếu chưa chốt kỳ ' + st.thang); };
+    var regenSel = document.getElementById('kc-regen-sel');
+    if (regenSel) regenSel.onclick = function () {
+      var ids = Object.keys(st.selIds).filter(function (k) { return st.selIds[k]; });
+      if (ids.length) runRegen(ids, ids.length + ' phiếu đã chọn');
+    };
+    var delSel = document.getElementById('kc-del-sel');
+    if (delSel) delSel.onclick = function () {
+      var ids = Object.keys(st.selIds).filter(function (k) { return st.selIds[k]; });
+      if (ids.length) runDelPhieu(ids);
+    };
+    var gpRegen = document.getElementById('gp-regen');
+    if (gpRegen && gp) gpRegen.onclick = function () { runRegen([gp.id], 'phiếu ' + gp.ma_nv); };
+    var gpDel = document.getElementById('gp-del');
+    if (gpDel && gp) gpDel.onclick = function () { runDelPhieu([gp.id]); };
 
     function submitGrade(approve) {
       var scores = {};
