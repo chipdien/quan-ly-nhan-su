@@ -42,7 +42,7 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
   ].join('\n');
   document.head.appendChild(style);
 
-  var state = { tab: 'cho', q: '', act: '', showSens: false, count: 0, allowed: false, approvedAny: false, ver: '' };
+  var state = { tab: 'cho', q: '', act: '', showSens: false, count: 0, allowed: false, approvedAny: false, ver: '', r2Busy: false, r2Stop: false, r2Log: [] };
 
   function updateBrandVer() {
     var v = (window.QTT_SV && window.QTT_SV.ext_v) || state.ver;
@@ -154,9 +154,109 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
     }
   }
 
+  function fmtBytes(b) {
+    var n = Number(b) || 0;
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1048576).toFixed(2) + ' MB';
+  }
+
+  function renderR2Tab(bd) {
+    bd.innerHTML = '<div class="ext-req-meta">Đang kiểm tra trạng thái lưu trữ R2…</div>';
+    api('/api/ext/r2-status').then(function (j) {
+      if (!document.getElementById('ext-hs-bd') || state.tab !== 'r2') return;
+      if (!j || !j.ok) {
+        bd.innerHTML = '<div class="ext-err">' + esc((j && j.loi) || 'Chỉ Quản trị hệ thống mới xem được mục này.') + '</div>';
+        return;
+      }
+      var st = j.stats || { items: [], total_d1_n: 0, total_r2_n: 0, total_d1_b: 0 };
+      var h = '';
+      if (!j.r2_enabled) {
+        h += '<div class="ext-err">Chưa phát hiện binding <b>R2</b> (<code>env.R2</code>) trên Worker. Hãy kiểm tra cấu hình <code>r2_buckets</code> trong <code>wrangler.jsonc</code> và tạo bucket trên Cloudflare.</div>';
+      } else {
+        h += '<div class="ext-ok">Binding <b>R2</b> đã sẵn sàng. Các file mới (kho hồ sơ, ảnh đại diện, văn bản) sẽ lưu trực tiếp lên R2; dữ liệu cũ trong D1 vẫn đọc được và có thể chuyển sang R2 bên dưới.</div>';
+      }
+      h += '<div class="ext-req">' +
+        '<div class="ext-req-hd"><div><b>Thống kê file đính kèm (D1 vs R2)</b>' +
+        '<div class="ext-req-meta">Còn trên D1: <b>' + st.total_d1_n + '</b> mục (~' + fmtBytes(st.total_d1_b) + ') · Đã chuyển sang R2: <b>' + st.total_r2_n + '</b> mục</div></div>' +
+        (j.r2_enabled ? '<div style="display:flex;gap:8px;align-items:center">' +
+          '<button type="button" class="btn btn-sm" id="ext-r2-refresh"' + (state.r2Busy ? ' disabled' : '') + '>Làm mới</button>' +
+          (state.r2Busy
+            ? '<button type="button" class="btn btn-sm" id="ext-r2-stop">Dừng</button>'
+            : '<button type="button" class="btn btn-sm btn-primary" id="ext-r2-go"' + (st.total_d1_n ? '' : ' disabled') + '>' + (st.total_d1_n ? 'Chuyển toàn bộ sang R2' : 'Đã chuyển hết sang R2') + '</button>') +
+        '</div>' : '') +
+        '</div>' +
+        '<table class="ext-tbl"><thead><tr><th>Loại dữ liệu</th><th>Còn trên D1</th><th>Đã trên R2</th><th>Dung lượng D1</th><th>Thao tác</th></tr></thead><tbody>' +
+        (st.items || []).map(function (it) {
+          return '<tr><td><b>' + esc(it.label) + '</b></td>' +
+            '<td>' + it.d1_n + '</td>' +
+            '<td>' + it.r2_n + '</td>' +
+            '<td>' + fmtBytes(it.d1_b) + '</td>' +
+            '<td>' + (j.r2_enabled && it.d1_n > 0 ? '<button type="button" class="btn btn-sm" data-r2-kind="' + esc(it.key) + '"' + (state.r2Busy ? ' disabled' : '') + '>Chuyển nhóm này</button>' : '<span class="ext-req-meta">' + (it.d1_n ? 'Chờ R2' : 'Xong') + '</span>') + '</td></tr>';
+        }).join('') +
+        '</tbody></table>' +
+        (state.r2Log.length ? '<div style="margin-top:10px;padding:8px 10px;background:var(--card,#fff);border:1px solid var(--line,#e2e8f0);border-radius:10px;font-size:12.5px;max-height:150px;overflow:auto">' + state.r2Log.map(function (ln) { return '<div>' + esc(ln) + '</div>'; }).join('') + '</div>' : '') +
+        '</div>';
+      bd.innerHTML = h;
+
+      var rf = document.getElementById('ext-r2-refresh');
+      if (rf) rf.onclick = function () { renderR2Tab(bd); };
+      var stp = document.getElementById('ext-r2-stop');
+      if (stp) stp.onclick = function () { state.r2Stop = true; };
+      var go = document.getElementById('ext-r2-go');
+      if (go) go.onclick = function () { runR2Migrate(bd, 'all'); };
+      bd.querySelectorAll('[data-r2-kind]').forEach(function (b) {
+        b.onclick = function () { runR2Migrate(bd, b.getAttribute('data-r2-kind')); };
+      });
+    });
+  }
+
+  function runR2Migrate(bd, loai) {
+    if (state.r2Busy) return;
+    state.r2Busy = true;
+    state.r2Stop = false;
+    state.r2Log.unshift('Bắt đầu chuyển (' + loai + ')…');
+    renderR2Tab(bd);
+
+    function step() {
+      if (state.r2Stop) {
+        state.r2Busy = false;
+        state.r2Log.unshift('Đã tạm dừng theo yêu cầu.');
+        renderR2Tab(bd);
+        return;
+      }
+      api('/api/ext/r2-migrate', { loai: loai, limit: 10 }).then(function (res) {
+        if (!res || !res.ok) {
+          state.r2Busy = false;
+          state.r2Log.unshift('Lỗi: ' + ((res && res.loi) || 'Không chuyển được.'));
+          renderR2Tab(bd);
+          return;
+        }
+        if (res.errors && res.errors.length) {
+          res.errors.forEach(function (e) { state.r2Log.unshift('Lỗi item: ' + e); });
+        }
+        if (res.moved > 0) {
+          state.r2Log.unshift('Đã chuyển ' + res.moved + ' mục (' + fmtBytes(res.bytes) + ').');
+          if (state.r2Log.length > 30) state.r2Log.length = 30;
+          setTimeout(step, 80);
+          return;
+        }
+        state.r2Busy = false;
+        state.r2Log.unshift('Hoàn tất chuyển dữ liệu (' + loai + ').');
+        renderR2Tab(bd);
+      }).catch(function (e) {
+        state.r2Busy = false;
+        state.r2Log.unshift('Lỗi kết nối: ' + (e && e.message || e));
+        renderR2Tab(bd);
+      });
+    }
+    step();
+  }
+
   function renderModalBody() {
     var bd = document.getElementById('ext-hs-bd');
     if (!bd) return;
+    if (state.tab === 'r2') { renderR2Tab(bd); return; }
     bd.innerHTML = '<div class="ext-req-meta">Đang tải dữ liệu…</div>';
     var url = '/api/ext/hs-ds?q=' + encodeURIComponent(state.q) + (state.act ? '&act=' + encodeURIComponent(state.act) : '');
     api(url).then(function (j) {
@@ -293,23 +393,22 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
     var v = (window.QTT_SV && window.QTT_SV.ext_v) || state.ver;
     ov.innerHTML = '<div id="ext-hs-dlg" role="dialog" aria-modal="true">' +
       '<div id="ext-hs-hd"><div><h3>Phê duyệt & Lịch sử thay đổi hồ sơ nhân viên</h3><span class="ext-ver" id="ext-hs-ver">' + (v ? 'Phiên bản ' + esc(v) : '') + '</span></div><button type="button" class="btn btn-sm" id="ext-hs-close">Đóng</button></div>' +
-      '<div id="ext-hs-tabs"><button type="button" class="ext-tab' + (state.tab === 'cho' ? ' on' : '') + '" id="ext-t-cho">Chờ duyệt (' + state.count + ')</button><button type="button" class="ext-tab' + (state.tab === 'hist' ? ' on' : '') + '" id="ext-t-hist">Lịch sử thay đổi</button></div>' +
+      '<div id="ext-hs-tabs"><button type="button" class="ext-tab' + (state.tab === 'cho' ? ' on' : '') + '" id="ext-t-cho">Chờ duyệt (' + state.count + ')</button><button type="button" class="ext-tab' + (state.tab === 'hist' ? ' on' : '') + '" id="ext-t-hist">Lịch sử thay đổi</button><button type="button" class="ext-tab' + (state.tab === 'r2' ? ' on' : '') + '" id="ext-t-r2">Lưu trữ R2</button></div>' +
       '<div id="ext-hs-bd"></div></div>';
     document.body.appendChild(ov);
     ov.onclick = function (e) { if (e.target === ov) closeModal(); };
     document.getElementById('ext-hs-close').onclick = closeModal;
-    document.getElementById('ext-t-cho').onclick = function () {
-      state.tab = 'cho';
-      document.getElementById('ext-t-cho').classList.add('on');
-      document.getElementById('ext-t-hist').classList.remove('on');
+    function setTab(t) {
+      state.tab = t;
+      ['cho', 'hist', 'r2'].forEach(function (k) {
+        var el = document.getElementById('ext-t-' + k);
+        if (el) el.classList.toggle('on', k === t);
+      });
       renderModalBody();
-    };
-    document.getElementById('ext-t-hist').onclick = function () {
-      state.tab = 'hist';
-      document.getElementById('ext-t-hist').classList.add('on');
-      document.getElementById('ext-t-cho').classList.remove('on');
-      renderModalBody();
-    };
+    }
+    document.getElementById('ext-t-cho').onclick = function () { setTab('cho'); };
+    document.getElementById('ext-t-hist').onclick = function () { setTab('hist'); };
+    document.getElementById('ext-t-r2').onclick = function () { setTab('r2'); };
     renderModalBody();
   }
 

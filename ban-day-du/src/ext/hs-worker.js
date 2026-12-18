@@ -1,7 +1,8 @@
 import { EXT_APP_JS } from './hs-app.js';
 import { EXT_ADMIN_JS } from './hs-admin.js';
+import { handleR2Routes, handleR2StatusNoBinding } from './r2-storage.js';
 
-export const EXT_REV = 1;
+export const EXT_REV = 2;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }
@@ -472,6 +473,10 @@ export async function extFetch(req, env, url, helpers) {
   if (p === '/ext/admin.js') {
     return new Response(EXT_ADMIN_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
   }
+  const r2Res = await handleR2Routes(req, env, url, helpers);
+  if (r2Res) return r2Res;
+  const r2NoBind = await handleR2StatusNoBinding(req, env, url, helpers);
+  if (r2NoBind) return r2NoBind;
   if (!p.startsWith('/api/ext/')) return null;
 
   const db = env.DB;

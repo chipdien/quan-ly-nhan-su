@@ -23,12 +23,13 @@ const APP = path.join(HERE, 'app');
 const DATA = process.env.QLNS_DATA || (process.platform === 'win32' ? path.join(process.env.ProgramData || 'C:\\ProgramData', 'QuanLyNhanSu') : path.join(HERE, 'du-lieu'));
 const CFG_FILE = path.join(DATA, 'cau-hinh.json');
 const DB_DIR = path.join(DATA, 'csdl');
+const R2_DIR = path.join(DATA, 'r2');
 const BK_DIR = path.join(DATA, 'sao-luu');
 const LOG_DIR = path.join(DATA, 'nhat-ky');
 const VER = (() => { try { return JSON.parse(fs.readFileSync(path.join(HERE, 'phien-ban.json'), 'utf8')).ver || ''; } catch (e) { return ''; } })();
 
 // tạo thư mục nhật ký TRƯỚC mọi việc khác, để lỗi khởi động luôn có chỗ ghi
-for (const d of [DATA, LOG_DIR, DB_DIR, BK_DIR]) { try { fs.mkdirSync(d, { recursive: true }); } catch (e) { console.error('Không tạo được thư mục ' + d + ': ' + e.message); } }
+for (const d of [DATA, LOG_DIR, DB_DIR, R2_DIR, BK_DIR]) { try { fs.mkdirSync(d, { recursive: true }); } catch (e) { console.error('Không tạo được thư mục ' + d + ': ' + e.message); } }
 
 /* ---------- cấu hình ---------- */
 const MAC_DINH = {
@@ -83,6 +84,7 @@ async function saoLuu(ly) {
     const db = new DatabaseSync(f, { readOnly: true });
     try { db.exec("VACUUM INTO '" + dst.replace(/'/g, "''") + "'"); } finally { db.close(); }
   }
+  if (fs.existsSync(R2_DIR)) { try { fs.cpSync(R2_DIR, path.join(dir, 'r2'), { recursive: true }); } catch (e) { ghi('SAO LƯU', 'Cảnh báo sao lưu R2: ' + e.message); } }
   fs.writeFileSync(path.join(dir, 'thong-tin.json'), JSON.stringify({ luc: t.toISOString(), phien_ban: VER, may: os.hostname(), so_file: ds.length }, null, 2));
   ghi('SAO LƯU', 'Đã sao lưu vào ' + dir);
   return dir;
@@ -99,6 +101,8 @@ async function khoiPhuc(src) {
   if (fileCsdl().length) await saoLuu('truoc-khoi-phuc'); // giữ lại dữ liệu hiện tại phòng khi chọn nhầm
   fs.rmSync(DB_DIR, { recursive: true, force: true }); fs.mkdirSync(DB_DIR, { recursive: true });
   for (const f of files) { const dst = path.join(DB_DIR, path.relative(src, f)); fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(f, dst); }
+  const r2Src = path.join(src, 'r2');
+  if (fs.existsSync(r2Src)) { fs.rmSync(R2_DIR, { recursive: true, force: true }); fs.mkdirSync(R2_DIR, { recursive: true }); fs.cpSync(r2Src, R2_DIR, { recursive: true }); }
   ghi('KHÔI PHỤC', 'Đã khôi phục dữ liệu từ ' + src);
 }
 
@@ -154,6 +158,8 @@ async function khoiDongMf() {
       compatibilityDate: '2025-09-01',
       d1Databases: { DB: 'quan-ly-nhan-su-db' },
       d1Persist: DB_DIR,
+      r2Buckets: { R2: 'quan-ly-nhan-su-r2' },
+      r2Persist: R2_DIR,
       bindings: { MA_CAI_DAT: String(cfg.ma_cai_dat), MAY_CHU_NOI_BO: '1' },
       host: '127.0.0.1', port: 0,
       cf: false, // không hỏi workers.cloudflare.com – máy chủ nội bộ chạy được cả khi không có internet
