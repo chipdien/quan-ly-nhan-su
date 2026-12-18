@@ -17,6 +17,9 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
     '.ext-tab{padding:6px 13px;border-radius:999px;border:1px solid var(--line,#cbd5e1);background:transparent;font:inherit;font-size:13px;font-weight:600;cursor:pointer;color:inherit}',
     '.ext-tab.on{background:var(--pri,#2F7D4F);border-color:var(--pri,#2F7D4F);color:#fff}',
     '#ext-hs-bd{padding:16px 20px;overflow:auto;flex:1;display:flex;flex-direction:column;gap:12px}',
+    '.ext-sec{margin-bottom:16px}',
+    '.ext-sec-hd{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}',
+    '.ext-sec-hd h3{margin:0;font-size:16px}',
     '.ext-req{border:1px solid var(--line,#e2e8f0);border-radius:14px;padding:14px 16px;background:var(--paper,#fbfcf9)}',
     '.ext-req-hd{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px}',
     '.ext-req-meta{font-size:12.5px;color:var(--muted,#64748b)}',
@@ -161,23 +164,22 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
     return (n / 1048576).toFixed(2) + ' MB';
   }
 
-  function renderR2Tab(bd) {
-    bd.innerHTML = '<div class="ext-req-meta">Đang kiểm tra trạng thái lưu trữ R2…</div>';
+  function renderR2Section(host) {
+    host.innerHTML = '<div class="ext-req-meta">Đang kiểm tra trạng thái lưu trữ R2…</div>';
     api('/api/ext/r2-status').then(function (j) {
-      if (!document.getElementById('ext-hs-bd') || state.tab !== 'r2') return;
+      if (!document.getElementById('ext-r2-sec') || location.hash !== '#ext-caidat') return;
       if (!j || !j.ok) {
-        bd.innerHTML = '<div class="ext-err">' + esc((j && j.loi) || 'Chỉ Quản trị hệ thống mới xem được mục này.') + '</div>';
+        host.innerHTML = '<div class="ext-err">' + esc((j && j.loi) || 'Chỉ Quản trị hệ thống mới xem được mục này.') + '</div>';
         return;
       }
       var st = j.stats || { items: [], total_d1_n: 0, total_r2_n: 0, total_d1_b: 0 };
       var h = '';
       if (!j.r2_enabled) {
-        h += '<div class="ext-err">Chưa phát hiện binding <b>R2</b> (<code>env.R2</code>) trên Worker. Hãy kiểm tra cấu hình <code>r2_buckets</code> trong <code>wrangler.jsonc</code> và tạo bucket trên Cloudflare.</div>';
+        h += '<div class="ext-err" style="margin-bottom:12px">Chưa phát hiện binding <b>R2</b> (<code>env.R2</code>) trên Worker. Hãy kiểm tra cấu hình <code>r2_buckets</code> trong <code>wrangler.jsonc</code> và tạo bucket trên Cloudflare.</div>';
       } else {
-        h += '<div class="ext-ok">Binding <b>R2</b> đã sẵn sàng. Các file mới (kho hồ sơ, ảnh đại diện, văn bản) sẽ lưu trực tiếp lên R2; dữ liệu cũ trong D1 vẫn đọc được và có thể chuyển sang R2 bên dưới.</div>';
+        h += '<div class="ext-ok" style="margin-bottom:12px">Binding <b>R2</b> đã sẵn sàng. Các file mới (kho hồ sơ, ảnh đại diện, văn bản) sẽ lưu trực tiếp lên R2; dữ liệu cũ trong D1 vẫn đọc được và có thể chuyển sang R2 bên dưới.</div>';
       }
-      h += '<div class="ext-req">' +
-        '<div class="ext-req-hd"><div><b>Thống kê file đính kèm (D1 vs R2)</b>' +
+      h += '<div class="ext-sec-hd"><div><h3>Thống kê file đính kèm (D1 vs R2)</h3>' +
         '<div class="ext-req-meta">Còn trên D1: <b>' + st.total_d1_n + '</b> mục (~' + fmtBytes(st.total_d1_b) + ') · Đã chuyển sang R2: <b>' + st.total_r2_n + '</b> mục</div></div>' +
         (j.r2_enabled ? '<div style="display:flex;gap:8px;align-items:center">' +
           '<button type="button" class="btn btn-sm" id="ext-r2-refresh"' + (state.r2Busy ? ' disabled' : '') + '>Làm mới</button>' +
@@ -195,41 +197,40 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
             '<td>' + (j.r2_enabled && it.d1_n > 0 ? '<button type="button" class="btn btn-sm" data-r2-kind="' + esc(it.key) + '"' + (state.r2Busy ? ' disabled' : '') + '>Chuyển nhóm này</button>' : '<span class="ext-req-meta">' + (it.d1_n ? 'Chờ R2' : 'Xong') + '</span>') + '</td></tr>';
         }).join('') +
         '</tbody></table>' +
-        (state.r2Log.length ? '<div style="margin-top:10px;padding:8px 10px;background:var(--card,#fff);border:1px solid var(--line,#e2e8f0);border-radius:10px;font-size:12.5px;max-height:150px;overflow:auto">' + state.r2Log.map(function (ln) { return '<div>' + esc(ln) + '</div>'; }).join('') + '</div>' : '') +
-        '</div>';
-      bd.innerHTML = h;
+        (state.r2Log.length ? '<div style="margin-top:12px;padding:10px 12px;background:var(--paper,#fbfcf9);border:1px solid var(--line,#e2e8f0);border-radius:10px;font-size:12.5px;max-height:180px;overflow:auto">' + state.r2Log.map(function (ln) { return '<div>' + esc(ln) + '</div>'; }).join('') + '</div>' : '');
+      host.innerHTML = h;
 
       var rf = document.getElementById('ext-r2-refresh');
-      if (rf) rf.onclick = function () { renderR2Tab(bd); };
+      if (rf) rf.onclick = function () { renderR2Section(host); };
       var stp = document.getElementById('ext-r2-stop');
       if (stp) stp.onclick = function () { state.r2Stop = true; };
       var go = document.getElementById('ext-r2-go');
-      if (go) go.onclick = function () { runR2Migrate(bd, 'all'); };
-      bd.querySelectorAll('[data-r2-kind]').forEach(function (b) {
-        b.onclick = function () { runR2Migrate(bd, b.getAttribute('data-r2-kind')); };
+      if (go) go.onclick = function () { runR2Migrate(host, 'all'); };
+      host.querySelectorAll('[data-r2-kind]').forEach(function (b) {
+        b.onclick = function () { runR2Migrate(host, b.getAttribute('data-r2-kind')); };
       });
     });
   }
 
-  function runR2Migrate(bd, loai) {
+  function runR2Migrate(host, loai) {
     if (state.r2Busy) return;
     state.r2Busy = true;
     state.r2Stop = false;
     state.r2Log.unshift('Bắt đầu chuyển (' + loai + ')…');
-    renderR2Tab(bd);
+    renderR2Section(host);
 
     function step() {
       if (state.r2Stop) {
         state.r2Busy = false;
         state.r2Log.unshift('Đã tạm dừng theo yêu cầu.');
-        renderR2Tab(bd);
+        renderR2Section(host);
         return;
       }
       api('/api/ext/r2-migrate', { loai: loai, limit: 10 }).then(function (res) {
         if (!res || !res.ok) {
           state.r2Busy = false;
           state.r2Log.unshift('Lỗi: ' + ((res && res.loi) || 'Không chuyển được.'));
-          renderR2Tab(bd);
+          renderR2Section(host);
           return;
         }
         if (res.errors && res.errors.length) {
@@ -243,20 +244,76 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
         }
         state.r2Busy = false;
         state.r2Log.unshift('Hoàn tất chuyển dữ liệu (' + loai + ').');
-        renderR2Tab(bd);
+        renderR2Section(host);
       }).catch(function (e) {
         state.r2Busy = false;
         state.r2Log.unshift('Lỗi kết nối: ' + (e && e.message || e));
-        renderR2Tab(bd);
+        renderR2Section(host);
       });
     }
     step();
   }
 
+  function renderExtSettingsPage() {
+    if (location.hash !== '#ext-caidat') return;
+    var pg = document.getElementById('page');
+    if (!pg) return;
+    var nav = document.getElementById('nav');
+    if (nav) {
+      nav.querySelectorAll('.nav-item.active').forEach(function (el) {
+        el.classList.remove('active');
+        el.removeAttribute('aria-current');
+      });
+      var extNav = document.getElementById('ext-nav-caidat');
+      if (extNav) {
+        extNav.classList.add('active');
+        extNav.setAttribute('aria-current', 'page');
+      }
+    }
+    var crumb = document.getElementById('crumb');
+    if (crumb) crumb.innerHTML = 'Cài đặt hệ thống <i>/</i> <b>Cài đặt mở rộng</b>';
+    var br = document.getElementById('brName');
+    document.title = 'Cài đặt mở rộng · ' + ((br && br.textContent) || 'Quản lý nhân sự');
+
+    pg.innerHTML = '<div class="page-head"><div><h1>Cài đặt mở rộng</h1><p>Các thiết lập bổ sung của hệ thống (lưu trữ Cloudflare R2 và các cấu hình mở rộng khác).</p></div></div>' +
+      '<div class="card card-pad ext-sec"><h2 style="margin:0 0 8px;font-size:18px">Lưu trữ file trên Cloudflare R2</h2><div id="ext-r2-sec"></div></div>';
+    var sec = document.getElementById('ext-r2-sec');
+    if (sec) renderR2Section(sec);
+    window.scrollTo(0, 0);
+  }
+
+  function ensureExtNav() {
+    var nav = document.getElementById('nav');
+    if (!nav) return;
+    var caidatBtn = nav.querySelector('[data-go="caidat"]');
+    if (!caidatBtn) return;
+    var existing = document.getElementById('ext-nav-caidat');
+    if (!existing) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'ext-nav-caidat';
+      btn.className = 'nav-item' + (location.hash === '#ext-caidat' ? ' active' : '');
+      if (location.hash === '#ext-caidat') btn.setAttribute('aria-current', 'page');
+      btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg><span>Cài đặt mở rộng</span>';
+      btn.onclick = function (e) {
+        e.preventDefault();
+        document.body.classList.remove('nav-open');
+        if (location.hash !== '#ext-caidat') location.hash = '#ext-caidat';
+        else renderExtSettingsPage();
+      };
+      caidatBtn.parentNode.insertBefore(btn, caidatBtn.nextSibling);
+    } else if (location.hash === '#ext-caidat') {
+      nav.querySelectorAll('.nav-item.active').forEach(function (el) {
+        if (el !== existing) { el.classList.remove('active'); el.removeAttribute('aria-current'); }
+      });
+      existing.classList.add('active');
+      existing.setAttribute('aria-current', 'page');
+    }
+  }
+
   function renderModalBody() {
     var bd = document.getElementById('ext-hs-bd');
     if (!bd) return;
-    if (state.tab === 'r2') { renderR2Tab(bd); return; }
     bd.innerHTML = '<div class="ext-req-meta">Đang tải dữ liệu…</div>';
     var url = '/api/ext/hs-ds?q=' + encodeURIComponent(state.q) + (state.act ? '&act=' + encodeURIComponent(state.act) : '');
     api(url).then(function (j) {
@@ -393,27 +450,40 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
     var v = (window.QTT_SV && window.QTT_SV.ext_v) || state.ver;
     ov.innerHTML = '<div id="ext-hs-dlg" role="dialog" aria-modal="true">' +
       '<div id="ext-hs-hd"><div><h3>Phê duyệt & Lịch sử thay đổi hồ sơ nhân viên</h3><span class="ext-ver" id="ext-hs-ver">' + (v ? 'Phiên bản ' + esc(v) : '') + '</span></div><button type="button" class="btn btn-sm" id="ext-hs-close">Đóng</button></div>' +
-      '<div id="ext-hs-tabs"><button type="button" class="ext-tab' + (state.tab === 'cho' ? ' on' : '') + '" id="ext-t-cho">Chờ duyệt (' + state.count + ')</button><button type="button" class="ext-tab' + (state.tab === 'hist' ? ' on' : '') + '" id="ext-t-hist">Lịch sử thay đổi</button><button type="button" class="ext-tab' + (state.tab === 'r2' ? ' on' : '') + '" id="ext-t-r2">Lưu trữ R2</button></div>' +
+      '<div id="ext-hs-tabs"><button type="button" class="ext-tab' + (state.tab === 'cho' ? ' on' : '') + '" id="ext-t-cho">Chờ duyệt (' + state.count + ')</button><button type="button" class="ext-tab' + (state.tab === 'hist' ? ' on' : '') + '" id="ext-t-hist">Lịch sử thay đổi</button></div>' +
       '<div id="ext-hs-bd"></div></div>';
     document.body.appendChild(ov);
     ov.onclick = function (e) { if (e.target === ov) closeModal(); };
     document.getElementById('ext-hs-close').onclick = closeModal;
-    function setTab(t) {
-      state.tab = t;
-      ['cho', 'hist', 'r2'].forEach(function (k) {
-        var el = document.getElementById('ext-t-' + k);
-        if (el) el.classList.toggle('on', k === t);
-      });
+    document.getElementById('ext-t-cho').onclick = function () {
+      state.tab = 'cho';
+      document.getElementById('ext-t-cho').classList.add('on');
+      document.getElementById('ext-t-hist').classList.remove('on');
       renderModalBody();
-    }
-    document.getElementById('ext-t-cho').onclick = function () { setTab('cho'); };
-    document.getElementById('ext-t-hist').onclick = function () { setTab('hist'); };
-    document.getElementById('ext-t-r2').onclick = function () { setTab('r2'); };
+    };
+    document.getElementById('ext-t-hist').onclick = function () {
+      state.tab = 'hist';
+      document.getElementById('ext-t-hist').classList.add('on');
+      document.getElementById('ext-t-cho').classList.remove('on');
+      renderModalBody();
+    };
     renderModalBody();
   }
 
   function init() {
     updateBrandVer();
+    ensureExtNav();
+    var navEl = document.getElementById('nav');
+    if (navEl && window.MutationObserver) {
+      new MutationObserver(function () {
+        ensureExtNav();
+      }).observe(navEl, { childList: true });
+    }
+    window.addEventListener('hashchange', function () {
+      if (location.hash === '#ext-caidat') setTimeout(renderExtSettingsPage, 0);
+      else ensureExtNav();
+    });
+    if (location.hash === '#ext-caidat') setTimeout(renderExtSettingsPage, 0);
     if (!document.querySelector('.top-tools')) return;
     refreshCount();
     setInterval(function () {
