@@ -141,10 +141,10 @@ export async function extEnsureSchema(db) {
       await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '2') ON CONFLICT(k) DO UPDATE SET v = '2'").run();
     } catch { }
   }
-  if (sv < 3) {
+  if (sv < 4) {
     await kpiEnsureSchema(db);
     try {
-      await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '3') ON CONFLICT(k) DO UPDATE SET v = '3'").run();
+      await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '4') ON CONFLICT(k) DO UPDATE SET v = '4'").run();
     } catch { }
   }
 }

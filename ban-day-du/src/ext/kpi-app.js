@@ -101,14 +101,29 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
       var canSelf = d.ky && d.ky.trang_thai === 'mo' && ph.trang_thai !== 'da_duyet' && ph.trang_thai !== 'da_chot';
       var itemsHtml = (ph.chi_tiet || []).map(function (it) {
         var isA = it.loai === 'auto';
-        var right = isA
-          ? '<div><b>' + esc(it.diem_auto == null ? 0 : it.diem_auto) + '%</b> <small style="opacity:.7">(Tự động)</small></div>'
-          : (canSelf
-            ? '<input type="number" step="0.5" class="ext-km-inp km-sc-inp" data-kho="' + esc(it.kho_id) + '" value="' + esc(it.diem_tu_cham == null ? '' : it.diem_tu_cham) + '" placeholder="%">'
-            : '<div>Tự chấm: <b>' + esc(it.diem_tu_cham == null ? '–' : it.diem_tu_cham + '%') + '</b> · QL: <b>' + esc(it.diem_ql == null ? '–' : it.diem_ql + '%') + '</b></div>');
+        var hasTgt = !isA && it.chi_tieu != null && Number(it.chi_tieu) > 0;
+        var right = '';
+        if (isA) {
+          right = '<div><b>' + esc(it.diem_auto == null ? 0 : it.diem_auto) + '%</b> <small style="opacity:.7">(Tự động)</small></div>';
+        } else if (canSelf) {
+          if (hasTgt) {
+            right = '<div style="display:flex;align-items:center;gap:6px">' +
+              '<input type="number" step="0.01" class="ext-km-inp km-act-inp" data-kho="' + esc(it.kho_id) + '" data-tgt="' + esc(it.chi_tieu) + '" data-cap="' + esc(it.tran_vuot == null ? '' : it.tran_vuot) + '" value="' + esc(it.thuc_dat_nv == null ? '' : it.thuc_dat_nv) + '" placeholder="Số lượng">' +
+              '<span style="font-size:12.5px;min-width:60px" id="km-pct-' + esc(it.kho_id) + '">' + (it.diem_tu_cham == null ? '–' : '<b>' + esc(it.diem_tu_cham) + '%</b>') + '</span>' +
+            '</div>';
+          } else {
+            right = '<input type="number" step="0.5" class="ext-km-inp km-sc-inp" data-kho="' + esc(it.kho_id) + '" value="' + esc(it.diem_tu_cham == null ? '' : it.diem_tu_cham) + '" placeholder="%">';
+          }
+        } else {
+          var nvTxt = hasTgt && it.thuc_dat_nv != null
+            ? (esc(it.thuc_dat_nv) + '/' + esc(it.chi_tieu) + ' ' + esc(it.don_vi || '') + ' (' + esc(it.diem_tu_cham == null ? 0 : it.diem_tu_cham) + '%)')
+            : (it.diem_tu_cham == null ? '–' : esc(it.diem_tu_cham) + '%');
+          right = '<div>Tự chấm: <b>' + nvTxt + '</b> · QL: <b>' + esc(it.diem_ql == null ? '–' : it.diem_ql + '%') + '</b></div>';
+        }
         return '<div class="ext-km-card">' +
           '<div class="ext-km-row">' +
             '<div style="flex:1;min-width:180px"><b>' + esc(it.ten) + '</b> <small style="opacity:.75">(' + esc(it.trong_so) + '%)</small>' +
+            (hasTgt ? '<div style="font-size:12px;opacity:.8">Chỉ tiêu giao: <b>' + esc(it.chi_tieu) + (it.don_vi ? ' ' + esc(it.don_vi) : '') + '</b></div>' : '') +
             (isA && it.gia_tri_tho != null ? '<div style="font-size:12px;opacity:.75">Giá trị ghi nhận: ' + esc(it.gia_tri_tho) + '</div>' : '') +
             '</div>' +
             right +
@@ -116,11 +131,14 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
         '</div>';
       }).join('');
 
+      var adjVal = Number(ph.diem_dieu_chinh || 0);
+      var adjTxt = adjVal ? (' · Điều chỉnh: <b>' + (adjVal > 0 ? '+' : '') + esc(adjVal) + '%</b>' + (ph.ly_do_dieu_chinh ? ' (' + esc(ph.ly_do_dieu_chinh) + ')' : '')) : '';
+
       bodyHtml +=
         '<div class="ext-km-card">' +
           '<div class="ext-km-row">' +
             '<div><b>Tháng ' + esc(ph.thang) + '</b> · ' + esc(stLabel(ph.trang_thai)) + '</div>' +
-            '<div>Điểm KPI: <b>' + esc(ph.diem_chot) + '%</b> · Hạng <b>' + esc(ph.xep_loai || '–') + '</b> · Thưởng <b>' + esc(ph.ti_le_thuong) + '%</b></div>' +
+            '<div>Điểm KPI: <b>' + esc(ph.diem_chot) + '%</b>' + adjTxt + ' · Hạng <b>' + esc(ph.xep_loai || '–') + '</b> · Thưởng <b>' + esc(ph.ti_le_thuong) + '%</b></div>' +
           '</div>' +
           (ph.nhan_xet_ql ? '<div style="margin-top:8px;font-size:13px"><b>Nhận xét quản lý:</b> ' + esc(ph.nhan_xet_ql) + '</div>' : '') +
         '</div>' +
@@ -150,15 +168,34 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
       };
     });
 
+    ov.querySelectorAll('.km-act-inp').forEach(function (inp) {
+      inp.oninput = function () {
+        var kid = inp.getAttribute('data-kho');
+        var tgt = Number(inp.getAttribute('data-tgt') || 0);
+        var capRaw = inp.getAttribute('data-cap');
+        var out = document.getElementById('km-pct-' + kid);
+        if (!out) return;
+        if (inp.value === '' || !tgt) { out.innerHTML = '–'; return; }
+        var pct = Math.max(0, (Number(inp.value) / tgt) * 100);
+        if (capRaw !== '' && Number(capRaw) > 0) pct = Math.min(pct, Number(capRaw));
+        out.innerHTML = '<b>' + (Math.round(pct * 100) / 100) + '%</b>';
+      };
+    });
+
     function postSelf(path, msgOk) {
       var scores = {};
       ov.querySelectorAll('.km-sc-inp').forEach(function (inp) {
         scores[inp.getAttribute('data-kho')] = inp.value;
       });
+      var actuals = {};
+      ov.querySelectorAll('.km-act-inp').forEach(function (inp) {
+        actuals[inp.getAttribute('data-kho')] = inp.value;
+      });
       var nx = document.getElementById('km-nx');
       api(path, {
         thang: st.thang,
         scores: scores,
+        actuals: actuals,
         nhan_xet_nv: nx ? nx.value : ''
       }).then(function (r) {
         if (!r || !r.ok) { st.err = (r && r.error) || 'Thao tác thất bại'; st.msg = ''; drawModal(); return; }
