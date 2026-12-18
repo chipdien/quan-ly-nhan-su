@@ -24,8 +24,16 @@ export const EXT_APP_JS = String.raw`;(function () {
     '.ext-fld label{display:block;font-size:13px;font-weight:600;margin-bottom:4px}',
     '.ext-fld small{display:block;font-size:12px;color:var(--mmut,var(--text-muted,#64748b));margin-top:3px}',
     '.ext-fld input,.ext-fld select,.ext-fld textarea{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:12px;border:1px solid var(--mline,#cbd5e1);background:var(--mcard,#fff);color:inherit;font:inherit;font-size:15px}',
-    '.ext-hist-it{padding:11px 0;border-top:1px solid var(--mline,rgba(0,0,0,.08))}',
+    '.ext-hist-it{padding:10px 0;border-top:1px solid var(--mline,rgba(0,0,0,.08))}',
     '.ext-hist-it:first-child{padding-top:0;border-top:0}',
+    'details.ext-hist-it summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;user-select:none}',
+    'details.ext-hist-it summary::-webkit-details-marker{display:none}',
+    '.ext-hist-sum-l{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}',
+    '.ext-hist-sum-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}',
+    '.ext-hist-sum-sub{font-size:12px;color:var(--mmut,var(--text-muted,#64748b));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.ext-hist-chev{font-size:12px;color:var(--mmut,var(--text-muted,#64748b));transition:transform .16s ease;flex-shrink:0}',
+    'details.ext-hist-it[open] .ext-hist-chev{transform:rotate(180deg)}',
+    '.ext-hist-body{margin-top:8px}',
     '.ext-hist-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px}',
     '.ext-hist-meta{font-size:12.5px;color:var(--mmut,var(--text-muted,#64748b))}',
     '.ext-hs-type{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700}',
@@ -304,13 +312,25 @@ export const EXT_APP_JS = String.raw`;(function () {
     }
   }
 
-  function renderPanel(host, d) {
+  function histSummaryText(it) {
+    var ch = it.thay_doi || {};
+    var keys = Object.keys(ch).filter(function (k) { return k !== '_meta'; });
+    var labels = keys.slice(0, 3).map(function (k) { return (ch[k] && ch[k].label) || k; });
+    var parts = [];
+    if (labels.length) parts.push(labels.join(', ') + (keys.length > 3 ? ' (+' + (keys.length - 3) + ')' : ''));
+    if (it.nguoi_ten) parts.push(it.nguoi_ten);
+    return parts.join(' · ');
+  }
+
+  function renderPanel(host, histHost, d) {
     if (!host) return;
     var rev = String(state.rev);
-    if (host.getAttribute('data-rev') === rev) return;
+    if (host.getAttribute('data-rev') === rev && (!histHost || histHost.getAttribute('data-rev') === rev)) return;
     host.setAttribute('data-rev', rev);
+    if (histHost) histHost.setAttribute('data-rev', rev);
     if (!d || !d.ok) {
       host.innerHTML = '<section class="nvx-card"><p class="nvx-note" style="margin:0">' + esc((d && d.loi) || 'Chưa tải được tính năng cập nhật hồ sơ.') + '</p></section>';
+      if (histHost) histHost.innerHTML = '';
       return;
     }
 
@@ -365,22 +385,36 @@ export const EXT_APP_JS = String.raw`;(function () {
     }
     h += '</section>';
 
-    h += '<div class="nvx-sec">Lịch sử thay đổi hồ sơ</div>';
-    h += '<section class="nvx-card">';
-    if (!(d.history || []).length) {
-      h += '<p class="nvx-note" style="margin:0">Chưa có lịch sử yêu cầu thay đổi hồ sơ nào.</p>';
-    } else {
-      h += (d.history || []).map(function (it) {
-        return '<div class="ext-hist-it">' +
-          '<div class="ext-hist-hd"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="ext-hs-badge ' + stClass(it.hanh_dong) + '">' + esc(actLabel(it.hanh_dong)) + '</span>' + typeBadgeHtml(it.loai, it.thay_doi) + '</div><span class="ext-hist-meta">' + esc(fmtTs(it.at)) + (it.nguoi_ten ? ' · ' + esc(it.nguoi_ten) : '') + '</span></div>' +
-          (it.ghi_chu ? '<div style="font-size:13px;margin:4px 0">Ghi chú: ' + esc(it.ghi_chu) + '</div>' : '') +
-          diffHtml(it.thay_doi) +
-          '</div>';
-      }).join('');
-    }
-    h += '</section>';
-
     host.innerHTML = h;
+
+    if (histHost) {
+      var histList = d.history || [];
+      var hh = '<div class="nvx-sec">Lịch sử thay đổi hồ sơ' + (histList.length ? ' (' + histList.length + ')' : '') + '</div>';
+      hh += '<section class="nvx-card">';
+      if (!histList.length) {
+        hh += '<p class="nvx-note" style="margin:0">Chưa có lịch sử yêu cầu thay đổi hồ sơ nào.</p>';
+      } else {
+        hh += histList.map(function (it) {
+          var subTxt = histSummaryText(it);
+          return '<details class="ext-hist-it">' +
+            '<summary>' +
+            '<div class="ext-hist-sum-l">' +
+            '<div class="ext-hist-sum-top"><span class="ext-hs-badge ' + stClass(it.hanh_dong) + '">' + esc(actLabel(it.hanh_dong)) + '</span>' + typeBadgeHtml(it.loai, it.thay_doi) + '<span class="ext-hist-meta">' + esc(fmtTs(it.at)) + '</span></div>' +
+            (subTxt ? '<div class="ext-hist-sum-sub">' + esc(subTxt) + '</div>' : '') +
+            '</div>' +
+            '<span class="ext-hist-chev" aria-hidden="true">▾</span>' +
+            '</summary>' +
+            '<div class="ext-hist-body">' +
+            (it.nguoi_ten ? '<div class="ext-hist-meta" style="margin-bottom:4px">Thực hiện: ' + esc(it.nguoi_ten) + '</div>' : '') +
+            (it.ghi_chu ? '<div style="font-size:13px;margin:4px 0">Ghi chú: ' + esc(it.ghi_chu) + '</div>' : '') +
+            diffHtml(it.thay_doi) +
+            '</div>' +
+            '</details>';
+        }).join('');
+      }
+      hh += '</section>';
+      histHost.innerHTML = hh;
+    }
 
     var openBtn = document.getElementById('ext-hs-open');
     if (openBtn) openBtn.onclick = function () { openEditSheet(d); };
@@ -416,7 +450,7 @@ export const EXT_APP_JS = String.raw`;(function () {
     });
   }
 
-  function ensureHost() {
+  function ensureHosts() {
     var hd = document.querySelector('#app .nvx-hd h1');
     if (!hd || hd.textContent.trim() !== 'Hồ sơ cá nhân') return null;
     var main = document.querySelector('#app .nvx-main');
@@ -431,7 +465,14 @@ export const EXT_APP_JS = String.raw`;(function () {
       if (firstCard && firstCard.nextSibling) main.insertBefore(host, firstCard.nextSibling);
       else main.appendChild(host);
     }
-    return host;
+    var histHost = document.getElementById('ext-hs-hist-box');
+    if (!histHost) {
+      histHost = document.createElement('div');
+      histHost.id = 'ext-hs-hist-box';
+      histHost.className = 'ext-hs-wrap';
+      main.appendChild(histHost);
+    }
+    return { host: host, histHost: histHost };
   }
 
   function decorateMenu() {
@@ -444,12 +485,12 @@ export const EXT_APP_JS = String.raw`;(function () {
   }
 
   function loadAndRender(force) {
-    var host = ensureHost();
+    var hosts = ensureHosts();
     decorateMenu();
-    if (!host && !document.querySelector('#app button[data-sub="hs"]')) return;
+    if (!hosts && !document.querySelector('#app button[data-sub="hs"]')) return;
     var stale = !state.at || (Date.now() - state.at > 15000);
     if (state.data && !force) {
-      if (host) renderPanel(host, state.data);
+      if (hosts) renderPanel(hosts.host, hosts.histHost, state.data);
       decorateMenu();
       if (!stale) return;
     }
@@ -460,8 +501,8 @@ export const EXT_APP_JS = String.raw`;(function () {
       state.data = d;
       state.at = Date.now();
       state.rev++;
-      var h2 = ensureHost();
-      if (h2) renderPanel(h2, d);
+      var h2 = ensureHosts();
+      if (h2) renderPanel(h2.host, h2.histHost, d);
       decorateMenu();
     }).catch(function () {
       state.loading = false;
@@ -473,7 +514,7 @@ export const EXT_APP_JS = String.raw`;(function () {
     var mo = new MutationObserver(function (mutations) {
       var internalOnly = mutations && mutations.length && mutations.every(function (m) {
         var t = m.target;
-        return t && t.nodeType === 1 && t.closest && (t.closest('#ext-hs-box') || t.closest('#sheet'));
+        return t && t.nodeType === 1 && t.closest && (t.closest('#ext-hs-box') || t.closest('#ext-hs-hist-box') || t.closest('#sheet'));
       });
       if (internalOnly) return;
       clearTimeout(state.timer);
