@@ -45,7 +45,7 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
   ].join('\n');
   document.head.appendChild(style);
 
-  var state = { tab: 'cho', q: '', act: '', showSens: false, count: 0, allowed: false, approvedAny: false, ver: '', r2Busy: false, r2Stop: false, r2Log: [] };
+  var state = { tab: 'cho', q: '', act: '', showSens: false, count: 0, allowed: false, approvedAny: false, ver: '', r2Busy: false, r2Stop: false, r2Log: [], largeSyncBusy: false, largeTimer: null };
 
   function updateBrandVer() {
     var v = (window.QTT_SV && window.QTT_SV.ext_v) || state.ver;
@@ -471,6 +471,104 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
     renderModalBody();
   }
 
+  function readLargeKhoFromIdb() {
+    return new Promise(function (resolve) {
+      if (!window.indexedDB) { resolve([]); return; }
+      try {
+        var rq = indexedDB.open('qtt-nhan-su-chinh-thuc-kho', 1);
+        rq.onupgradeneeded = function () {
+          try {
+            var db = rq.result;
+            if (!db.objectStoreNames.contains('files')) {
+              var st = db.createObjectStore('files', { keyPath: 'id' });
+              st.createIndex('u', 'u');
+            }
+          } catch (e) { }
+        };
+        rq.onerror = function () { resolve([]); };
+        rq.onsuccess = function () {
+          var db = rq.result;
+          try {
+            if (!db.objectStoreNames.contains('files')) { db.close(); resolve([]); return; }
+            var tx = db.transaction('files', 'readonly');
+            var gr = tx.objectStore('files').getAll();
+            gr.onsuccess = function () {
+              var all = gr.result || [];
+              db.close();
+              resolve(all.filter(function (f) {
+                return f && (f.kho === 'hoso' || f.kho === 'hd') && f.blob && (f.size || f.blob.size || 0) > 1200000 && (f.size || f.blob.size || 0) <= 10485760;
+              }));
+            };
+            gr.onerror = function () { db.close(); resolve([]); };
+          } catch (e) { try { db.close(); } catch (x) { } resolve([]); }
+        };
+      } catch (e) { resolve([]); }
+    });
+  }
+
+  function blobToB64(blob) {
+    return new Promise(function (resolve) {
+      try {
+        var rd = new FileReader();
+        rd.onload = function () { resolve(String(rd.result || '').split(',')[1] || ''); };
+        rd.onerror = function () { resolve(''); };
+        rd.readAsDataURL(blob);
+      } catch (e) { resolve(''); }
+    });
+  }
+
+  function syncLargeKhoFiles() {
+    if (state.largeSyncBusy) return;
+    state.largeSyncBusy = true;
+    readLargeKhoFromIdb().then(function (recs) {
+      if (!recs.length) { state.largeSyncBusy = false; return; }
+      return api('/api/ext/kho-large-ids').then(function (j) {
+        if (!j || !j.ok || !j.r2_enabled) { state.largeSyncBusy = false; return; }
+        var have = {};
+        (j.ids || []).forEach(function (id) { have[id] = 1; });
+        var todo = recs.filter(function (f) { return !have[f.id]; });
+        if (!todo.length) { state.largeSyncBusy = false; return; }
+        var uploaded = 0;
+        var chain = Promise.resolve();
+        todo.forEach(function (f) {
+          chain = chain.then(function () {
+            return blobToB64(f.blob).then(function (b64) {
+              if (!b64) return;
+              return api('/api/qt/kho-file', {
+                id: f.id,
+                ma: f.nv,
+                kho: f.kho,
+                ref: f.ref || '',
+                ten: f.name || 'file',
+                loai: f.type || '',
+                data: b64
+              }).then(function (res) {
+                if (res && res.ok) uploaded++;
+              });
+            });
+          });
+        });
+        return chain.then(function () {
+          state.largeSyncBusy = false;
+          if (uploaded > 0 && location.hash === '#ext-caidat') {
+            var sec = document.getElementById('ext-r2-sec');
+            if (sec) renderR2Section(sec);
+          }
+        });
+      });
+    }).catch(function () {
+      state.largeSyncBusy = false;
+    });
+  }
+
+  function scheduleLargeSync(ms) {
+    if (state.largeTimer) clearTimeout(state.largeTimer);
+    state.largeTimer = setTimeout(function () {
+      state.largeTimer = null;
+      syncLargeKhoFiles();
+    }, ms || 2500);
+  }
+
   function init() {
     updateBrandVer();
     ensureExtNav();
@@ -484,11 +582,19 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
       if (location.hash === '#ext-caidat') setTimeout(renderExtSettingsPage, 0);
       else ensureExtNav();
     });
+    document.addEventListener('change', function (e) {
+      var t = e.target;
+      if (t && t.tagName === 'INPUT' && t.type === 'file') scheduleLargeSync(2500);
+    }, true);
     if (location.hash === '#ext-caidat') setTimeout(renderExtSettingsPage, 0);
     if (!document.querySelector('.top-tools')) return;
     refreshCount();
+    scheduleLargeSync(2500);
     setInterval(function () {
-      if (document.visibilityState === 'visible') refreshCount();
+      if (document.visibilityState === 'visible') {
+        refreshCount();
+        syncLargeKhoFiles();
+      }
     }, 60000);
   }
 

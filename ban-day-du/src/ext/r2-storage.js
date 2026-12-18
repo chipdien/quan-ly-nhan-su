@@ -124,6 +124,24 @@ export async function handleR2Routes(req, env, url, helpers) {
     return helpers.json({ ok: true });
   }
 
+  if ((p === '/api/sync/kho-ids') && req.method === 'GET') {
+    await helpers.ensureSchema(db);
+    const auth = await checkSyncOrQt(db, req, helpers, false);
+    if (auth.err) return auth.err;
+    const rows = (await db.prepare('SELECT id FROM kho_file WHERE size IS NULL OR size <= 1200000').all()).results || [];
+    return helpers.json({ ok: true, ids: rows.map(x => x.id) });
+  }
+
+  if (p === '/api/ext/kho-large-ids' && req.method === 'GET') {
+    await helpers.ensureSchema(db);
+    const U = await helpers.qtUser(db, req);
+    if (!U) return helpers.bad('Phiên đăng nhập quản trị đã hết.', 401);
+    const QS = await helpers.qtScope(db, U);
+    if (QS.none || (!QS.sys && !QS.w)) return helpers.bad('Không có quyền đồng bộ file.', 403);
+    const rows = (await db.prepare('SELECT id FROM kho_file WHERE size > 1200000').all()).results || [];
+    return helpers.json({ ok: true, r2_enabled: true, ids: rows.map(x => x.id) });
+  }
+
   if ((p === '/api/sync/kho-xoa' || p === '/api/qt/kho-xoa') && req.method === 'POST') {
     await helpers.ensureSchema(db);
     const auth = await checkSyncOrQt(db, req, helpers, true);
