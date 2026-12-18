@@ -45,7 +45,7 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
   ].join('\n');
   document.head.appendChild(style);
 
-  var state = { tab: 'cho', q: '', act: '', showSens: false, count: 0, allowed: false, approvedAny: false, ver: '', r2Busy: false, r2Stop: false, r2Log: [], largeSyncBusy: false, largeTimer: null };
+  var state = { tab: 'cho', q: '', act: '', showSens: false, count: 0, allowed: false, approvedAny: false, ver: '', r2Busy: false, r2Stop: false, r2Log: [], r2BackupBusy: false, r2BackupMsg: '', r2BackupErr: '', r2Backups: null, largeSyncBusy: false, largeTimer: null };
 
   function updateBrandVer() {
     var v = (window.QTT_SV && window.QTT_SV.ext_v) || state.ver;
@@ -199,6 +199,29 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
         }).join('') +
         '</tbody></table>' +
         (state.r2Log.length ? '<div style="margin-top:12px;padding:10px 12px;background:var(--paper,#fbfcf9);border:1px solid var(--line,#e2e8f0);border-radius:10px;font-size:12.5px;max-height:180px;overflow:auto">' + state.r2Log.map(function (ln) { return '<div>' + esc(ln) + '</div>'; }).join('') + '</div>' : '');
+
+      if (j.r2_enabled) {
+        h += '<div style="margin-top:18px;padding-top:16px;border-top:1px solid var(--line,#e2e8f0)">' +
+          '<div class="ext-sec-hd"><div><h3>Sao lưu cơ sở dữ liệu (D1 → R2)</h3>' +
+            '<div class="ext-req-meta">Tạo bản sao lưu toàn bộ bảng dữ liệu D1 (nhân sự, chấm công, KPI, cấu hình...) dưới dạng file JSON lưu trên Cloudflare R2.</div></div>' +
+            '<button type="button" class="btn btn-primary" id="ext-r2-backup-btn"' + (state.r2BackupBusy ? ' disabled' : '') + '>' + (state.r2BackupBusy ? 'Đang sao lưu…' : 'Sao lưu CSDL lên R2') + '</button>' +
+          '</div>';
+        if (state.r2BackupErr) h += '<div class="ext-err" style="margin-bottom:10px">' + esc(state.r2BackupErr) + '</div>';
+        if (state.r2BackupMsg) h += '<div class="ext-ok" style="margin-bottom:10px">' + esc(state.r2BackupMsg) + '</div>';
+        if (state.r2Backups && state.r2Backups.length) {
+          h += '<table class="ext-tbl"><thead><tr><th>Bản sao lưu trên R2</th><th>Dung lượng</th><th>Thời gian</th><th></th></tr></thead><tbody>' +
+            state.r2Backups.map(function (b) {
+              var dl = '/api/ext/r2-backup-dl?key=' + encodeURIComponent(b.key);
+              return '<tr><td><code>' + esc(b.name) + '</code></td><td>' + fmtBytes(b.size) + '</td><td>' + esc(fmtTs(b.uploaded)) + '</td>' +
+                '<td><a class="btn btn-sm" href="' + dl + '" target="_blank" rel="noopener">Tải về</a></td></tr>';
+            }).join('') +
+            '</tbody></table>';
+        } else {
+          h += '<div class="ext-req-meta">Chưa có bản sao lưu nào trên R2.</div>';
+        }
+        h += '</div>';
+      }
+
       host.innerHTML = h;
 
       var rf = document.getElementById('ext-r2-refresh');
@@ -210,6 +233,39 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
       host.querySelectorAll('[data-r2-kind]').forEach(function (b) {
         b.onclick = function () { runR2Migrate(host, b.getAttribute('data-r2-kind')); };
       });
+      var bkBtn = document.getElementById('ext-r2-backup-btn');
+      if (bkBtn) {
+        bkBtn.onclick = function () {
+          if (state.r2BackupBusy) return;
+          state.r2BackupBusy = true;
+          state.r2BackupErr = '';
+          state.r2BackupMsg = '';
+          renderR2Section(host);
+          api('/api/ext/r2-backup', {}).then(function (res) {
+            state.r2BackupBusy = false;
+            if (!res || !res.ok) {
+              state.r2BackupErr = (res && (res.error || res.loi)) || 'Sao lưu thất bại.';
+            } else {
+              state.r2BackupMsg = 'Đã sao lưu thành công: ' + res.key + ' (' + res.table_count + ' bảng, ' + res.total_rows + ' dòng, ' + fmtBytes(res.size) + ').';
+              state.r2Backups = null;
+            }
+            renderR2Section(host);
+          }).catch(function (e) {
+            state.r2BackupBusy = false;
+            state.r2BackupErr = 'Lỗi kết nối: ' + (e && e.message || e);
+            renderR2Section(host);
+          });
+        };
+      }
+      if (j.r2_enabled && state.r2Backups === null) {
+        state.r2Backups = [];
+        api('/api/ext/r2-backups').then(function (br) {
+          if (br && br.ok) {
+            state.r2Backups = br.items || [];
+            if (document.getElementById('ext-r2-sec') && location.hash === '#ext-caidat') renderR2Section(host);
+          }
+        });
+      }
     });
   }
 
