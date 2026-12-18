@@ -33,7 +33,7 @@ export const EXT_APP_JS = String.raw`;(function () {
   ].join('\n');
   document.head.appendChild(style);
 
-  var state = { data: null, loading: false, timer: null };
+  var state = { data: null, rev: 0, at: 0, loading: false, timer: null };
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -173,6 +173,9 @@ export const EXT_APP_JS = String.raw`;(function () {
 
   function renderPanel(host, d) {
     if (!host) return;
+    var rev = String(state.rev);
+    if (host.getAttribute('data-rev') === rev) return;
+    host.setAttribute('data-rev', rev);
     if (!d || !d.ok) {
       host.innerHTML = '<section class="nvx-card"><p class="nvx-note" style="margin:0">' + esc((d && d.loi) || 'Chưa tải được tính năng cập nhật hồ sơ.') + '</p></section>';
       return;
@@ -263,16 +266,19 @@ export const EXT_APP_JS = String.raw`;(function () {
     var host = ensureHost();
     decorateMenu();
     if (!host && !document.querySelector('#app button[data-sub="hs"]')) return;
+    var stale = !state.at || (Date.now() - state.at > 15000);
     if (state.data && !force) {
       if (host) renderPanel(host, state.data);
       decorateMenu();
-      return;
+      if (!stale) return;
     }
     if (state.loading) return;
     state.loading = true;
     apiJson('/api/ext/hs-me').then(function (d) {
       state.loading = false;
       state.data = d;
+      state.at = Date.now();
+      state.rev++;
       var h2 = ensureHost();
       if (h2) renderPanel(h2, d);
       decorateMenu();
@@ -283,7 +289,12 @@ export const EXT_APP_JS = String.raw`;(function () {
 
   var appEl = document.getElementById('app');
   if (appEl) {
-    var mo = new MutationObserver(function () {
+    var mo = new MutationObserver(function (mutations) {
+      var internalOnly = mutations && mutations.length && mutations.every(function (m) {
+        var t = m.target;
+        return t && t.nodeType === 1 && t.closest && (t.closest('#ext-hs-box') || t.closest('#sheet'));
+      });
+      if (internalOnly) return;
       clearTimeout(state.timer);
       state.timer = setTimeout(function () { loadAndRender(false); }, 40);
     });

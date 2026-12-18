@@ -93,7 +93,10 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
     }
     btn.hidden = !state.allowed;
     btn.className = state.count > 0 ? '' : 'zero';
-    btn.innerHTML = '<span>Duyệt hồ sơ</span><span class="ext-cnt">' + state.count + '</span>';
+    if (btn.getAttribute('data-cnt') !== String(state.count)) {
+      btn.setAttribute('data-cnt', String(state.count));
+      btn.innerHTML = '<span>Duyệt hồ sơ</span><span class="ext-cnt">' + state.count + '</span>';
+    }
     return btn;
   }
 
