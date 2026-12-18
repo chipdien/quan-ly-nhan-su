@@ -1,6 +1,11 @@
 import { EXT_APP_JS } from './hs-app.js';
 import { EXT_ADMIN_JS } from './hs-admin.js';
 
+export const EXT_REV = 1;
+export function extFormatVer(baseVer) {
+  return `${baseVer || '1.0.0'}.r${EXT_REV}`;
+}
+
 const VN_MS = 7 * 3600e3;
 const MAX_CH = 400000;
 
@@ -32,7 +37,39 @@ export const EXT_HS_FIELDS = [
   { key: 'SĐT người thân liên hệ', label: 'SĐT người thân liên hệ', group: 'gia_dinh', type: 'tel', max: 13 }
 ];
 
+export const EXT_HV_LEVELS = ['Tiến sĩ', 'Thạc sĩ', 'Đại học', 'Cao đẳng', 'Trung cấp', 'Sơ cấp', 'THPT'];
+
+export const EXT_HV_FIELDS = [
+  { key: 'Loại quá trình', label: 'Loại quá trình', type: 'fixed', value: 'Học vấn' },
+  { key: 'Từ tháng', label: 'Từ tháng (mm/yyyy)', type: 'ym', max: 7, placeholder: 'VD: 09/2018' },
+  { key: 'Đến tháng', label: 'Đến tháng (mm/yyyy)', type: 'ym', max: 7, placeholder: 'VD: 06/2022' },
+  { key: 'Nơi', label: 'Nơi (Trường học)', type: 'text', max: 160, placeholder: 'VD: Trường Đại học Bách khoa Hà Nội' },
+  { key: 'Trình độ', label: 'Trình độ', type: 'select', options: EXT_HV_LEVELS },
+  { key: 'Chuyên ngành', label: 'Chuyên ngành', type: 'text', max: 120, placeholder: 'VD: Công nghệ thông tin' },
+  { key: 'Nội dung', label: 'Nội dung', type: 'text', req: true, max: 200, placeholder: 'VD: Cử nhân Công nghệ thông tin' },
+  { key: 'Ghi chú', label: 'Ghi chú', type: 'text', max: 300, placeholder: 'Tùy chọn' }
+];
+
 const FIELD_MAP = Object.fromEntries(EXT_HS_FIELDS.map(f => [f.key, f]));
+const HV_FIELD_MAP = Object.fromEntries(EXT_HV_FIELDS.map(f => [f.key, f]));
+
+const QT_BAC = [
+  ['tien si', 7, 'Tiến sĩ'],
+  ['thac si', 6, 'Thạc sĩ'],
+  ['cao hoc', 6, 'Thạc sĩ'],
+  ['dai hoc', 5, 'Đại học'],
+  ['cu nhan', 5, 'Đại học'],
+  ['ky su', 5, 'Đại học'],
+  ['duoc si', 5, 'Đại học'],
+  ['bac si', 5, 'Đại học'],
+  ['cao dang', 4, 'Cao đẳng'],
+  ['trung cap', 3, 'Trung cấp'],
+  ['so cap', 2, 'Sơ cấp'],
+  ['thpt', 1, 'THPT'],
+  ['12/12', 1, 'THPT'],
+  ['trung hoc pho thong', 1, 'THPT'],
+  ['thcs', 0, 'THCS']
+];
 
 const EXT_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS ext_hs_yc (
@@ -42,6 +79,7 @@ const EXT_SCHEMA = [
     uid TEXT NOT NULL,
     cty TEXT,
     pb TEXT,
+    loai TEXT DEFAULT 'ho_so',
     trang_thai TEXT NOT NULL,
     thay_doi TEXT NOT NULL,
     ghi_chu TEXT,
@@ -61,6 +99,7 @@ const EXT_SCHEMA = [
     ten TEXT,
     uid TEXT NOT NULL,
     pb TEXT,
+    loai TEXT DEFAULT 'ho_so',
     hanh_dong TEXT NOT NULL,
     thay_doi TEXT NOT NULL,
     ghi_chu TEXT,
@@ -72,8 +111,32 @@ const EXT_SCHEMA = [
   `CREATE INDEX IF NOT EXISTS ext_hs_log_at ON ext_hs_log (at DESC)`
 ];
 
+const MIGRATE_EXT_V2 = [
+  "ALTER TABLE ext_hs_yc ADD COLUMN loai TEXT DEFAULT 'ho_so'",
+  "ALTER TABLE ext_hs_log ADD COLUMN loai TEXT DEFAULT 'ho_so'"
+];
+
 export async function extEnsureSchema(db) {
   await db.batch(EXT_SCHEMA.map(s => db.prepare(s)));
+  let sv = 0;
+  try {
+    const v = await db.prepare("SELECT v FROM cfg WHERE k = 'ext_schema_v'").first();
+    sv = v ? Number(v.v) : 0;
+  } catch {
+    sv = 0;
+  }
+  if (sv < 2) {
+    for (const sql of MIGRATE_EXT_V2) {
+      try {
+        await db.prepare(sql).run();
+      } catch (e) {
+        if (!/duplicate column/i.test(String(e && e.message))) throw e;
+      }
+    }
+    try {
+      await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '2') ON CONFLICT(k) DO UPDATE SET v = '2'").run();
+    } catch { }
+  }
 }
 
 export function extInjectBodyEnd(html, tag) {
@@ -116,6 +179,40 @@ function cleanStr(v, max) {
   return String(v == null ? '' : v).replace(/[\x00-\x1f]/g, '').trim().replace(/\s+/g, ' ').slice(0, max || 200);
 }
 
+function stripAcc(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+}
+
+function qtBac(s) {
+  const t = stripAcc(s);
+  for (let i = 0; i < QT_BAC.length; i++) {
+    if (t.indexOf(QT_BAC[i][0]) >= 0) return QT_BAC[i];
+  }
+  return null;
+}
+
+function ymTxt(v) {
+  const s = cleanStr(v, 20);
+  if (!s) return '';
+  let m = /^(\d{1,2})\/(\d{4})$/.exec(s);
+  if (m) return m[1].padStart(2, '0') + '/' + m[2];
+  m = /^(\d{4})-(\d{2})/.exec(s);
+  if (m) return m[2] + '/' + m[1];
+  return s;
+}
+
+function ymKey(v) {
+  const t = ymTxt(v);
+  let m = /^(\d{2})\/(\d{4})$/.exec(t);
+  if (m) return m[2] + '-' + m[1];
+  m = /^(19|20)\d{2}$/.exec(t);
+  return m ? t + '-00' : '';
+}
+
+function isValidYm(v) {
+  return !v || /^(0[1-9]|1[0-2])\/(19|20)\d{2}$/.test(v) || /^(19|20)\d{2}$/.test(v);
+}
+
 function isValidIso(s) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
   const [y, m, d] = s.split('-').map(Number);
@@ -126,7 +223,11 @@ function isValidIso(s) {
 function maskChanges(changes) {
   const out = {};
   for (const [k, c] of Object.entries(changes || {})) {
-    const f = FIELD_MAP[k];
+    if (k === '_meta') {
+      out._meta = c;
+      continue;
+    }
+    const f = FIELD_MAP[k] || HV_FIELD_MAP[k];
     if (f && f.sens) {
       out[k] = {
         label: c.label || f.label,
@@ -174,29 +275,17 @@ function sanitizeAndDiff(input, curRow, unitNvList, maUpper) {
 
   for (const f of EXT_HS_FIELDS) {
     const raw = data[f.key];
-    if (f.sens && (raw === undefined || String(raw).trim() === '')) {
-      continue; // Blank sensitive field means keep current value
-    }
+    if (f.sens && (raw === undefined || String(raw).trim() === '')) continue;
     let val = cleanStr(raw, f.max || 200);
-    if (f.key === 'Họ và tên' || f.key === 'Người thân liên hệ') {
-      val = val ? titleCase(val) : '';
-    } else if (f.key === 'Số CCCD/Mã số thuế') {
-      val = val.replace(/\s+/g, '');
-    } else if (f.key === 'Số điện thoại' || f.key === 'SĐT người thân liên hệ' || f.key === 'Số tài khoản') {
-      val = val.replace(/[\s.\-]/g, '');
-    } else if (f.type === 'date') {
-      val = toIsoDate(val);
-    }
+    if (f.key === 'Họ và tên' || f.key === 'Người thân liên hệ') val = val ? titleCase(val) : '';
+    else if (f.key === 'Số CCCD/Mã số thuế') val = val.replace(/\s+/g, '');
+    else if (f.key === 'Số điện thoại' || f.key === 'SĐT người thân liên hệ' || f.key === 'Số tài khoản') val = val.replace(/[\s.\-]/g, '');
+    else if (f.type === 'date') val = toIsoDate(val);
     nextVals[f.key] = val;
   }
 
-  // Validations aligned with phan-mem.html saveNv
-  if ('Họ và tên' in nextVals && !nextVals['Họ và tên']) {
-    return { err: 'Họ và tên không được để trống.' };
-  }
-  if ('Giới tính' in nextVals && nextVals['Giới tính'] && !['Nam', 'Nữ'].includes(nextVals['Giới tính'])) {
-    return { err: 'Giới tính chỉ nhận Nam hoặc Nữ.' };
-  }
+  if ('Họ và tên' in nextVals && !nextVals['Họ và tên']) return { err: 'Họ và tên không được để trống.' };
+  if ('Giới tính' in nextVals && nextVals['Giới tính'] && !['Nam', 'Nữ'].includes(nextVals['Giới tính'])) return { err: 'Giới tính chỉ nhận Nam hoặc Nữ.' };
   if ('Ngày sinh' in nextVals && nextVals['Ngày sinh']) {
     if (!isValidIso(nextVals['Ngày sinh'])) return { err: 'Ngày sinh chưa đúng định dạng.' };
     const vao = toIsoDate(curRow['Ngày vào làm'] || '');
@@ -205,34 +294,20 @@ function sanitizeAndDiff(input, curRow, unitNvList, maUpper) {
       if (age < 15) return { err: 'Ngày sinh chưa đủ 15 tuổi tại ngày vào làm.' };
     }
   }
-  if ('Ngày cấp CCCD' in nextVals && nextVals['Ngày cấp CCCD'] && !isValidIso(nextVals['Ngày cấp CCCD'])) {
-    return { err: 'Ngày cấp CCCD chưa đúng định dạng.' };
-  }
+  if ('Ngày cấp CCCD' in nextVals && nextVals['Ngày cấp CCCD'] && !isValidIso(nextVals['Ngày cấp CCCD'])) return { err: 'Ngày cấp CCCD chưa đúng định dạng.' };
   if ('Số CCCD/Mã số thuế' in nextVals && nextVals['Số CCCD/Mã số thuế']) {
     const cccd = nextVals['Số CCCD/Mã số thuế'];
-    if (!/^(\d{12}|\d{10}|\d{10}-\d{3})$/.test(cccd)) {
-      return { err: 'Số CCCD cần đủ 12 chữ số (hoặc mã số thuế 10 số).' };
-    }
+    if (!/^(\d{12}|\d{10}|\d{10}-\d{3})$/.test(cccd)) return { err: 'Số CCCD cần đủ 12 chữ số (hoặc mã số thuế 10 số).' };
     const dup = (unitNvList || []).some(x => String((x && x['Mã NV']) || '').toUpperCase() !== maUpper && String((x && x['Số CCCD/Mã số thuế']) || '').replace(/\s+/g, '') === cccd);
     if (dup) return { err: 'Số CCCD này trùng với một hồ sơ khác trong công ty.' };
   }
-  if ('Số điện thoại' in nextVals && nextVals['Số điện thoại'] && !/^0\d{9}$/.test(nextVals['Số điện thoại'])) {
-    return { err: 'Số điện thoại cần đủ 10 số và bắt đầu bằng 0.' };
-  }
-  if ('Email công ty' in nextVals && nextVals['Email công ty'] && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(nextVals['Email công ty'])) {
-    return { err: 'Địa chỉ email chưa đúng định dạng.' };
-  }
-  if ('Số tài khoản' in nextVals && nextVals['Số tài khoản'] && !/^\d{6,20}$/.test(nextVals['Số tài khoản'])) {
-    return { err: 'Số tài khoản ngân hàng chỉ gồm 6–20 chữ số.' };
-  }
-  if ('Số sổ BHXH' in nextVals && nextVals['Số sổ BHXH'] && /[\x00-\x1f<>"`\\]/.test(nextVals['Số sổ BHXH'])) {
-    return { err: 'Số sổ BHXH chứa ký tự không hợp lệ.' };
-  }
+  if ('Số điện thoại' in nextVals && nextVals['Số điện thoại'] && !/^0\d{9}$/.test(nextVals['Số điện thoại'])) return { err: 'Số điện thoại cần đủ 10 số và bắt đầu bằng 0.' };
+  if ('Email công ty' in nextVals && nextVals['Email công ty'] && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(nextVals['Email công ty'])) return { err: 'Địa chỉ email chưa đúng định dạng.' };
+  if ('Số tài khoản' in nextVals && nextVals['Số tài khoản'] && !/^\d{6,20}$/.test(nextVals['Số tài khoản'])) return { err: 'Số tài khoản ngân hàng chỉ gồm 6–20 chữ số.' };
+  if ('Số sổ BHXH' in nextVals && nextVals['Số sổ BHXH'] && /[\x00-\x1f<>"`\\]/.test(nextVals['Số sổ BHXH'])) return { err: 'Số sổ BHXH chứa ký tự không hợp lệ.' };
   for (const nk of ['Số người phụ thuộc', 'Số con từ 6 tuổi trở xuống']) {
     if (nk in nextVals && nextVals[nk] !== '') {
-      if (!/^\d{1,2}$/.test(nextVals[nk]) || Number(nextVals[nk]) > 20) {
-        return { err: `${nk} phải là số nguyên từ 0 đến 20.` };
-      }
+      if (!/^\d{1,2}$/.test(nextVals[nk]) || Number(nextVals[nk]) > 20) return { err: `${nk} phải là số nguyên từ 0 đến 20.` };
       nextVals[nk] = Number(nextVals[nk]);
     }
   }
@@ -261,10 +336,58 @@ function sanitizeAndDiff(input, curRow, unitNvList, maUpper) {
     }
   }
 
-  if (!Object.keys(changes).length) {
-    return { err: 'Bạn chưa thay đổi thông tin nào so với hồ sơ hiện tại.' };
-  }
+  if (!Object.keys(changes).length) return { err: 'Bạn chưa thay đổi thông tin nào so với hồ sơ hiện tại.' };
   return { changes };
+}
+
+function sanitizeAndDiffHocVan(input, curQtRow) {
+  const data = input && typeof input === 'object' ? input : {};
+  const tu = ymTxt(data['Từ tháng']);
+  const den = ymTxt(data['Đến tháng']);
+  const noi = cleanStr(data['Nơi'], 160);
+  const trinhDo = cleanStr(data['Trình độ'], 60);
+  const chuyenNganh = cleanStr(data['Chuyên ngành'], 120);
+  const noiDung = cleanStr(data['Nội dung'], 200);
+  const ghiChu = cleanStr(data['Ghi chú'], 300);
+
+  if (!isValidYm(tu)) return { err: 'Từ tháng chưa đúng định dạng mm/yyyy (VD: 09/2018).' };
+  if (!isValidYm(den)) return { err: 'Đến tháng chưa đúng định dạng mm/yyyy (VD: 06/2022).' };
+  if (tu && den && ymKey(den) && ymKey(tu) && ymKey(den) < ymKey(tu)) return { err: 'Đến tháng không được trước Từ tháng.' };
+  if (!noiDung) return { err: 'Nội dung học vấn là bắt buộc.' };
+
+  const nextRow = {
+    'Loại quá trình': 'Học vấn',
+    'Từ tháng': tu,
+    'Đến tháng': den,
+    'Nơi': noi,
+    'Trình độ': trinhDo,
+    'Chuyên ngành': chuyenNganh,
+    'Nội dung': noiDung,
+    'Ghi chú': ghiChu
+  };
+
+  const changes = {};
+  const keys = ['Loại quá trình', 'Từ tháng', 'Đến tháng', 'Nơi', 'Trình độ', 'Chuyên ngành', 'Nội dung', 'Ghi chú'];
+  for (const k of keys) {
+    const oldVal = curQtRow ? (k === 'Từ tháng' || k === 'Đến tháng' ? ymTxt(curQtRow[k]) : cleanStr(curQtRow[k], 300)) : '';
+    const newVal = nextRow[k];
+    if (!curQtRow) {
+      if (newVal) changes[k] = { label: HV_FIELD_MAP[k].label, old: '', new: newVal };
+    } else if (oldVal !== newVal) {
+      changes[k] = { label: HV_FIELD_MAP[k].label, old: oldVal, new: newVal };
+    }
+  }
+
+  if (curQtRow && !Object.keys(changes).length) {
+    return { err: 'Bạn chưa thay đổi thông tin nào ở mục học vấn này.' };
+  }
+
+  changes._meta = {
+    loai: 'hoc_van',
+    op: curQtRow ? 'sua' : 'them',
+    ma_dong: curQtRow ? String(curQtRow['Mã dòng'] || '') : ''
+  };
+  return { changes, nextRow };
 }
 
 function buildHoSoInfo(e) {
@@ -281,6 +404,36 @@ function buildHoSoInfo(e) {
     ['Số tài khoản', hsMask(e['Số tài khoản'])],
     ['Người phụ thuộc', e['Số người phụ thuộc']]
   ].filter(x => x[1] !== undefined && x[1] !== null && String(x[1]).trim() !== '');
+}
+
+function listHocVan(u, maUpper) {
+  return ((u && u.data && u.data.QT) || [])
+    .filter(q => q && String(q['Mã NV'] || '').toUpperCase() === maUpper && q['Loại quá trình'] === 'Học vấn')
+    .map(q => ({
+      ma_dong: String(q['Mã dòng'] || ''),
+      loai: 'Học vấn',
+      tu_thang: ymTxt(q['Từ tháng']),
+      den_thang: ymTxt(q['Đến tháng']),
+      noi: q['Nơi'] || '',
+      trinh_do: q['Trình độ'] || '',
+      chuyen_nganh: q['Chuyên ngành'] || '',
+      noi_dung: q['Nội dung'] || '',
+      ghi_chu: q['Ghi chú'] || ''
+    }))
+    .sort((a, b) => ymKey(b.den_thang || b.tu_thang).localeCompare(ymKey(a.den_thang || a.tu_thang)));
+}
+
+function nextQtKey(u) {
+  let mx = 0;
+  for (const x of ((u && u.data && u.data.QT) || [])) {
+    const m = /(\d+)$/.exec(String((x && x['Mã dòng']) || ''));
+    if (m) mx = Math.max(mx, +m[1]);
+  }
+  for (const k of Object.keys((u && u.ovr && u.ovr.QT) || {})) {
+    const m = /(\d+)$/.exec(String(k));
+    if (m) mx = Math.max(mx, +m[1]);
+  }
+  return 'QT' + ('00' + (mx + 1)).slice(-3);
 }
 
 async function saveUnitKv(db, L0, k, byName, now, gzipB64) {
@@ -326,6 +479,7 @@ export async function extFetch(req, env, url, helpers) {
   const now = Date.now();
   const demo = helpers.isDemo(env, url);
   const { json, bad } = helpers;
+  const ver = helpers.ver ? extFormatVer(helpers.ver) : extFormatVer('1.0.13');
 
   // ---------- Employee self-service routes ----------
   if (p === '/api/ext/hs-me' && req.method === 'GET') {
@@ -352,24 +506,33 @@ export async function extFetch(req, env, url, helpers) {
       }
     }
 
-    const pendingRow = await db.prepare("SELECT * FROM ext_hs_yc WHERE ma = ? AND trang_thai = 'Chờ duyệt' ORDER BY tao DESC LIMIT 1").bind(ma).first();
-    const histRows = (await db.prepare('SELECT id, yc_id, hanh_dong, thay_doi, ghi_chu, nguoi_ten, at FROM ext_hs_log WHERE ma = ? ORDER BY at DESC LIMIT 40').bind(ma).all()).results;
+    const pendingRows = (await db.prepare("SELECT * FROM ext_hs_yc WHERE ma = ? AND trang_thai = 'Chờ duyệt' ORDER BY tao DESC LIMIT 10").bind(ma).all()).results;
+    const histRows = (await db.prepare('SELECT id, yc_id, loai, hanh_dong, thay_doi, ghi_chu, nguoi_ten, at FROM ext_hs_log WHERE ma = ? ORDER BY at DESC LIMIT 40').bind(ma).all()).results;
+
+    const mapPend = r => ({
+      id: r.id,
+      loai: r.loai || 'ho_so',
+      tao: r.tao,
+      ghi_chu: r.ghi_chu || '',
+      trang_thai: r.trang_thai,
+      thay_doi: maskChanges(parseJson(r.thay_doi, {}))
+    });
+    const pendings = pendingRows.map(mapPend);
 
     return json({
       ok: true,
+      ver,
       fields: EXT_HS_FIELDS,
+      hv_fields: EXT_HV_FIELDS,
       cur,
       cur_masked,
-      pending: pendingRow ? {
-        id: pendingRow.id,
-        tao: pendingRow.tao,
-        ghi_chu: pendingRow.ghi_chu || '',
-        trang_thai: pendingRow.trang_thai,
-        thay_doi: maskChanges(parseJson(pendingRow.thay_doi, {}))
-      } : null,
+      hoc_van: listHocVan(found.L0.u, ma.toUpperCase()),
+      pending: pendings.find(x => x.loai !== 'hoc_van') || null,
+      pendings,
       history: histRows.map(r => ({
         id: r.id,
         yc_id: r.yc_id,
+        loai: r.loai || 'ho_so',
         hanh_dong: r.hanh_dong,
         ghi_chu: r.ghi_chu || '',
         nguoi_ten: r.nguoi_ten || '',
@@ -385,32 +548,65 @@ export async function extFetch(req, env, url, helpers) {
     if (demo) return bad('Tính năng cập nhật hồ sơ chưa bật ở bản dùng thử.', 403);
 
     const ma = s.nv.ma;
-    const existing = await db.prepare("SELECT id FROM ext_hs_yc WHERE ma = ? AND trang_thai = 'Chờ duyệt' LIMIT 1").bind(ma).first();
-    if (existing) return bad('Bạn đang có một yêu cầu cập nhật hồ sơ chờ duyệt. Hãy hủy yêu cầu cũ trước khi gửi yêu cầu mới.', 409);
-
     const body = await req.json().catch(() => ({}));
+    const loai = body.loai === 'hoc_van' ? 'hoc_van' : 'ho_so';
+
+    const pendingSame = (await db.prepare("SELECT id, loai, thay_doi FROM ext_hs_yc WHERE ma = ? AND trang_thai = 'Chờ duyệt'").bind(ma).all()).results;
+    if (loai === 'ho_so') {
+      if (pendingSame.some(r => (r.loai || 'ho_so') === 'ho_so')) {
+        return bad('Bạn đang có một yêu cầu cập nhật hồ sơ chờ duyệt. Hãy hủy yêu cầu cũ trước khi gửi yêu cầu mới.', 409);
+      }
+    } else {
+      const maDongReq = cleanStr(body.ma_dong || '', 40);
+      const hvPend = pendingSame.filter(r => r.loai === 'hoc_van');
+      if (hvPend.some(r => {
+        const meta = (parseJson(r.thay_doi, {}) || {})._meta || {};
+        return maDongReq ? meta.ma_dong === maDongReq : meta.op === 'them';
+      })) {
+        return bad(maDongReq ? 'Bạn đang có yêu cầu sửa mục học vấn này chờ duyệt.' : 'Bạn đang có yêu cầu thêm học vấn chờ duyệt. Hãy hủy yêu cầu cũ hoặc đợi duyệt xong.', 409);
+      }
+    }
+
     const HS = await helpers.hoSoOf(db, ma);
     const found = await findEmployeeUnit(db, ma, HS && HS.uid, helpers);
     if (!found) return bad('Không tìm thấy hồ sơ nhân viên trong dữ liệu công ty.', 404);
 
-    const diff = sanitizeAndDiff(body.data, found.e, found.L0.u.data.NV, ma);
-    if (diff.err) return bad(diff.err, 400);
+    let changes;
+    if (loai === 'ho_so') {
+      const diff = sanitizeAndDiff(body.data, found.e, found.L0.u.data.NV, ma);
+      if (diff.err) return bad(diff.err, 400);
+      changes = diff.changes;
+    } else {
+      const maDong = cleanStr(body.ma_dong || '', 40);
+      let curQt = null;
+      if (maDong) {
+        curQt = ((found.L0.u.data && found.L0.u.data.QT) || []).find(q =>
+          q && String(q['Mã NV'] || '').toUpperCase() === ma.toUpperCase() &&
+          q['Loại quá trình'] === 'Học vấn' &&
+          String(q['Mã dòng'] || '') === maDong
+        );
+        if (!curQt) return bad('Không tìm thấy mục học vấn cần sửa.', 404);
+      }
+      const diff = sanitizeAndDiffHocVan(body.data, curQt);
+      if (diff.err) return bad(diff.err, 400);
+      changes = diff.changes;
+    }
 
-    const ycId = 'HS-' + new Date(now + VN_MS).toISOString().slice(2, 10).replace(/-/g, '') + '-' + helpers.randHex(3).toUpperCase();
+    const ycId = (loai === 'hoc_van' ? 'HV-' : 'HS-') + new Date(now + VN_MS).toISOString().slice(2, 10).replace(/-/g, '') + '-' + helpers.randHex(3).toUpperCase();
     const note = cleanStr(body.ghi_chu || '', 300);
     const ten = found.e['Họ và tên'] || s.nv.ten || ma;
     const pb = found.e['Phòng ban'] || s.nv.pb || '';
     const cty = (found.L0.u.info && found.L0.u.info.ten) || found.L0.u.name || '';
-    const masked = maskChanges(diff.changes);
+    const masked = maskChanges(changes);
 
     await db.batch([
-      db.prepare('INSERT INTO ext_hs_yc (id, ma, ten, uid, cty, pb, trang_thai, thay_doi, ghi_chu, tao, cap_nhat) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(ycId, ma, ten, found.uid, cty, pb, 'Chờ duyệt', JSON.stringify(diff.changes), note, now, now),
-      db.prepare('INSERT INTO ext_hs_log (yc_id, ma, ten, uid, pb, hanh_dong, thay_doi, ghi_chu, nguoi_ma, nguoi_ten, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(ycId, ma, ten, found.uid, pb, 'gui', JSON.stringify(masked), note, ma, ten, now)
+      db.prepare('INSERT INTO ext_hs_yc (id, ma, ten, uid, cty, pb, loai, trang_thai, thay_doi, ghi_chu, tao, cap_nhat) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(ycId, ma, ten, found.uid, cty, pb, loai, 'Chờ duyệt', JSON.stringify(changes), note, now, now),
+      db.prepare('INSERT INTO ext_hs_log (yc_id, ma, ten, uid, pb, loai, hanh_dong, thay_doi, ghi_chu, nguoi_ma, nguoi_ten, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(ycId, ma, ten, found.uid, pb, loai, 'gui', JSON.stringify(masked), note, ma, ten, now)
     ]);
 
-    return json({ ok: true, id: ycId });
+    return json({ ok: true, id: ycId, ver });
   }
 
   if (p === '/api/ext/hs-huy' && req.method === 'POST') {
@@ -426,13 +622,14 @@ export async function extFetch(req, env, url, helpers) {
     if (!yc) return bad('Không tìm thấy yêu cầu.', 404);
     if (yc.trang_thai !== 'Chờ duyệt') return bad('Chỉ hủy được yêu cầu đang chờ duyệt.', 409);
 
+    const loai = yc.loai || 'ho_so';
     const masked = maskChanges(parseJson(yc.thay_doi, {}));
     await db.batch([
       db.prepare("UPDATE ext_hs_yc SET trang_thai = 'Đã hủy', cap_nhat = ? WHERE id = ? AND trang_thai = 'Chờ duyệt'").bind(now, id),
-      db.prepare('INSERT INTO ext_hs_log (yc_id, ma, ten, uid, pb, hanh_dong, thay_doi, ghi_chu, nguoi_ma, nguoi_ten, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(id, yc.ma, yc.ten, yc.uid, yc.pb, 'huy', JSON.stringify(masked), 'Nhân viên tự hủy yêu cầu', s.nv.ma, yc.ten || s.nv.ten, now)
+      db.prepare('INSERT INTO ext_hs_log (yc_id, ma, ten, uid, pb, loai, hanh_dong, thay_doi, ghi_chu, nguoi_ma, nguoi_ten, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(id, yc.ma, yc.ten, yc.uid, yc.pb, loai, 'huy', JSON.stringify(masked), 'Nhân viên tự hủy yêu cầu', s.nv.ma, yc.ten || s.nv.ten, now)
     ]);
-    return json({ ok: true });
+    return json({ ok: true, ver });
   }
 
   // ---------- HR / Admin approval & audit routes ----------
@@ -445,7 +642,6 @@ export async function extFetch(req, env, url, helpers) {
 
     const canApprove = canApproveHs(QS);
 
-    // Optional department filter cache if QS.pb is restricted
     let pbAllowMap = null;
     if (!QS.sys && QS.pb && QS.pb.length) {
       pbAllowMap = {};
@@ -468,7 +664,7 @@ export async function extFetch(req, env, url, helpers) {
       const summary = url.searchParams.get('summary') === '1';
       const pendingAll = (await db.prepare("SELECT * FROM ext_hs_yc WHERE trang_thai = 'Chờ duyệt' ORDER BY tao DESC LIMIT 200").all()).results.filter(rowInScope);
       if (summary) {
-        return json({ ok: true, pending_count: pendingAll.length, can_duyet: canApprove });
+        return json({ ok: true, ver, pending_count: pendingAll.length, can_duyet: canApprove });
       }
 
       const q = cleanStr(url.searchParams.get('q') || '', 60).toLowerCase();
@@ -482,6 +678,7 @@ export async function extFetch(req, env, url, helpers) {
 
       return json({
         ok: true,
+        ver,
         can_duyet: canApprove,
         pending_count: pendingAll.length,
         requests: pendingAll.map(r => {
@@ -493,6 +690,7 @@ export async function extFetch(req, env, url, helpers) {
             uid: r.uid,
             cty: r.cty,
             pb: r.pb,
+            loai: r.loai || 'ho_so',
             trang_thai: r.trang_thai,
             ghi_chu: r.ghi_chu || '',
             tao: r.tao,
@@ -507,6 +705,7 @@ export async function extFetch(req, env, url, helpers) {
           ten: r.ten,
           uid: r.uid,
           pb: r.pb,
+          loai: r.loai || 'ho_so',
           hanh_dong: r.hanh_dong,
           ghi_chu: r.ghi_chu || '',
           nguoi_ma: r.nguoi_ma || '',
@@ -529,7 +728,8 @@ export async function extFetch(req, env, url, helpers) {
       if (yc.trang_thai !== 'Chờ duyệt') return bad('Yêu cầu này đã được xử lý trước đó.', 409);
 
       const rawChanges = parseJson(yc.thay_doi, {});
-      const keys = Object.keys(rawChanges);
+      const loai = yc.loai || (rawChanges._meta && rawChanges._meta.loai) || 'ho_so';
+      const keys = Object.keys(rawChanges).filter(k => k !== '_meta');
       if (!keys.length) return bad('Yêu cầu không có trường thay đổi.');
 
       const k = 'unit:' + yc.uid;
@@ -544,71 +744,130 @@ export async function extFetch(req, env, url, helpers) {
 
       const curE = L0.u.data.NV[idx];
       const origKey = String(curE['Mã NV'] || yc.ma);
-      const patch = {};
-      for (const fld of keys) {
-        patch[fld] = rawChanges[fld].new;
-      }
-
-      // Re-check CCCD uniqueness against live unit NV list
-      if (patch['Số CCCD/Mã số thuế']) {
-        const cccd = String(patch['Số CCCD/Mã số thuế']).replace(/\s+/g, '');
-        const dup = L0.u.data.NV.some(x => String((x && x['Mã NV']) || '').toUpperCase() !== maUp && String((x && x['Số CCCD/Mã số thuế']) || '').replace(/\s+/g, '') === cccd);
-        if (dup) return bad('Số CCCD mới bị trùng với một hồ sơ khác trong công ty.', 409);
-      }
+      const vnNow = vnNowStr(now);
 
       if (!L0.u.base) L0.u.base = structuredClone(L0.u.data);
       if (!L0.u.ovr || typeof L0.u.ovr !== 'object') L0.u.ovr = {};
-      if (!L0.u.ovr.NV || typeof L0.u.ovr.NV !== 'object') L0.u.ovr.NV = {};
       if (!Array.isArray(L0.u.chlog)) L0.u.chlog = [];
 
-      const vnNow = vnNowStr(now);
-      const prevOvr = (L0.u.ovr.NV[origKey] && !L0.u.ovr.NV[origKey].del && L0.u.ovr.NV[origKey].row) || {};
-      L0.u.ovr.NV[origKey] = { row: Object.assign({}, prevOvr, patch), at: vnNow };
-      const updatedE = Object.assign({}, curE, patch);
-      L0.u.data.NV[idx] = updatedE;
+      let updatedE = curE;
+      let chSummary = '';
+      let patchNameChanged = '';
 
-      const chSummary = keys.map(fld => {
-        const f = FIELD_MAP[fld];
-        if (f && f.sens) return fld.toLowerCase();
-        const nv = patch[fld];
-        return `${fld.toLowerCase()}: ${nv === '' || nv == null ? 'bỏ trống' : (f && f.type === 'date' ? vnDate(nv) : nv)}`;
-      }).join(', ');
-      L0.u.chlog.unshift({
-        at: vnNow,
-        t: 'NV',
-        k: origKey,
-        txt: `${updatedE['Họ và tên'] || origKey} (NV tự cập nhật, ${U.ten || U.ma} duyệt) – ${chSummary}`
-      });
+      if (loai === 'hoc_van') {
+        if (!Array.isArray(L0.u.data.QT)) L0.u.data.QT = [];
+        if (!L0.u.ovr.QT || typeof L0.u.ovr.QT !== 'object') L0.u.ovr.QT = {};
+
+        const meta = rawChanges._meta || {};
+        const op = meta.op === 'sua' && meta.ma_dong ? 'sua' : 'them';
+        let qtKey = op === 'sua' ? String(meta.ma_dong) : nextQtKey(L0.u);
+        let qIdx = op === 'sua' ? L0.u.data.QT.findIndex(x => x && String(x['Mã dòng'] || '') === qtKey && String(x['Mã NV'] || '').toUpperCase() === maUp) : -1;
+        if (op === 'sua' && qIdx < 0) return bad(`Không tìm thấy mục học vấn ${qtKey} để cập nhật.`, 404);
+
+        const baseRow = qIdx >= 0 ? L0.u.data.QT[qIdx] : {
+          'Mã dòng': qtKey,
+          'Mã NV': origKey,
+          'Họ và tên': curE['Họ và tên'] || origKey,
+          'Loại quá trình': 'Học vấn',
+          'Từ tháng': '',
+          'Đến tháng': '',
+          'Nội dung': '',
+          'Nơi': '',
+          'Ghi chú': '',
+          'Trình độ': '',
+          'Chuyên ngành': '',
+          'Ngày hết hạn': ''
+        };
+        const qtPatch = { 'Mã dòng': qtKey, 'Mã NV': origKey, 'Họ và tên': curE['Họ và tên'] || origKey, 'Loại quá trình': 'Học vấn' };
+        for (const fld of keys) qtPatch[fld] = rawChanges[fld].new;
+
+        const prevQtOvr = (L0.u.ovr.QT[qtKey] && !L0.u.ovr.QT[qtKey].del && L0.u.ovr.QT[qtKey].row) || {};
+        const mergedQtRow = Object.assign({}, baseRow, qtPatch);
+        L0.u.ovr.QT[qtKey] = { row: Object.assign({}, prevQtOvr, mergedQtRow), at: vnNow };
+        if (qIdx >= 0) L0.u.data.QT[qIdx] = mergedQtRow;
+        else L0.u.data.QT.push(mergedQtRow);
+
+        // If degree is higher than current NV Trình độ (or NV Trình độ is empty), sync NV Trình độ too
+        const newTd = mergedQtRow['Trình độ'] || '';
+        const newBac = qtBac(newTd || mergedQtRow['Nội dung'] || '');
+        const curBac = qtBac(curE['Trình độ'] || '');
+        if (newBac && (!curE['Trình độ'] || !curBac || newBac[1] > curBac[1])) {
+          if (!L0.u.ovr.NV || typeof L0.u.ovr.NV !== 'object') L0.u.ovr.NV = {};
+          const prevNvOvr = (L0.u.ovr.NV[origKey] && !L0.u.ovr.NV[origKey].del && L0.u.ovr.NV[origKey].row) || {};
+          const tdVal = newTd || newBac[2];
+          L0.u.ovr.NV[origKey] = { row: Object.assign({}, prevNvOvr, { 'Trình độ': tdVal }), at: vnNow };
+          updatedE = Object.assign({}, curE, { 'Trình độ': tdVal });
+          L0.u.data.NV[idx] = updatedE;
+        }
+
+        chSummary = `${op === 'sua' ? 'sửa' : 'thêm'} quá trình Học vấn (${qtKey}): ${mergedQtRow['Nội dung'] || ''}${mergedQtRow['Nơi'] ? ' – ' + mergedQtRow['Nơi'] : ''}`;
+        L0.u.chlog.unshift({
+          at: vnNow,
+          t: 'QT',
+          k: qtKey,
+          txt: `${curE['Họ và tên'] || origKey} (NV tự cập nhật, ${U.ten || U.ma} duyệt) – ${chSummary}`
+        });
+      } else {
+        const patch = {};
+        for (const fld of keys) patch[fld] = rawChanges[fld].new;
+
+        if (patch['Số CCCD/Mã số thuế']) {
+          const cccd = String(patch['Số CCCD/Mã số thuế']).replace(/\s+/g, '');
+          const dup = L0.u.data.NV.some(x => String((x && x['Mã NV']) || '').toUpperCase() !== maUp && String((x && x['Số CCCD/Mã số thuế']) || '').replace(/\s+/g, '') === cccd);
+          if (dup) return bad('Số CCCD mới bị trùng với một hồ sơ khác trong công ty.', 409);
+        }
+
+        if (!L0.u.ovr.NV || typeof L0.u.ovr.NV !== 'object') L0.u.ovr.NV = {};
+        const prevOvr = (L0.u.ovr.NV[origKey] && !L0.u.ovr.NV[origKey].del && L0.u.ovr.NV[origKey].row) || {};
+        L0.u.ovr.NV[origKey] = { row: Object.assign({}, prevOvr, patch), at: vnNow };
+        updatedE = Object.assign({}, curE, patch);
+        L0.u.data.NV[idx] = updatedE;
+        if (patch['Họ và tên']) patchNameChanged = patch['Họ và tên'];
+
+        chSummary = keys.map(fld => {
+          const f = FIELD_MAP[fld];
+          if (f && f.sens) return fld.toLowerCase();
+          const nv = patch[fld];
+          return `${fld.toLowerCase()}: ${nv === '' || nv == null ? 'bỏ trống' : (f && f.type === 'date' ? vnDate(nv) : nv)}`;
+        }).join(', ');
+        L0.u.chlog.unshift({
+          at: vnNow,
+          t: 'NV',
+          k: origKey,
+          txt: `${updatedE['Họ và tên'] || origKey} (NV tự cập nhật, ${U.ten || U.ma} duyệt) – ${chSummary}`
+        });
+      }
+
       if (L0.u.chlog.length > 300) L0.u.chlog.length = 300;
-
       await saveUnitKv(db, L0, k, (U.ten || U.ma || 'quantri') + ' (duyệt HS)', now, helpers.gzipB64);
 
-      // Keep ho_so and nv tables in sync immediately for Employee App
       const syncSt = [];
-      const hsRow = await db.prepare('SELECT du_lieu FROM ho_so WHERE ma = ?').bind(maUp).first();
-      if (hsRow && hsRow.du_lieu) {
-        try {
-          const hs = JSON.parse(hsRow.du_lieu);
-          if (updatedE['Họ và tên']) hs.ten = updatedE['Họ và tên'];
-          hs.info = buildHoSoInfo(updatedE);
-          syncSt.push(db.prepare('UPDATE ho_so SET du_lieu = ?, at = ? WHERE ma = ?').bind(JSON.stringify(hs), now, maUp));
-        } catch { }
-      }
-      if (patch['Họ và tên']) {
-        syncSt.push(db.prepare('UPDATE nv SET ten = ? WHERE ma = ?').bind(patch['Họ và tên'], maUp));
+      if (loai === 'ho_so') {
+        const hsRow = await db.prepare('SELECT du_lieu FROM ho_so WHERE ma = ?').bind(maUp).first();
+        if (hsRow && hsRow.du_lieu) {
+          try {
+            const hs = JSON.parse(hsRow.du_lieu);
+            if (updatedE['Họ và tên']) hs.ten = updatedE['Họ và tên'];
+            hs.info = buildHoSoInfo(updatedE);
+            syncSt.push(db.prepare('UPDATE ho_so SET du_lieu = ?, at = ? WHERE ma = ?').bind(JSON.stringify(hs), now, maUp));
+          } catch { }
+        }
+        if (patchNameChanged) {
+          syncSt.push(db.prepare('UPDATE nv SET ten = ? WHERE ma = ?').bind(patchNameChanged, maUp));
+        }
       }
 
       const masked = maskChanges(rawChanges);
       syncSt.push(
         db.prepare("UPDATE ext_hs_yc SET trang_thai = 'Đã duyệt', duyet_ma = ?, duyet_ten = ?, duyet_at = ?, cap_nhat = ? WHERE id = ? AND trang_thai = 'Chờ duyệt'")
           .bind(U.ma || 'quantri', U.ten || 'Quản trị', now, now, id),
-        db.prepare('INSERT INTO ext_hs_log (yc_id, ma, ten, uid, pb, hanh_dong, thay_doi, ghi_chu, nguoi_ma, nguoi_ten, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-          .bind(id, maUp, updatedE['Họ và tên'] || yc.ten, yc.uid, yc.pb, 'duyet', JSON.stringify(masked), yc.ghi_chu || '', U.ma || 'quantri', U.ten || 'Quản trị', now)
+        db.prepare('INSERT INTO ext_hs_log (yc_id, ma, ten, uid, pb, loai, hanh_dong, thay_doi, ghi_chu, nguoi_ma, nguoi_ten, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(id, maUp, updatedE['Họ và tên'] || yc.ten, yc.uid, yc.pb, loai, 'duyet', JSON.stringify(masked), yc.ghi_chu || '', U.ma || 'quantri', U.ten || 'Quản trị', now)
       );
       await db.batch(syncSt);
-      await helpers.qtLog(db, U, 'duyệt cập nhật hồ sơ', `${maUp} (${id})`, chSummary.slice(0, 180));
+      await helpers.qtLog(db, U, loai === 'hoc_van' ? 'duyệt cập nhật học vấn' : 'duyệt cập nhật hồ sơ', `${maUp} (${id})`, chSummary.slice(0, 180));
 
-      return json({ ok: true });
+      return json({ ok: true, ver });
     }
 
     if (p === '/api/ext/hs-tu-choi' && req.method === 'POST') {
@@ -623,16 +882,17 @@ export async function extFetch(req, env, url, helpers) {
       if (!QS.unitOk(yc.uid)) return bad('Tài khoản không được giao công ty này.', 403);
       if (yc.trang_thai !== 'Chờ duyệt') return bad('Yêu cầu này đã được xử lý trước đó.', 409);
 
+      const loai = yc.loai || 'ho_so';
       const masked = maskChanges(parseJson(yc.thay_doi, {}));
       const logNote = lyDo ? `Từ chối: ${lyDo}` : 'Từ chối yêu cầu';
       await db.batch([
         db.prepare("UPDATE ext_hs_yc SET trang_thai = 'Từ chối', ly_do_tc = ?, duyet_ma = ?, duyet_ten = ?, duyet_at = ?, cap_nhat = ? WHERE id = ? AND trang_thai = 'Chờ duyệt'")
           .bind(lyDo, U.ma || 'quantri', U.ten || 'Quản trị', now, now, id),
-        db.prepare('INSERT INTO ext_hs_log (yc_id, ma, ten, uid, pb, hanh_dong, thay_doi, ghi_chu, nguoi_ma, nguoi_ten, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-          .bind(id, yc.ma, yc.ten, yc.uid, yc.pb, 'tu_choi', JSON.stringify(masked), logNote, U.ma || 'quantri', U.ten || 'Quản trị', now)
+        db.prepare('INSERT INTO ext_hs_log (yc_id, ma, ten, uid, pb, loai, hanh_dong, thay_doi, ghi_chu, nguoi_ma, nguoi_ten, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(id, yc.ma, yc.ten, yc.uid, yc.pb, loai, 'tu_choi', JSON.stringify(masked), logNote, U.ma || 'quantri', U.ten || 'Quản trị', now)
       ]);
-      await helpers.qtLog(db, U, 'từ chối cập nhật hồ sơ', `${yc.ma} (${id})`, lyDo || 'không ghi lý do');
-      return json({ ok: true });
+      await helpers.qtLog(db, U, loai === 'hoc_van' ? 'từ chối cập nhật học vấn' : 'từ chối cập nhật hồ sơ', `${yc.ma} (${id})`, lyDo || 'không ghi lý do');
+      return json({ ok: true, ver });
     }
 
     return bad('Không có API này.', 404);

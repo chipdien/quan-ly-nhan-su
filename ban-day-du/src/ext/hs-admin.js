@@ -31,6 +31,10 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
     '.ext-p-duyet{background:#DCFCE7;color:#166534}',
     '.ext-p-tuchoi{background:#FEE2E2;color:#991B1B}',
     '.ext-p-huy{background:#F1F5F9;color:#475569}',
+    '.ext-type{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;margin-left:6px}',
+    '.ext-t-hs{background:#E0F2FE;color:#0369A1}',
+    '.ext-t-hv{background:#EDE9FE;color:#5B21B6}',
+    '.ext-ver{font-size:12px;color:var(--muted,#64748b);font-weight:600;margin-left:8px}',
     '.ext-flt{display:flex;gap:8px;flex-wrap:wrap;align-items:center}',
     '.ext-flt input,.ext-flt select{padding:6px 10px;border-radius:10px;border:1px solid var(--line,#cbd5e1);font:inherit;font-size:13px;background:var(--card,#fff);color:inherit}',
     '.ext-err{padding:10px 12px;border-radius:10px;background:#FEE2E2;color:#991B1B;font-size:13px}',
@@ -38,7 +42,31 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
   ].join('\n');
   document.head.appendChild(style);
 
-  var state = { tab: 'cho', q: '', act: '', showSens: false, count: 0, allowed: false, approvedAny: false };
+  var state = { tab: 'cho', q: '', act: '', showSens: false, count: 0, allowed: false, approvedAny: false, ver: '' };
+
+  function updateBrandVer() {
+    var v = (window.QTT_SV && window.QTT_SV.ext_v) || state.ver;
+    if (!v) return;
+    var sub = document.getElementById('brSub');
+    if (sub && sub.textContent) {
+      var cur = sub.textContent;
+      if (cur.indexOf('bản ') >= 0) sub.textContent = cur.replace(/bản\s+\S+/, 'bản ' + v);
+      else if (cur.indexOf(v) < 0) sub.textContent = cur + ' · ' + v;
+    }
+    var mver = document.getElementById('ext-hs-ver');
+    if (mver) mver.textContent = 'Phiên bản ' + v;
+  }
+
+  function typePillHtml(loai, ch) {
+    var m = ch && ch._meta;
+    if (loai === 'hoc_van' || (m && m.loai === 'hoc_van')) {
+      var txt = 'Học vấn';
+      if (m && m.op === 'them') txt = 'Học vấn · Thêm mới';
+      else if (m && m.ma_dong) txt = 'Học vấn · Sửa ' + m.ma_dong;
+      return '<span class="ext-type ext-t-hv">' + esc(txt) + '</span>';
+    }
+    return '<span class="ext-type ext-t-hs">Hồ sơ</span>';
+  }
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -109,6 +137,8 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
       }
       state.allowed = true;
       state.count = j.pending_count || 0;
+      if (j.ver) state.ver = j.ver;
+      updateBrandVer();
       ensureButton();
     }).catch(function () { });
   }
@@ -136,6 +166,8 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
         return;
       }
       state.count = j.pending_count || 0;
+      if (j.ver) state.ver = j.ver;
+      updateBrandVer();
       ensureButton();
       var tabCho = document.getElementById('ext-t-cho');
       if (tabCho) tabCho.textContent = 'Chờ duyệt (' + state.count + ')';
@@ -155,9 +187,9 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
         } else {
           h += reqs.map(function (r) {
             var ch = (state.showSens && r.thay_doi_raw) ? r.thay_doi_raw : r.thay_doi;
-            var keys = Object.keys(ch || {});
+            var keys = Object.keys(ch || {}).filter(function (k) { return k !== '_meta'; });
             return '<div class="ext-req" data-yc="' + esc(r.id) + '">' +
-              '<div class="ext-req-hd"><div><b>' + esc(r.ten || r.ma) + '</b> <span class="ext-req-meta">(' + esc(r.ma) + (r.pb ? ' · ' + esc(r.pb) : '') + (r.cty ? ' · ' + esc(r.cty) : '') + ')</span>' +
+              '<div class="ext-req-hd"><div><b>' + esc(r.ten || r.ma) + '</b> <span class="ext-req-meta">(' + esc(r.ma) + (r.pb ? ' · ' + esc(r.pb) : '') + (r.cty ? ' · ' + esc(r.cty) : '') + ')</span>' + typePillHtml(r.loai, ch) +
               '<div class="ext-req-meta">Gửi lúc ' + esc(fmtTs(r.tao)) + '</div></div>' + pillHtml(r.trang_thai) + '</div>' +
               (r.ghi_chu ? '<div style="font-size:13px;margin-bottom:6px"><b>Ghi chú nhân viên:</b> ' + esc(r.ghi_chu) + '</div>' : '') +
               '<table class="ext-tbl"><thead><tr><th>Trường thông tin</th><th>Hiện tại</th><th>Đề xuất mới</th></tr></thead><tbody>' +
@@ -183,9 +215,9 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
         } else {
           h += hist.map(function (it) {
             var ch = it.thay_doi || {};
-            var keys = Object.keys(ch);
+            var keys = Object.keys(ch).filter(function (k) { return k !== '_meta'; });
             return '<div class="ext-req">' +
-              '<div class="ext-req-hd"><div><b>' + esc(it.ten || it.ma) + '</b> <span class="ext-req-meta">(' + esc(it.ma) + (it.pb ? ' · ' + esc(it.pb) : '') + ')</span>' +
+              '<div class="ext-req-hd"><div><b>' + esc(it.ten || it.ma) + '</b> <span class="ext-req-meta">(' + esc(it.ma) + (it.pb ? ' · ' + esc(it.pb) : '') + ')</span>' + typePillHtml(it.loai, ch) +
               '<div class="ext-req-meta">' + esc(fmtTs(it.at)) + (it.nguoi_ten ? ' · Thực hiện: ' + esc(it.nguoi_ten) : '') + '</div></div>' + pillHtml(it.hanh_dong) + '</div>' +
               (it.ghi_chu ? '<div style="font-size:13px;margin-bottom:6px">' + esc(it.ghi_chu) + '</div>' : '') +
               '<table class="ext-tbl"><thead><tr><th>Trường thông tin</th><th>Giá trị cũ</th><th>Giá trị mới</th></tr></thead><tbody>' +
@@ -258,8 +290,9 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
     if (document.getElementById('ext-hs-ov')) return;
     var ov = document.createElement('div');
     ov.id = 'ext-hs-ov';
+    var v = (window.QTT_SV && window.QTT_SV.ext_v) || state.ver;
     ov.innerHTML = '<div id="ext-hs-dlg" role="dialog" aria-modal="true">' +
-      '<div id="ext-hs-hd"><h3>Phê duyệt & Lịch sử thay đổi hồ sơ nhân viên</h3><button type="button" class="btn btn-sm" id="ext-hs-close">Đóng</button></div>' +
+      '<div id="ext-hs-hd"><div><h3>Phê duyệt & Lịch sử thay đổi hồ sơ nhân viên</h3><span class="ext-ver" id="ext-hs-ver">' + (v ? 'Phiên bản ' + esc(v) : '') + '</span></div><button type="button" class="btn btn-sm" id="ext-hs-close">Đóng</button></div>' +
       '<div id="ext-hs-tabs"><button type="button" class="ext-tab' + (state.tab === 'cho' ? ' on' : '') + '" id="ext-t-cho">Chờ duyệt (' + state.count + ')</button><button type="button" class="ext-tab' + (state.tab === 'hist' ? ' on' : '') + '" id="ext-t-hist">Lịch sử thay đổi</button></div>' +
       '<div id="ext-hs-bd"></div></div>';
     document.body.appendChild(ov);
@@ -281,6 +314,7 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
   }
 
   function init() {
+    updateBrandVer();
     if (!document.querySelector('.top-tools')) return;
     refreshCount();
     setInterval(function () {

@@ -28,6 +28,15 @@ export const EXT_APP_JS = String.raw`;(function () {
     '.ext-hist-it:first-child{padding-top:0;border-top:0}',
     '.ext-hist-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px}',
     '.ext-hist-meta{font-size:12.5px;color:var(--mmut,var(--text-muted,#64748b))}',
+    '.ext-hs-type{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700}',
+    '.ext-tp-hs{background:#E0F2FE;color:#0369A1}',
+    '.ext-tp-hv{background:#EDE9FE;color:#5B21B6}',
+    '.ext-hv-it{padding:11px 0;border-top:1px solid var(--mline,rgba(0,0,0,.08));display:flex;align-items:flex-start;justify-content:space-between;gap:10px}',
+    '.ext-hv-it:first-child{padding-top:0;border-top:0}',
+    '.ext-hv-body{flex:1;min-width:0;font-size:13.5px;line-height:1.45}',
+    '.ext-hv-title{font-weight:700;font-size:14px}',
+    '.ext-hv-sub{font-size:12.5px;color:var(--mmut,var(--text-muted,#64748b));margin-top:2px}',
+    '.ext-hv-fixed{padding:10px 12px;border-radius:12px;border:1px solid var(--mline,#cbd5e1);background:rgba(148,163,184,.12);font-size:14px;font-weight:600}',
     '.ext-hs-err{margin-top:10px;padding:10px 12px;border-radius:12px;background:#FEE2E2;color:#991B1B;font-size:13.5px}',
     '.ext-hs-ok{margin-top:10px;padding:10px 12px;border-radius:12px;background:#DCFCE7;color:#166534;font-size:13.5px}'
   ].join('\n');
@@ -70,8 +79,23 @@ export const EXT_APP_JS = String.raw`;(function () {
     });
   }
 
+  function typeLabel(loai, changes) {
+    var m = changes && changes._meta;
+    if (loai === 'hoc_van' || (m && m.loai === 'hoc_van')) {
+      if (m && m.op === 'them') return 'Học vấn · Thêm mới';
+      if (m && m.ma_dong) return 'Học vấn · Sửa ' + m.ma_dong;
+      return 'Học vấn';
+    }
+    return 'Hồ sơ';
+  }
+
+  function typeBadgeHtml(loai, changes) {
+    var isHv = loai === 'hoc_van' || (changes && changes._meta && changes._meta.loai === 'hoc_van');
+    return '<span class="ext-hs-type ' + (isHv ? 'ext-tp-hv' : 'ext-tp-hs') + '">' + esc(typeLabel(loai, changes)) + '</span>';
+  }
+
   function diffHtml(changes) {
-    var keys = Object.keys(changes || {});
+    var keys = Object.keys(changes || {}).filter(function (k) { return k !== '_meta'; });
     if (!keys.length) return '';
     return '<div class="ext-diff">' + keys.map(function (k) {
       var c = changes[k] || {};
@@ -157,10 +181,119 @@ export const EXT_APP_JS = String.raw`;(function () {
         btn.disabled = true;
         btn.textContent = 'Đang gửi…';
         if (msg) msg.innerHTML = '';
-        apiJson('/api/ext/hs-gui', { data: payload, ghi_chu: note }).then(function (res) {
+        apiJson('/api/ext/hs-gui', { loai: 'ho_so', data: payload, ghi_chu: note }).then(function (res) {
           if (!res.ok) {
             btn.disabled = false;
             btn.textContent = 'Gửi yêu cầu phê duyệt';
+            if (msg) msg.innerHTML = '<div class="ext-hs-err">' + esc(res.loi || 'Không gửi được yêu cầu.') + '</div>';
+            return;
+          }
+          closeSheet();
+          loadAndRender(true);
+        });
+      };
+    }
+  }
+
+  function openHocVanSheet(d, item) {
+    var sh = document.getElementById('sheet');
+    var shT = document.getElementById('sh-t');
+    var shB = document.getElementById('sh-b');
+    if (!sh || !shT || !shB || !d) return;
+
+    var fields = (d.hv_fields && d.hv_fields.length) ? d.hv_fields : [
+      { key: 'Loại quá trình', label: 'Loại quá trình', type: 'fixed', value: 'Học vấn' },
+      { key: 'Từ tháng', label: 'Từ tháng (mm/yyyy)', type: 'ym', max: 7, placeholder: 'VD: 09/2018' },
+      { key: 'Đến tháng', label: 'Đến tháng (mm/yyyy)', type: 'ym', max: 7, placeholder: 'VD: 06/2022' },
+      { key: 'Nơi', label: 'Nơi (Trường học)', type: 'text', max: 160, placeholder: 'VD: Trường Đại học Bách khoa Hà Nội' },
+      { key: 'Trình độ', label: 'Trình độ', type: 'select', options: ['Tiến sĩ', 'Thạc sĩ', 'Đại học', 'Cao đẳng', 'Trung cấp', 'Sơ cấp', 'THPT'] },
+      { key: 'Chuyên ngành', label: 'Chuyên ngành', type: 'text', max: 120, placeholder: 'VD: Công nghệ thông tin' },
+      { key: 'Nội dung', label: 'Nội dung', type: 'text', req: true, max: 200, placeholder: 'VD: Cử nhân Công nghệ thông tin' },
+      { key: 'Ghi chú', label: 'Ghi chú', type: 'text', max: 300, placeholder: 'Tùy chọn' }
+    ];
+
+    var valMap = item ? {
+      'Loại quá trình': 'Học vấn',
+      'Từ tháng': item.tu_thang || '',
+      'Đến tháng': item.den_thang || '',
+      'Nơi': item.noi || '',
+      'Trình độ': item.trinh_do || '',
+      'Chuyên ngành': item.chuyen_nganh || '',
+      'Nội dung': item.noi_dung || '',
+      'Ghi chú': item.ghi_chu || ''
+    } : { 'Loại quá trình': 'Học vấn' };
+
+    var html = '<form id="ext-hv-form" class="nvx-form" autocomplete="off">';
+    html += '<p class="nvx-note" style="margin:0 0 10px">' +
+      (item ? 'Chỉnh sửa quá trình học vấn (' + esc(item.ma_dong) + '). ' : 'Thêm mới quá trình học vấn vào hồ sơ của bạn. ') +
+      'Yêu cầu sẽ được chuyển tới Nhân sự phê duyệt trước khi cập nhật chính thức.</p>';
+
+    fields.forEach(function (f) {
+      var val = valMap[f.key] != null ? String(valMap[f.key]) : '';
+      html += '<div class="ext-fld"><label for="ext_hv_' + esc(f.key) + '">' + esc(f.label) + (f.req ? ' *' : '') + '</label>';
+      if (f.type === 'fixed') {
+        html += '<div class="ext-hv-fixed">' + esc(f.value || 'Học vấn') + '</div>';
+      } else if (f.type === 'select') {
+        var opts = (f.options || []).slice();
+        if (val && opts.indexOf(val) < 0) opts.unshift(val);
+        html += '<select id="ext_hv_' + esc(f.key) + '" data-hvk="' + esc(f.key) + '"><option value="">-- Chọn --</option>' +
+          opts.map(function (o) {
+            return '<option value="' + esc(o) + '"' + (val === o ? ' selected' : '') + '>' + esc(o) + '</option>';
+          }).join('') + '</select>';
+      } else {
+        html += '<input id="ext_hv_' + esc(f.key) + '" data-hvk="' + esc(f.key) + '" type="text" value="' + esc(val) + '"' +
+          (f.max ? ' maxlength="' + f.max + '"' : '') +
+          (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') +
+          (f.type === 'ym' ? ' data-ym="1"' : '') +
+          (f.req ? ' required' : '') + '>';
+      }
+      html += '</div>';
+    });
+
+    html += '<div class="ext-fgrp"><div class="ext-fld"><label for="ext_hv_note">Ghi chú / Lý do gửi phê duyệt</label><textarea id="ext_hv_note" rows="2" maxlength="300" placeholder="VD: Bổ sung bằng Thạc sĩ vừa tốt nghiệp..."></textarea></div></div>';
+    html += '<div id="ext-hv-msg"></div>';
+    html += '<button type="submit" class="btn pri full" id="ext-hv-sub" style="margin-top:8px">Gửi phê duyệt học vấn</button>';
+    html += '</form>';
+
+    shT.textContent = item ? 'Cập nhật quá trình học vấn' : 'Thêm quá trình học vấn';
+    shB.innerHTML = html;
+    sh.classList.remove('full');
+    sh.hidden = false;
+    requestAnimationFrame(function () { sh.classList.add('on'); });
+
+    var form = document.getElementById('ext-hv-form');
+    if (form) {
+      form.querySelectorAll('[data-ym="1"]').forEach(function (inp) {
+        inp.addEventListener('blur', function () {
+          var v = String(inp.value || '').trim();
+          if (/^\d{6}$/.test(v)) inp.value = v.slice(0, 2) + '/' + v.slice(2);
+        });
+      });
+      form.onsubmit = function (ev) {
+        ev.preventDefault();
+        var btn = document.getElementById('ext-hv-sub');
+        var msg = document.getElementById('ext-hv-msg');
+        var payload = { 'Loại quá trình': 'Học vấn' };
+        form.querySelectorAll('[data-hvk]').forEach(function (el) {
+          payload[el.getAttribute('data-hvk')] = el.value;
+        });
+        var note = (document.getElementById('ext_hv_note') || {}).value || '';
+        if (!String(payload['Nội dung'] || '').trim()) {
+          if (msg) msg.innerHTML = '<div class="ext-hs-err">Vui lòng nhập Nội dung (bắt buộc).</div>';
+          return;
+        }
+        btn.disabled = true;
+        btn.textContent = 'Đang gửi…';
+        if (msg) msg.innerHTML = '';
+        apiJson('/api/ext/hs-gui', {
+          loai: 'hoc_van',
+          ma_dong: item ? item.ma_dong : '',
+          data: payload,
+          ghi_chu: note
+        }).then(function (res) {
+          if (!res.ok) {
+            btn.disabled = false;
+            btn.textContent = 'Gửi phê duyệt học vấn';
             if (msg) msg.innerHTML = '<div class="ext-hs-err">' + esc(res.loi || 'Không gửi được yêu cầu.') + '</div>';
             return;
           }
@@ -181,20 +314,56 @@ export const EXT_APP_JS = String.raw`;(function () {
       return;
     }
 
+    var pendings = d.pendings || (d.pending ? [d.pending] : []);
+    var hasPendingHoSo = pendings.some(function (p) { return !p.loai || p.loai === 'ho_so'; });
+    var pendingHvMap = {};
+    pendings.forEach(function (p) {
+      var m = p.thay_doi && p.thay_doi._meta;
+      if (p.loai === 'hoc_van' && m && m.ma_dong) pendingHvMap[m.ma_dong] = true;
+    });
+
     var h = '';
-    if (d.pending) {
-      var p = d.pending;
-      h += '<div class="nvx-sec">Yêu cầu đang chờ duyệt</div>';
-      h += '<section class="nvx-card">';
-      h += '<div class="ext-hs-top"><b>Đã gửi lúc ' + esc(fmtTs(p.tao)) + '</b><span class="ext-hs-badge ext-st-cho">Chờ phê duyệt</span></div>';
-      if (p.ghi_chu) h += '<p class="nvx-note" style="margin:6px 0 0">Ghi chú: ' + esc(p.ghi_chu) + '</p>';
-      h += diffHtml(p.thay_doi);
-      h += '<div style="margin-top:12px"><button type="button" class="btn full" id="ext-hs-cancel" data-id="' + esc(p.id) + '">Hủy yêu cầu đang chờ</button></div>';
-      h += '<div id="ext-hs-pmsg"></div>';
-      h += '</section>';
-    } else {
+    if (pendings.length) {
+      h += '<div class="nvx-sec">Yêu cầu đang chờ duyệt (' + pendings.length + ')</div>';
+      pendings.forEach(function (p) {
+        h += '<section class="nvx-card" style="margin-bottom:8px">';
+        h += '<div class="ext-hs-top"><div><b>Đã gửi lúc ' + esc(fmtTs(p.tao)) + '</b><div style="margin-top:4px">' + typeBadgeHtml(p.loai, p.thay_doi) + '</div></div><span class="ext-hs-badge ext-st-cho">Chờ phê duyệt</span></div>';
+        if (p.ghi_chu) h += '<p class="nvx-note" style="margin:6px 0 0">Ghi chú: ' + esc(p.ghi_chu) + '</p>';
+        h += diffHtml(p.thay_doi);
+        h += '<div style="margin-top:12px"><button type="button" class="btn full ext-hs-cancel-btn" data-id="' + esc(p.id) + '">Hủy yêu cầu đang chờ</button></div>';
+        h += '<div class="ext-hs-pmsg" data-pmsg="' + esc(p.id) + '"></div>';
+        h += '</section>';
+      });
+    }
+
+    if (!hasPendingHoSo) {
       h += '<section class="nvx-card"><div class="ext-hs-top"><div><b>Tự cập nhật hồ sơ</b><div class="ext-hist-meta">Thay đổi sẽ được cập nhật chính thức sau khi Nhân sự phê duyệt</div></div><button type="button" class="btn pri" id="ext-hs-open">Cập nhật hồ sơ</button></div></section>';
     }
+
+    var hvList = d.hoc_van || [];
+    h += '<div class="nvx-sec">Trình độ học vấn</div>';
+    h += '<section class="nvx-card">';
+    h += '<div class="ext-hs-top" style="margin-bottom:10px"><div><b>Quá trình học vấn (' + hvList.length + ')</b><div class="ext-hist-meta">Bổ sung hoặc chỉnh sửa bằng cấp, trường học, chuyên ngành</div></div><button type="button" class="btn" id="ext-hv-add">+ Thêm học vấn</button></div>';
+    if (!hvList.length) {
+      h += '<p class="nvx-note" style="margin:0">Chưa có quá trình học vấn nào được ghi nhận.</p>';
+    } else {
+      h += hvList.map(function (hv) {
+        var range = [hv.tu_thang, hv.den_thang].filter(Boolean).join(' – ');
+        var title = [hv.trinh_do, hv.noi_dung].filter(Boolean).join(' · ') || hv.ma_dong;
+        var sub = [hv.noi, hv.chuyen_nganh, range].filter(Boolean).join(' · ');
+        return '<div class="ext-hv-it">' +
+          '<div class="ext-hv-body">' +
+          '<div class="ext-hv-title">' + esc(title) + '</div>' +
+          (sub ? '<div class="ext-hv-sub">' + esc(sub) + '</div>' : '') +
+          (hv.ghi_chu ? '<div class="ext-hv-sub">Ghi chú: ' + esc(hv.ghi_chu) + '</div>' : '') +
+          '</div>' +
+          (pendingHvMap[hv.ma_dong]
+            ? '<span class="ext-hs-badge ext-st-cho">Đang chờ duyệt</span>'
+            : '<button type="button" class="btn" data-ext-hv-edit="' + esc(hv.ma_dong) + '">Sửa</button>') +
+          '</div>';
+      }).join('');
+    }
+    h += '</section>';
 
     h += '<div class="nvx-sec">Lịch sử thay đổi hồ sơ</div>';
     h += '<section class="nvx-card">';
@@ -203,7 +372,7 @@ export const EXT_APP_JS = String.raw`;(function () {
     } else {
       h += (d.history || []).map(function (it) {
         return '<div class="ext-hist-it">' +
-          '<div class="ext-hist-hd"><span class="ext-hs-badge ' + stClass(it.hanh_dong) + '">' + esc(actLabel(it.hanh_dong)) + '</span><span class="ext-hist-meta">' + esc(fmtTs(it.at)) + (it.nguoi_ten ? ' · ' + esc(it.nguoi_ten) : '') + '</span></div>' +
+          '<div class="ext-hist-hd"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="ext-hs-badge ' + stClass(it.hanh_dong) + '">' + esc(actLabel(it.hanh_dong)) + '</span>' + typeBadgeHtml(it.loai, it.thay_doi) + '</div><span class="ext-hist-meta">' + esc(fmtTs(it.at)) + (it.nguoi_ten ? ' · ' + esc(it.nguoi_ten) : '') + '</span></div>' +
           (it.ghi_chu ? '<div style="font-size:13px;margin:4px 0">Ghi chú: ' + esc(it.ghi_chu) + '</div>' : '') +
           diffHtml(it.thay_doi) +
           '</div>';
@@ -216,24 +385,35 @@ export const EXT_APP_JS = String.raw`;(function () {
     var openBtn = document.getElementById('ext-hs-open');
     if (openBtn) openBtn.onclick = function () { openEditSheet(d); };
 
-    var cancelBtn = document.getElementById('ext-hs-cancel');
-    if (cancelBtn) {
+    var addHvBtn = document.getElementById('ext-hv-add');
+    if (addHvBtn) addHvBtn.onclick = function () { openHocVanSheet(d, null); };
+
+    host.querySelectorAll('[data-ext-hv-edit]').forEach(function (eb) {
+      eb.onclick = function () {
+        var md = eb.getAttribute('data-ext-hv-edit');
+        var found = hvList.filter(function (x) { return x.ma_dong === md; })[0] || null;
+        if (found) openHocVanSheet(d, found);
+      };
+    });
+
+    host.querySelectorAll('.ext-hs-cancel-btn').forEach(function (cancelBtn) {
       cancelBtn.onclick = function () {
-        if (!window.confirm('Bạn muốn hủy yêu cầu cập nhật hồ sơ đang chờ duyệt này?')) return;
+        if (!window.confirm('Bạn muốn hủy yêu cầu đang chờ duyệt này?')) return;
+        var yid = cancelBtn.getAttribute('data-id');
         cancelBtn.disabled = true;
         cancelBtn.textContent = 'Đang hủy…';
-        apiJson('/api/ext/hs-huy', { id: cancelBtn.getAttribute('data-id') }).then(function (res) {
+        apiJson('/api/ext/hs-huy', { id: yid }).then(function (res) {
           if (!res.ok) {
             cancelBtn.disabled = false;
             cancelBtn.textContent = 'Hủy yêu cầu đang chờ';
-            var pm = document.getElementById('ext-hs-pmsg');
+            var pm = host.querySelector('[data-pmsg="' + yid + '"]');
             if (pm) pm.innerHTML = '<div class="ext-hs-err">' + esc(res.loi || 'Không hủy được.') + '</div>';
             return;
           }
           loadAndRender(true);
         });
       };
-    }
+    });
   }
 
   function ensureHost() {
@@ -257,7 +437,8 @@ export const EXT_APP_JS = String.raw`;(function () {
   function decorateMenu() {
     var hsBtn = document.querySelector('#app button[data-sub="hs"] .tx small');
     if (!hsBtn || !state.data || !state.data.ok) return;
-    if (state.data.pending && hsBtn.textContent.indexOf('Chờ duyệt') < 0) {
+    var hasP = (state.data.pendings && state.data.pendings.length) || state.data.pending;
+    if (hasP && hsBtn.textContent.indexOf('Chờ duyệt') < 0) {
       hsBtn.innerHTML = 'Thông tin, giấy tờ đã nộp · <b style="color:#B45309">Đang chờ duyệt cập nhật</b>';
     }
   }
