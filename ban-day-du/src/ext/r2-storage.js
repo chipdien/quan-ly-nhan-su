@@ -435,7 +435,7 @@ export async function handleR2Routes(req, env, url, helpers) {
     if (!QS.sys) return helpers.bad('Chỉ Quản trị hệ thống mới được thao tác lưu trữ R2.', 403);
 
     if (p === '/api/ext/r2-status' && req.method === 'GET') {
-      const stats = await collectR2Stats(db);
+      const stats = await collectR2Stats(db, r2);
       return helpers.json({ ok: true, r2_enabled: true, stats });
     }
     if (p === '/api/ext/r2-migrate' && req.method === 'POST') {
@@ -446,7 +446,7 @@ export async function handleR2Routes(req, env, url, helpers) {
       if (res.moved > 0) {
         await helpers.qtLog(db, U, 'chuyển dữ liệu D1 → R2', loai, `${res.moved} mục (~${Math.round(res.bytes / 1024)} KB)`);
       }
-      const stats = await collectR2Stats(db);
+      const stats = await collectR2Stats(db, r2);
       return helpers.json({ ok: true, ...res, stats });
     }
     return helpers.bad('Phương thức không hợp lệ.', 405);
@@ -470,31 +470,51 @@ export async function handleR2StatusNoBinding(req, env, url, helpers) {
   return helpers.bad('Chưa gắn binding R2 (env.R2) trên máy chủ.', 400);
 }
 
-export async function collectR2Stats(db) {
+async function r2PrefixBytes(r2, prefix) {
+  if (!r2 || typeof r2.list !== 'function') return 0;
+  let total = 0;
+  let cursor;
+  do {
+    const res = await r2.list({ prefix, limit: 1000, cursor });
+    for (const o of (res && res.objects) || []) total += Number(o.size) || 0;
+    cursor = res && res.truncated ? res.cursor : undefined;
+  } while (cursor);
+  return total;
+}
+
+export async function collectR2Stats(db, r2) {
   const q = async (sql) => (await db.prepare(sql).first().catch(() => null)) || {};
-  const [kho, anh, gt, vb, tb, tdCv, tdAnh] = await Promise.all([
+  const [kho, anh, gt, vb, tb, tdCv, tdAnh, r2Kho, r2Anh, r2Gt, r2Vb, r2Tb, r2TdCv, r2TdAnh] = await Promise.all([
     q("SELECT SUM(CASE WHEN data IS NOT NULL AND data != '' THEN 1 ELSE 0 END) AS d1_n, SUM(CASE WHEN data IS NULL OR data = '' THEN 1 ELSE 0 END) AS r2_n, COALESCE(SUM(CASE WHEN data IS NOT NULL AND data != '' THEN LENGTH(data) ELSE 0 END), 0) AS d1_b FROM kho_file"),
     q("SELECT SUM(CASE WHEN data IS NOT NULL AND data != '' THEN 1 ELSE 0 END) AS d1_n, SUM(CASE WHEN data IS NULL OR data = '' THEN 1 ELSE 0 END) AS r2_n, COALESCE(SUM(CASE WHEN data IS NOT NULL AND data != '' THEN LENGTH(data) ELSE 0 END), 0) AS d1_b FROM anh"),
     q("SELECT SUM(CASE WHEN v IS NOT NULL AND v != '' THEN 1 ELSE 0 END) AS d1_n, SUM(CASE WHEN v IS NULL OR v = '' THEN 1 ELSE 0 END) AS r2_n, COALESCE(SUM(CASE WHEN v IS NOT NULL AND v != '' THEN LENGTH(v) ELSE 0 END), 0) AS d1_b FROM gt_anh"),
     q("SELECT SUM(CASE WHEN n >= 0 THEN 1 ELSE 0 END) AS d1_n, SUM(CASE WHEN n = -1 THEN 1 ELSE 0 END) AS r2_n, COALESCE((SELECT SUM(LENGTH(v)) FROM vb_part), 0) AS d1_b FROM vb_file"),
     q("SELECT SUM(CASE WHEN anh IS NOT NULL AND anh != '' AND anh != 'r2' THEN 1 ELSE 0 END) AS d1_n, SUM(CASE WHEN anh = 'r2' THEN 1 ELSE 0 END) AS r2_n, COALESCE(SUM(CASE WHEN anh IS NOT NULL AND anh != '' AND anh != 'r2' THEN LENGTH(anh) ELSE 0 END), 0) AS d1_b FROM tb"),
     q("SELECT SUM(CASE WHEN cv_parts > 0 THEN 1 ELSE 0 END) AS d1_n, SUM(CASE WHEN cv_parts = -1 THEN 1 ELSE 0 END) AS r2_n, COALESCE((SELECT SUM(LENGTH(data)) FROM td_cv_part), 0) AS d1_b FROM td_ho_so"),
-    q("SELECT SUM(CASE WHEN v IS NOT NULL AND v != '' THEN 1 ELSE 0 END) AS d1_n, SUM(CASE WHEN v IS NULL OR v = '' THEN 1 ELSE 0 END) AS r2_n, COALESCE(SUM(CASE WHEN v IS NOT NULL AND v != '' THEN LENGTH(v) ELSE 0 END), 0) AS d1_b FROM td_anh")
+    q("SELECT SUM(CASE WHEN v IS NOT NULL AND v != '' THEN 1 ELSE 0 END) AS d1_n, SUM(CASE WHEN v IS NULL OR v = '' THEN 1 ELSE 0 END) AS r2_n, COALESCE(SUM(CASE WHEN v IS NOT NULL AND v != '' THEN LENGTH(v) ELSE 0 END), 0) AS d1_b FROM td_anh"),
+    r2PrefixBytes(r2, 'kho/'),
+    r2PrefixBytes(r2, 'anh/'),
+    r2PrefixBytes(r2, 'gt/'),
+    r2PrefixBytes(r2, 'vb/'),
+    r2PrefixBytes(r2, 'tb/'),
+    r2PrefixBytes(r2, 'td_cv/'),
+    r2PrefixBytes(r2, 'td_anh/')
   ]);
 
   const items = [
-    { key: 'kho_file', label: 'Kho tài liệu nhân sự (kho_file)', d1_n: Number(kho.d1_n) || 0, r2_n: Number(kho.r2_n) || 0, d1_b: Number(kho.d1_b) || 0 },
-    { key: 'anh', label: 'Ảnh đại diện nhân viên (anh)', d1_n: Number(anh.d1_n) || 0, r2_n: Number(anh.r2_n) || 0, d1_b: Number(anh.d1_b) || 0 },
-    { key: 'gt_anh', label: 'Ảnh giải trình chấm công (gt_anh)', d1_n: Number(gt.d1_n) || 0, r2_n: Number(gt.r2_n) || 0, d1_b: Number(gt.d1_b) || 0 },
-    { key: 'vb_file', label: 'Văn bản công ty (vb_file / vb_part)', d1_n: Number(vb.d1_n) || 0, r2_n: Number(vb.r2_n) || 0, d1_b: Number(vb.d1_b) || 0 },
-    { key: 'tb', label: 'Ảnh thông báo nội bộ (tb)', d1_n: Number(tb.d1_n) || 0, r2_n: Number(tb.r2_n) || 0, d1_b: Number(tb.d1_b) || 0 },
-    { key: 'td_cv', label: 'CV ứng viên tuyển dụng (td_cv_part)', d1_n: Number(tdCv.d1_n) || 0, r2_n: Number(tdCv.r2_n) || 0, d1_b: Number(tdCv.d1_b) || 0 },
-    { key: 'td_anh', label: 'Ảnh chia sẻ cổng tuyển dụng (td_anh)', d1_n: Number(tdAnh.d1_n) || 0, r2_n: Number(tdAnh.r2_n) || 0, d1_b: Number(tdAnh.d1_b) || 0 }
+    { key: 'kho_file', label: 'Kho tài liệu nhân sự (kho_file)', d1_n: Number(kho.d1_n) || 0, r2_n: Number(kho.r2_n) || 0, d1_b: Number(kho.d1_b) || 0, r2_b: r2Kho },
+    { key: 'anh', label: 'Ảnh đại diện nhân viên (anh)', d1_n: Number(anh.d1_n) || 0, r2_n: Number(anh.r2_n) || 0, d1_b: Number(anh.d1_b) || 0, r2_b: r2Anh },
+    { key: 'gt_anh', label: 'Ảnh giải trình chấm công (gt_anh)', d1_n: Number(gt.d1_n) || 0, r2_n: Number(gt.r2_n) || 0, d1_b: Number(gt.d1_b) || 0, r2_b: r2Gt },
+    { key: 'vb_file', label: 'Văn bản công ty (vb_file / vb_part)', d1_n: Number(vb.d1_n) || 0, r2_n: Number(vb.r2_n) || 0, d1_b: Number(vb.d1_b) || 0, r2_b: r2Vb },
+    { key: 'tb', label: 'Ảnh thông báo nội bộ (tb)', d1_n: Number(tb.d1_n) || 0, r2_n: Number(tb.r2_n) || 0, d1_b: Number(tb.d1_b) || 0, r2_b: r2Tb },
+    { key: 'td_cv', label: 'CV ứng viên tuyển dụng (td_cv_part)', d1_n: Number(tdCv.d1_n) || 0, r2_n: Number(tdCv.r2_n) || 0, d1_b: Number(tdCv.d1_b) || 0, r2_b: r2TdCv },
+    { key: 'td_anh', label: 'Ảnh chia sẻ cổng tuyển dụng (td_anh)', d1_n: Number(tdAnh.d1_n) || 0, r2_n: Number(tdAnh.r2_n) || 0, d1_b: Number(tdAnh.d1_b) || 0, r2_b: r2TdAnh }
   ];
   const total_d1_n = items.reduce((s, x) => s + x.d1_n, 0);
   const total_r2_n = items.reduce((s, x) => s + x.r2_n, 0);
   const total_d1_b = items.reduce((s, x) => s + x.d1_b, 0);
-  return { items, total_d1_n, total_r2_n, total_d1_b };
+  const total_r2_b = items.reduce((s, x) => s + x.r2_b, 0);
+  return { items, total_d1_n, total_r2_n, total_d1_b, total_r2_b };
 }
 
 export async function migrateBatchToR2(db, r2, loai, limit) {

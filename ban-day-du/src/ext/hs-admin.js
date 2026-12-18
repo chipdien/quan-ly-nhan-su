@@ -172,7 +172,7 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
         host.innerHTML = '<div class="ext-err">' + esc((j && j.loi) || 'Chỉ Quản trị hệ thống mới xem được mục này.') + '</div>';
         return;
       }
-      var st = j.stats || { items: [], total_d1_n: 0, total_r2_n: 0, total_d1_b: 0 };
+      var st = j.stats || { items: [], total_d1_n: 0, total_r2_n: 0, total_d1_b: 0, total_r2_b: 0 };
       var h = '';
       if (!j.r2_enabled) {
         h += '<div class="ext-err" style="margin-bottom:12px">Chưa phát hiện binding <b>R2</b> (<code>env.R2</code>) trên Worker. Hãy kiểm tra cấu hình <code>r2_buckets</code> trong <code>wrangler.jsonc</code> và tạo bucket trên Cloudflare.</div>';
@@ -180,7 +180,7 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
         h += '<div class="ext-ok" style="margin-bottom:12px">Binding <b>R2</b> đã sẵn sàng. Các file mới (kho hồ sơ, ảnh đại diện, văn bản) sẽ lưu trực tiếp lên R2; dữ liệu cũ trong D1 vẫn đọc được và có thể chuyển sang R2 bên dưới.</div>';
       }
       h += '<div class="ext-sec-hd"><div><h3>Thống kê file đính kèm (D1 vs R2)</h3>' +
-        '<div class="ext-req-meta">Còn trên D1: <b>' + st.total_d1_n + '</b> mục (~' + fmtBytes(st.total_d1_b) + ') · Đã chuyển sang R2: <b>' + st.total_r2_n + '</b> mục</div></div>' +
+        '<div class="ext-req-meta">Còn trên D1: <b>' + st.total_d1_n + '</b> mục (~' + fmtBytes(st.total_d1_b) + ') · Đã trên R2: <b>' + st.total_r2_n + '</b> mục (' + fmtBytes(st.total_r2_b) + ')</div></div>' +
         (j.r2_enabled ? '<div style="display:flex;gap:8px;align-items:center">' +
           '<button type="button" class="btn btn-sm" id="ext-r2-refresh"' + (state.r2Busy ? ' disabled' : '') + '>Làm mới</button>' +
           (state.r2Busy
@@ -188,12 +188,13 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
             : '<button type="button" class="btn btn-sm btn-primary" id="ext-r2-go"' + (st.total_d1_n ? '' : ' disabled') + '>' + (st.total_d1_n ? 'Chuyển toàn bộ sang R2' : 'Đã chuyển hết sang R2') + '</button>') +
         '</div>' : '') +
         '</div>' +
-        '<table class="ext-tbl"><thead><tr><th>Loại dữ liệu</th><th>Còn trên D1</th><th>Đã trên R2</th><th>Dung lượng D1</th><th>Thao tác</th></tr></thead><tbody>' +
+        '<table class="ext-tbl"><thead><tr><th>Loại dữ liệu</th><th>Còn trên D1</th><th>Đã trên R2</th><th>Dung lượng D1</th><th>Dung lượng R2</th><th>Thao tác</th></tr></thead><tbody>' +
         (st.items || []).map(function (it) {
           return '<tr><td><b>' + esc(it.label) + '</b></td>' +
             '<td>' + it.d1_n + '</td>' +
             '<td>' + it.r2_n + '</td>' +
             '<td>' + fmtBytes(it.d1_b) + '</td>' +
+            '<td>' + fmtBytes(it.r2_b) + '</td>' +
             '<td>' + (j.r2_enabled && it.d1_n > 0 ? '<button type="button" class="btn btn-sm" data-r2-kind="' + esc(it.key) + '"' + (state.r2Busy ? ' disabled' : '') + '>Chuyển nhóm này</button>' : '<span class="ext-req-meta">' + (it.d1_n ? 'Chờ R2' : 'Xong') + '</span>') + '</td></tr>';
         }).join('') +
         '</tbody></table>' +
