@@ -14,7 +14,7 @@ import { TAY_LATIN, TAY_VI } from './font-tay.js'; // 12/11: phông viết tay c
 import { OG_QL_B64, OG_NV_B64 } from './og-anh.js'; // 08/11: ảnh chia sẻ Facebook/Zalo cho bản chạy thử
 import HRM_HTML from './phan-mem.html'; // 08/11: Phần mềm quản lý nhân sự toàn diện bản xem trước (build/index.html chép sang khi node build.js)
 
-const VER = '1.0.13';  // 13/11/2026 18:30 (bản 0.8.1 phần mềm): một tài khoản chung – tài khoản có quyền quản trị dùng mật khẩu, trang /quan-tri, dữ liệu phần mềm quản trị lưu trên máy chủ, mã cài đặt lần đầu. Trước: '0.4.6';  // 13/11/2026 14:55: nhiều người có quyền duyệt đơn (ai duyệt trước thì đơn chuyển trạng thái, ghi tên người duyệt) + màn Bộ phận của tôi. Trước: '0.4.5';  // 12/11/2026 22:54: ca có yêu cầu có mặt sớm (som, som_ngay) hiện trên app. Trước: '0.4.4';  // 12/11/2026: hành trình hội nhập trên app nhân viên (đi cùng phần mềm 0.6.1)
+const VER = '1.0.14';  // 13/11/2026 18:30 (bản 0.8.1 phần mềm): một tài khoản chung – tài khoản có quyền quản trị dùng mật khẩu, trang /quan-tri, dữ liệu phần mềm quản trị lưu trên máy chủ, mã cài đặt lần đầu. Trước: '0.4.6';  // 13/11/2026 14:55: nhiều người có quyền duyệt đơn (ai duyệt trước thì đơn chuyển trạng thái, ghi tên người duyệt) + màn Bộ phận của tôi. Trước: '0.4.5';  // 12/11/2026 22:54: ca có yêu cầu có mặt sớm (som, som_ngay) hiện trên app. Trước: '0.4.4';  // 12/11/2026: hành trình hội nhập trên app nhân viên (đi cùng phần mềm 0.6.1)
 // trước: VER '0.4.1'  // 07/11/2026: nối Phần mềm quản lý nhân sự toàn diện (đồng bộ nhân viên, lượt chấm, đơn nghỉ, xác nhận công)
 /* 07/11/2026 17:42 – CHẾ ĐỘ BẢN THỬ (để mọi người trải nghiệm, góp ý): bật khi chạy ở tên miền chamcong-thu.* hoặc biến môi trường DEMO=1.
    Không cần mật khẩu trang Quản lý và trang Mã QR chấm công; có sẵn tài khoản nhân viên mẫu (PIN chung DEMO_PIN); khóa các thao tác làm hỏng dữ liệu dùng chung;
@@ -212,7 +212,7 @@ async function gtSet(db, so, tt, nguoi, ngayDuyet, lyTc, now, chiKhiCho) {
   const o = await db.prepare('SELECT so, ma, ngay, vao, ra, trang_thai FROM giai_trinh WHERE so = ?').bind(so).first(); if (!o) return null;
   const r = await db.prepare('UPDATE giai_trinh SET trang_thai = ?, nguoi_duyet = ?, ngay_duyet = ?, ly_do_tc = ?, cap_nhat = ? WHERE so = ?' + (chiKhiCho ? " AND trang_thai = 'Chờ duyệt'" : '')).bind(tt, String(nguoi || '').slice(0, 80), ngayDuyet || null, tt === 'Từ chối' ? String(lyTc || '').slice(0, 300) : null, now, so).run();
   if (!r.meta.changes) return { ...o, chua: 1 };
-  const st = [db.prepare("UPDATE cham SET huy = 1 WHERE cach = 'gt' AND ghi = ?").bind('GT:' + so)];
+  const st = [db.prepare("UPDATE cham SET huy = 1 WHERE cach = 'gt' AND ghi = ?").bind('GT:' + so), chamDoi(db)];
   if (tt === 'Đã duyệt') { const tv = o.vao ? dayT(o.ngay, hm2min(o.vao)) : null; let tr = o.ra ? dayT(o.ngay, hm2min(o.ra)) : null; if (tv != null && tr != null && tr <= tv) tr += 864e5; // ca qua nửa đêm
     if (tv != null) st.push(db.prepare("INSERT INTO cham (ma, t, loai, cach, ip, wifi, tb, ghi, nguoi) VALUES (?, ?, 'vao', 'gt', '', 0, '', ?, ?)").bind(o.ma, tv, 'GT:' + so, String(nguoi || '').slice(0, 80)));
     if (tr != null) st.push(db.prepare("INSERT INTO cham (ma, t, loai, cach, ip, wifi, tb, ghi, nguoi) VALUES (?, ?, 'ra', 'gt', '', 0, '', ?, ?)").bind(o.ma, tr, 'GT:' + so, String(nguoi || '').slice(0, 80))); }
@@ -924,11 +924,15 @@ async function verifyPass(secret, p, now) {
 function qrSvg(text) { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 8, margin: 2, scalable: true }); }
 
 /* ---------- dữ liệu chấm ---------- */
-async function punchesBetween(db, from, to, ma) {
+async function punchesBetween(db, from, to, ma, sau) {
+  // 21/12/2026 1.0.14 (hạn mức Cloudflare): sau = id lượt chấm cuối đã nhận → chỉ đọc lượt mới theo khóa chính (+c.t: không dùng chỉ mục thời gian, tránh quét cả khoảng)
+  if (sau) { const r = (await db.prepare('SELECT c.id, c.ma, n.ten, c.t, c.loai, c.cach, c.ip, c.wifi, c.tb, c.may, c.ghi, c.huy, c.nguoi FROM cham c LEFT JOIN nv n ON n.ma = c.ma WHERE c.id > ? AND +c.t >= ? AND +c.t < ? ORDER BY c.id').bind(Number(sau), from, to).all()).results; return r; }
   const sql = 'SELECT c.id, c.ma, n.ten, c.t, c.loai, c.cach, c.ip, c.wifi, c.tb, c.may, c.ghi, c.huy, c.nguoi FROM cham c LEFT JOIN nv n ON n.ma = c.ma WHERE c.t >= ? AND c.t < ?' + (ma ? ' AND c.ma = ?' : '') + ' ORDER BY c.t';
   const st = ma ? db.prepare(sql).bind(from, to, ma) : db.prepare(sql).bind(from, to);
   return (await st.all()).results;
 }
+// 1.0.14: lượt chấm bị hủy / khôi phục / xóa → đổi số phiên bản để phần mềm tải lại đủ (đồng bộ tăng dần chỉ nhận lượt thêm mới)
+const chamDoi = db => db.prepare("INSERT INTO cfg (k, v) VALUES ('cham_v', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(String(Date.now()));
 async function logReject(db, ma, ip, lyDo, req) {
   await db.prepare('INSERT INTO tu_choi (t, ma, ip, ly_do, tb, may) VALUES (?, ?, ?, ?, ?, ?)').bind(Date.now(), ma || null, ip, lyDo, shortUA(req.headers.get('user-agent')), req.may || null).run();
 }
@@ -1214,16 +1218,19 @@ async function api(req, env, url) {
     }
     if (r === 'nhan-vien' && req.method === 'POST') {
       const list = Array.isArray(body.list) ? body.list.slice(0, 2000) : [], out = { them: 0, sua: 0, chua_pin: [] }, st = [];
+      // 21/12/2026 1.0.14 (hạn mức Cloudflare): đọc cả bảng 1 lần (trước: 1 truy vấn / người → quá 50 truy vấn mỗi lượt của gói miễn phí khi trên ~48 người) và chỉ ghi người có thay đổi
+      const NV0 = {}; (await db.prepare('SELECT ma, pin, ten, active, pb, ncc, nguon, cty FROM nv').all()).results.forEach(r => { NV0[r.ma] = r; });
       for (const x of list) {
         const ma = String(x.ma || '').trim().toUpperCase(), ten = String(x.ten || '').trim().slice(0, 120);
         if (!MA_RE.test(ma) || !ten) continue;
-        const old = await db.prepare('SELECT ma, pin FROM nv WHERE ma = ?').bind(ma).first();
+        const old = NV0[ma] || null;
         const cty = String(x.cty || '').slice(0, 120);
+        if (old && old.ten === ten && +old.active === (x.active ? 1 : 0) && (old.pb || '') === String(x.pb || '').slice(0, 120) && +(old.ncc || 0) === (x.ncc ? 1 : 0) && old.nguon === 'phan-mem' && (old.cty || '') === cty) { if (!old.pin) out.chua_pin.push(ma); continue; } // không đổi → không ghi
         if (!old) { st.push(db.prepare("INSERT INTO nv (ma, ten, active, created, pb, ncc, nguon, cty) VALUES (?, ?, ?, ?, ?, ?, 'phan-mem', ?) ON CONFLICT(ma) DO UPDATE SET ten = excluded.ten, active = excluded.active, pb = excluded.pb, ncc = excluded.ncc, nguon = 'phan-mem', cty = excluded.cty").bind(ma, ten, x.active ? 1 : 0, now, String(x.pb || '').slice(0, 120), x.ncc ? 1 : 0, cty)); out.them++; out.chua_pin.push(ma); }
         else { st.push(db.prepare("UPDATE nv SET ten = ?, active = ?, pb = ?, ncc = ?, nguon = 'phan-mem', cty = ? WHERE ma = ?").bind(ten, x.active ? 1 : 0, String(x.pb || '').slice(0, 120), x.ncc ? 1 : 0, cty, ma)); out.sua++; if (!old.pin) out.chua_pin.push(ma); }
-        if (!x.active) st.push(db.prepare("DELETE FROM phien WHERE vai = 'nv' AND ma = ?").bind(ma));
+        if (!x.active && (!old || +old.active === 1)) st.push(db.prepare("DELETE FROM phien WHERE vai = 'nv' AND ma = ?").bind(ma)); // 1.0.14: chỉ khi vừa chuyển sang nghỉ
       }
-      if (st.length) await db.batch(st);
+      for (let i = 0; i < st.length; i += 100) await db.batch(st.slice(i, i + 100));
       return jc({ ok: true, ...out });
     }
     // 17/11/2026 (thử nghiệm hadu.vn, góp ý mục 4): ĐỔI MÃ NV – chuyển mọi dữ liệu trên máy chủ từ mã cũ sang mã mới.
@@ -1262,8 +1269,10 @@ async function api(req, env, url) {
       const tu = String(url.searchParams.get('tu') || ''), den = String(url.searchParams.get('den') || '');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(tu) || !/^\d{4}-\d{2}-\d{2}$/.test(den)) return jc({ ok: false, loi: 'tu, den dạng YYYY-MM-DD' }, 400);
       const from = Date.UTC(+tu.slice(0, 4), +tu.slice(5, 7) - 1, +tu.slice(8, 10)) - VN, to = Date.UTC(+den.slice(0, 4), +den.slice(5, 7) - 1, +den.slice(8, 10)) - VN + 864e5;
-      const rows = (await punchesBetween(db, from, to)).filter(x => !x.huy).map(x => ({ id: x.id, ma: x.ma, t: x.t, loai: x.loai, cach: x.cach, ghi: x.ghi || '' }));
-      return jc({ ok: true, list: rows });
+      const v = String(cfg.cham_v || '0'), sau = Number(url.searchParams.get('sau') || 0), tang = sau > 0 && String(url.searchParams.get('v') || '') === v; // 1.0.14: cùng phiên bản → chỉ gửi lượt mới
+      const raw = await punchesBetween(db, from, to, null, tang ? sau : 0), max = raw.reduce((m, x) => Math.max(m, x.id), tang ? sau : 0);
+      const rows = raw.filter(x => !x.huy).map(x => ({ id: x.id, ma: x.ma, t: x.t, loai: x.loai, cach: x.cach, ghi: x.ghi || '' }));
+      return jc({ ok: true, list: rows, v, max, tang: tang ? 1 : 0 });
     }
     if (r === 'xoa-don' && req.method === 'POST') { // 07/12/2026 1.0.10 (góp ý người dùng): Quản trị xóa hẳn đơn – mất ở app mọi người, lưu vết ở nhật ký thao tác (qt_log)
       const so = String(body.so || '').trim().slice(0, 60); if (!so) return jc({ ok: false, loi: 'Thiếu số đơn.' }, 400);
@@ -1315,13 +1324,13 @@ async function api(req, env, url) {
     if (r === 'cong' && req.method === 'POST') {
       const ym = String(body.ym || ''); if (!/^\d{4}-\d{2}$/.test(ym)) return jc({ ok: false, loi: 'ym dạng YYYY-MM' }, 400);
       const list = Array.isArray(body.list) ? body.list.slice(0, 2000) : [], st = [];
+      const C0 = {}; (await db.prepare('SELECT ma, du_lieu FROM cong WHERE ym = ?').bind(ym).all()).results.forEach(r => { C0[r.ma] = r.du_lieu; }); // 1.0.14: 1 truy vấn cho cả tháng (trước: 1 truy vấn / người)
       for (const x of list) {
         const ma = String(x.ma || '').toUpperCase(), dl = JSON.stringify(x.du_lieu || {}).slice(0, 20000);
-        const old = await db.prepare('SELECT du_lieu FROM cong WHERE ym = ? AND ma = ?').bind(ym, ma).first();
-        if (old && old.du_lieu === dl) continue; // không đổi → giữ xác nhận cũ
+        if (C0[ma] != null && C0[ma] === dl) continue; // không đổi → giữ xác nhận cũ, không ghi
         st.push(db.prepare('INSERT INTO cong (ym, ma, du_lieu, chot, nguoi, xn, xn_at, phan_hoi) VALUES (?, ?, ?, ?, ?, 0, NULL, NULL) ON CONFLICT(ym, ma) DO UPDATE SET du_lieu = excluded.du_lieu, chot = excluded.chot, nguoi = excluded.nguoi, xn = 0, xn_at = NULL, phan_hoi = NULL').bind(ym, ma, dl, now, String(body.nguoi || '').slice(0, 80)));
       }
-      if (st.length) await db.batch(st);
+      for (let i = 0; i < st.length; i += 100) await db.batch(st.slice(i, i + 100));
       return jc({ ok: true, n: st.length });
     }
     if (r === 'phieu' && req.method === 'POST') {
@@ -2041,7 +2050,7 @@ async function api(req, env, url) {
     const xong = (await db.prepare(`SELECT d.so, d.ma, n.ten, d.loai, d.tu, d.den, d.so_ngay, d.trang_thai, d.nguoi_duyet, d.ngay_duyet, d.ly_do_tc FROM don d LEFT JOIN nv n ON n.ma = d.ma WHERE d.trang_thai IN ('Đã duyệt','Từ chối') AND d.ngay_duyet >= ? AND d.ma IN (${ph}) ORDER BY d.cap_nhat DESC LIMIT 15`).bind(isoVN(now - 30 * 864e5), ...tv).all()).results;
     const yms = (await db.prepare(`SELECT DISTINCT ym FROM cong WHERE ma IN (${ph}) ORDER BY ym DESC LIMIT 6`).bind(...tv).all()).results.map(x => x.ym), ymq = String(url.searchParams.get('ym') || ''), ym = yms.includes(ymq) ? ymq : yms[0] || '';
     let cong = null;
-    if (ym) { const rows = {}; (await db.prepare(`SELECT ma, du_lieu, chot, xn FROM cong WHERE ym = ? AND ma IN (${ph})`).bind(ym, ...tv).all()).results.forEach(r => { let d = {}; try { d = JSON.parse(r.du_lieu || '{}'); } catch (e) { } rows[r.ma] = { cong: d.cong, huong: d.huong, tam: d.tam ? 1 : 0, ngay: d.ngay || {}, ct: d.ct || {}, xn: r.xn, theo_gio: d.theo_gio ? 1 : 0, gio: d.gio != null ? d.gio : null, cong_qd: d.cong_qd != null ? d.cong_qd : null, chot: r.chot }; /* 1.0.13: ngày công quy đổi khối vận hành */ }); // 13/11 16:14: ct = chi tiết từng ngày [vào, ra, muộn, sớm, giờ công, tăng ca] để bấm vào ô ngày
+    if (ym) { const rows = {}; (await db.prepare(`SELECT ma, du_lieu, chot, xn FROM cong WHERE ym = ? AND ma IN (${ph})`).bind(ym, ...tv).all()).results.forEach(r => { let d = {}; try { d = JSON.parse(r.du_lieu || '{}'); } catch (e) { } rows[r.ma] = { cong: d.cong, huong: d.huong, tam: d.tam ? 1 : 0, ngay: d.ngay || {}, ct: d.ct || {}, tu: d.tu || null, den: d.den || null, /* 1.0.14: khoảng ngày kỳ công lệch tháng */ xn: r.xn, theo_gio: d.theo_gio ? 1 : 0, gio: d.gio != null ? d.gio : null, cong_qd: d.cong_qd != null ? d.cong_qd : null, chot: r.chot }; /* 1.0.13: ngày công quy đổi khối vận hành */ }); // 13/11 16:14: ct = chi tiết từng ngày [vào, ra, muộn, sớm, giờ công, tăng ca] để bấm vào ô ngày
       cong = { ym, thang: yms, ds: tv.filter(ma => rows[ma]).map(ma => ({ ma, ten: BY[ma].ten, ...rows[ma] })) }; }
     const AN = await anSet(db, me); // 07/12/2026 1.0.10: đơn đã xóa của người xem
     const xc = await xcAllow(db, BY, me, tv, demo); // 1.0.11: trưởng bộ phận xếp ca trên app
@@ -2229,7 +2238,7 @@ async function api(req, env, url) {
       return json({ ok: true, dang_xuat: !!body.pin_moi, ma_ket_noi: maKetNoi });
     }
     if (r === 'cham' && req.method === 'POST') {
-      if (body.huy) { await db.prepare('UPDATE cham SET huy = ?, ghi = COALESCE(ghi, \'\') || ? WHERE id = ?').bind(body.khoi_phuc ? 0 : 1, body.khoi_phuc ? '' : ' [Hủy ' + fmtShort(now) + ']', Number(body.huy)).run(); return json({ ok: true }); }
+      if (body.huy) { await db.batch([db.prepare('UPDATE cham SET huy = ?, ghi = COALESCE(ghi, \'\') || ? WHERE id = ?').bind(body.khoi_phuc ? 0 : 1, body.khoi_phuc ? '' : ' [Hủy ' + fmtShort(now) + ']', Number(body.huy)), chamDoi(db)]); return json({ ok: true }); }
       const ma = String(body.ma || '').toUpperCase(), m1 = String(body.ngay || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/), m2 = String(body.gio || '').match(/^(\d{1,2}):(\d{2})$/);
       if (!m1 || !m2) return bad('Ngày dạng dd/mm/yyyy, giờ dạng HH:MM.');
       if (!String(body.ghi || '').trim()) return bad('Ghi lý do chấm bổ sung (vd: quên chấm, có xác nhận của quản lý).');
@@ -2262,7 +2271,7 @@ async function api(req, env, url) {
     }
     if (r === 'xoa-du-lieu' && req.method === 'POST') {
       if (body.xac_nhan !== 'XOA') return bad('Gõ XOA để xác nhận.');
-      await db.batch([db.prepare('DELETE FROM cham'), db.prepare('DELETE FROM tu_choi')]);
+      await db.batch([db.prepare('DELETE FROM cham'), db.prepare('DELETE FROM tu_choi'), chamDoi(db)]);
       return json({ ok: true });
     }
   }
