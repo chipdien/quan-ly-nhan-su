@@ -5,7 +5,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
 
   var style = document.createElement('style');
   style.textContent = [
-    'select{height:38px}',
+    '#ext-kpi-body select{height:38px}',
     '.ext-kpi-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}',
     '.ext-kpi-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}',
     '.ext-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}',
@@ -79,8 +79,15 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     return !!(p.kpi_kho || p.kpi_bang_ke || p.kpi_template || p.kpi_ky || p.kpi_cham || p.kpi_baocao);
   }
 
+  function globalUnitId() {
+    var sel = document.getElementById('unitSel');
+    if (sel && sel.value && sel.value !== 'all') return sel.value;
+    return '';
+  }
+
   function loadContext(uid) {
-    var q = uid ? ('?uid=' + encodeURIComponent(uid)) : '';
+    var target = uid || globalUnitId();
+    var q = target ? ('?uid=' + encodeURIComponent(target)) : '';
     return api('/api/ext/kpi/context' + q).then(function (res) {
       if (res && res.ok) {
         st.ctx = res;
@@ -257,15 +264,16 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     var br = document.getElementById('brName');
     document.title = 'Quản lý KPI · ' + ((br && br.textContent) || 'Quản lý nhân sự');
 
-    if (!st.ctx) {
+    var gUid = globalUnitId();
+    if (!st.ctx || (gUid && gUid !== st.uid)) {
       pg.innerHTML = '<div class="card card-pad">Đang tải cấu hình KPI...</div>';
-      loadContext('').then(function () {
+      loadContext(gUid).then(function () {
         ensureKpiNav();
         loadTabData().then(drawKpiWorkspace);
       });
       return;
     }
-    drawKpiWorkspace();
+    loadTabData().then(drawKpiWorkspace);
   }
 
   function drawKpiWorkspace() {
@@ -276,10 +284,11 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       return;
     }
 
-    var units = st.ctx.units || [];
-    var unitOpts = units.map(function (u) {
-      return '<option value="' + esc(u.uid) + '"' + (u.uid === st.uid ? ' selected' : '') + '>' + esc(u.ten) + '</option>';
-    }).join('');
+    var gSel = document.getElementById('unitSel');
+    var uCur = currentUnit();
+    var allWarn = (gSel && gSel.value === 'all' && uCur)
+      ? '<div class="ext-req-meta" style="margin-bottom:10px">Đang thao tác KPI cho đơn vị: <b>' + esc(uCur.ten) + '</b> (chọn từng công ty ở thanh trên để chuyển đổi).</div>'
+      : '';
 
     var tabs = [];
     if (canPerm('kpi_cham') || canPerm('kpi_ky')) {
@@ -316,24 +325,11 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     pg.innerHTML =
       '<div class="page-head"><div><h1>Quản lý & Tính điểm KPI</h1><p>Thiết lập kho tiêu chí, bộ quy tắc xếp loại/thưởng vượt 100%, template theo phòng ban và phân quyền.</p></div></div>' +
       '<div class="card card-pad">' +
-        '<div class="ext-kpi-bar">' +
-          '<label style="font-size:13px;font-weight:600">Đơn vị:</label>' +
-          '<select id="ext-kpi-unit" class="ext-kpi-inp">' + unitOpts + '</select>' +
-        '</div>' +
+        allWarn +
         '<div class="ext-kpi-tabs">' + tabHtml + '</div>' +
         notice +
         '<div id="ext-kpi-body"></div>' +
       '</div>';
-
-    var unitSel = document.getElementById('ext-kpi-unit');
-    if (unitSel) {
-      unitSel.onchange = function () {
-        st.uid = unitSel.value;
-        st.err = ''; st.msg = '';
-        st.editKho = null; st.editQt = null; st.editTpl = null;
-        loadContext(st.uid).then(loadTabData).then(drawKpiWorkspace);
-      };
-    }
 
     pg.querySelectorAll('[data-ktab]').forEach(function (b) {
       b.onclick = function () {
@@ -1471,6 +1467,20 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     window.addEventListener('hashchange', function () {
       if (location.hash === '#ext-kpi') setTimeout(renderKpiPage, 0);
       else ensureKpiNav();
+    });
+    document.addEventListener('change', function (e) {
+      if (e && e.target && e.target.id === 'unitSel') {
+        var gUid = globalUnitId();
+        if (gUid && gUid !== st.uid) {
+          st.uid = gUid;
+          st.err = ''; st.msg = '';
+          st.editKho = null; st.editQt = null; st.editTpl = null; st.gradePhieu = null; st.selIds = {};
+          loadContext(st.uid).then(function () {
+            ensureKpiNav();
+            if (location.hash === '#ext-kpi') loadTabData().then(drawKpiWorkspace);
+          });
+        }
+      }
     });
   }
 
