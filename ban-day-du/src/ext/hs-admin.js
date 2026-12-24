@@ -647,6 +647,37 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
     }, ms || 2500);
   }
 
+  function decorateKhoModal() {
+    var khB = document.getElementById('khB');
+    if (!khB) return;
+    var grid = khB.querySelector('.kho-grid');
+    if (!grid || grid.getAttribute('data-ext-hl')) return;
+    var ma = state.lastKhoMa || '';
+    if (!ma) return;
+    grid.setAttribute('data-ext-hl', '1');
+    api('/api/ext/hs-kho-status?ma=' + encodeURIComponent(ma)).then(function (j) {
+      if (!j || !j.ok || !j.map) return;
+      var cards = khB.querySelectorAll('.kf[data-f]');
+      cards.forEach(function (card) {
+        var fid = card.getAttribute('data-f');
+        if (!(fid in j.map)) return;
+        var b = card.querySelector('.kf-b');
+        if (!b || b.querySelector('.ext-hl-tag')) return;
+        var isActive = j.map[fid] === 1;
+        var tag = document.createElement('div');
+        tag.className = 'ext-hl-tag';
+        tag.style.margin = '2px 0';
+        tag.innerHTML = isActive
+          ? '<span class="ext-pill ext-p-duyet">Đang hiệu lực</span>'
+          : '<span class="ext-pill ext-p-huy">Bản cũ</span>';
+        var acts = b.querySelector('.kf-a');
+        if (acts) b.insertBefore(tag, acts);
+        else b.appendChild(tag);
+        if (!isActive) card.style.opacity = '0.72';
+      });
+    });
+  }
+
   function init() {
     updateBrandVer();
     ensureExtNav();
@@ -657,13 +688,31 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
       }).observe(navEl, { childList: true });
     }
     window.addEventListener('hashchange', function () {
-      if (location.hash === '#ext-caidat') setTimeout(renderExtSettingsPage, 0);
+      document.addEventListener('click', function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest('[data-act="kho"]') : null;
+      if (btn) state.lastKhoMa = btn.getAttribute('data-id') || '';
+    }, true);
+    if (document.body && window.MutationObserver) {
+      new MutationObserver(function () {
+        if (document.getElementById('khB')) decorateKhoModal();
+      }).observe(document.body, { childList: true, subtree: true });
+    }
+    if (location.hash === '#ext-caidat') setTimeout(renderExtSettingsPage, 0);
       else ensureExtNav();
     });
     document.addEventListener('change', function (e) {
       var t = e.target;
       if (t && t.tagName === 'INPUT' && t.type === 'file') scheduleLargeSync(2500);
     }, true);
+    document.addEventListener('click', function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest('[data-act="kho"]') : null;
+      if (btn) state.lastKhoMa = btn.getAttribute('data-id') || '';
+    }, true);
+    if (document.body && window.MutationObserver) {
+      new MutationObserver(function () {
+        if (document.getElementById('khB')) decorateKhoModal();
+      }).observe(document.body, { childList: true, subtree: true });
+    }
     if (location.hash === '#ext-caidat') setTimeout(renderExtSettingsPage, 0);
     if (!document.querySelector('.top-tools')) return;
     refreshCount();

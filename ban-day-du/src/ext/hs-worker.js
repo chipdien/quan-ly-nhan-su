@@ -962,6 +962,21 @@ export async function extFetch(req, env, url, helpers) {
     }
     const rowInScope = r => QS.unitOk(r.uid) && (!pbAllowMap || (pbAllowMap[r.uid] && pbAllowMap[r.uid][String(r.ma || '').toUpperCase()]));
 
+    if (p === '/api/ext/hs-kho-status' && req.method === 'GET') {
+      const maQ = cleanStr(url.searchParams.get('ma') || '', 30).toUpperCase();
+      if (!maQ) return json({ ok: true, map: {} });
+      const rows = (await db.prepare("SELECT k, meta FROM qt_kv WHERE k LIKE 'kho:%' AND UPPER(json_extract(meta, '$.nv')) = ?").bind(maQ).all()).results || [];
+      const map = {};
+      for (const r of rows) {
+        const m = parseJson(r.meta, null);
+        if (!m || !QS.unitOk(m.u)) continue;
+        if (m.hieu_luc !== undefined) {
+          map[r.k.slice(4)] = Number(m.hieu_luc) ? 1 : 0;
+        }
+      }
+      return json({ ok: true, map });
+    }
+
     if (p === '/api/ext/hs-ds' && req.method === 'GET') {
       const summary = url.searchParams.get('summary') === '1';
       const pendingAll = (await db.prepare("SELECT * FROM ext_hs_yc WHERE trang_thai = 'Chờ duyệt' ORDER BY tao DESC LIMIT 200").all()).results.filter(rowInScope);
@@ -1064,9 +1079,32 @@ export async function extFetch(req, env, url, helpers) {
         if (!docs.length) return bad('Không tìm thấy file đính kèm trong yêu cầu này.', 404);
 
         const useR2 = hasR2(env);
+        // 1. Keep only the latest active files in kho_file (employee app)
+        const oldKhoRows = (await db.prepare("SELECT id FROM kho_file WHERE ma = ? AND kho = 'hoso' AND ref = ?").bind(maUp, loaiGt.slice(0, 120)).all()).results || [];
+        if (oldKhoRows.length) {
+          if (useR2) {
+            try { await env.R2.delete(oldKhoRows.map(r => 'kho/' + r.id)); } catch { }
+          }
+          await db.prepare("DELETE FROM kho_file WHERE ma = ? AND kho = 'hoso' AND ref = ?").bind(maUp, loaiGt.slice(0, 120)).run();
+        }
+
+        // 2. Keep all historical files in qt_kv/qt_part (admin app), marking older ones as superseded (hieu_luc: 0)
+        const vnIsoMin = new Date(now + VN_MS).toISOString().slice(0, 16);
+        const oldQtRows = (await db.prepare("SELECT k, meta FROM qt_kv WHERE k LIKE 'kho:%' AND json_extract(meta, '$.u') = ? AND UPPER(json_extract(meta, '$.nv')) = ? AND json_extract(meta, '$.kho') = 'hoso' AND json_extract(meta, '$.ref') = ?").bind(yc.uid, maUp, loaiGt.slice(0, 120)).all()).results || [];
+        const qtSupersedeStmts = [];
+        for (const qr of oldQtRows) {
+          const m = parseJson(qr.meta, null);
+          if (!m) continue;
+          m.hieu_luc = 0;
+          m.het_hl = vnIsoMin;
+          qtSupersedeStmts.push(db.prepare('UPDATE qt_kv SET ver = ver + 1, meta = ? WHERE k = ?').bind(JSON.stringify(m), qr.k));
+        }
+        for (let i = 0; i < qtSupersedeStmts.length; i += 4) {
+          await db.batch(qtSupersedeStmts.slice(i, i + 4));
+        }
+
         const khoStmts = [];
         const qtKhoStmts = [];
-        const vnIsoMin = new Date(now + VN_MS).toISOString().slice(0, 16);
         const byActor = (U.ten || U.ma || 'quantri') + ' (duyệt HS)';
         for (const doc of docs) {
           const khoId = 'extdoc_' + doc.id;
@@ -1105,7 +1143,8 @@ export async function extFetch(req, env, url, helpers) {
             name: String(doc.ten || 'file').slice(0, 160),
             type: String(doc.mime || 'application/octet-stream').slice(0, 80),
             size: Number(doc.size) || 0,
-            at: vnIsoMin
+            at: vnIsoMin,
+            hieu_luc: 1
           };
           const kvVal = JSON.stringify({ r: metaObj, b: rawB64 });
           qtKhoStmts.push(db.prepare('DELETE FROM qt_part WHERE k = ?').bind(kvKey));

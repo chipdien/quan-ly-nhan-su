@@ -111,6 +111,9 @@ export async function handleR2Routes(req, env, url, helpers) {
     if (auth.err) return auth.err;
     const body = await req.json().catch(() => ({}));
     const id = String(body.id || '').slice(0, 80);
+    if (p === '/api/sync/kho-file' && id.startsWith('extdoc_')) {
+      return helpers.json({ ok: true, skipped: 1 });
+    }
     const ma = String(body.ma || '').toUpperCase();
     const data = String(body.data || '');
     if (!id || !MA_RE.test(ma) || !data) return helpers.json({ ok: false, loi: 'Thiếu dữ liệu file' }, 400);
@@ -519,8 +522,16 @@ export async function handleR2StatusNoBinding(req, env, url, helpers) {
 export async function protectNoR2KhoSync(req, env, url, helpers) {
   if (hasR2(env) || helpers.isDemo(env, url)) return null;
   const p = url.pathname;
-  if (p !== '/api/sync/kho-ids' && p !== '/api/sync/kho-xoa') return null;
+  if (p !== '/api/sync/kho-ids' && p !== '/api/sync/kho-xoa' && p !== '/api/sync/kho-file') return null;
   const db = env.DB;
+  if (p === '/api/sync/kho-file' && req.method === 'POST') {
+    const body = await req.clone().json().catch(() => ({}));
+    if (!String(body.id || '').startsWith('extdoc_')) return null;
+    await helpers.ensureSchema(db);
+    const auth = await checkSyncOrQt(db, req, helpers, true);
+    if (auth.err) return auth.err;
+    return helpers.json({ ok: true, skipped: 1 });
+  }
   await helpers.ensureSchema(db);
   if (p === '/api/sync/kho-ids' && req.method === 'GET') {
     const auth = await checkSyncOrQt(db, req, helpers, false);
