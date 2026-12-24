@@ -1214,6 +1214,30 @@ export async function extFetch(req, env, url, helpers) {
         if (patchNameChanged) {
           syncSt.push(db.prepare('UPDATE nv SET ten = ? WHERE ma = ?').bind(patchNameChanged, maUp));
         }
+      } else if (loai === 'giay_to') {
+        const metaGt = rawChanges._meta || {};
+        const loaiGt = cleanStr(metaGt.loai_gt || keys[0] || '', 120);
+        const hsRow = await db.prepare('SELECT du_lieu FROM ho_so WHERE ma = ?').bind(maUp).first();
+        if (hsRow && hsRow.du_lieu && loaiGt) {
+          try {
+            const hs = JSON.parse(hsRow.du_lieu);
+            const cntRef = ((await db.prepare("SELECT COUNT(*) AS cnt FROM kho_file WHERE ma = ? AND kho = 'hoso' AND ref = ?").bind(maUp, loaiGt).first()) || {}).cnt || 0;
+            const cntAll = ((await db.prepare("SELECT COUNT(*) AS cnt FROM kho_file WHERE ma = ? AND kho = 'hoso'").bind(maUp).first()) || {}).cnt || 0;
+            if (!Array.isArray(hs.giay_to)) hs.giay_to = [];
+            const gItem = hs.giay_to.find(g => g && g.ten === loaiGt);
+            const todayVn = vnNow.slice(0, 10);
+            if (gItem) {
+              gItem.tt = 'Đã nộp';
+              gItem.ngay = todayVn;
+              gItem.n = Number(cntRef) || gItem.n || 1;
+            } else {
+              hs.giay_to.push({ ten: loaiGt, tt: 'Đã nộp', ngay: todayVn, n: Number(cntRef) || 1 });
+            }
+            if (!hs.kho || typeof hs.kho !== 'object') hs.kho = {};
+            hs.kho.hoso = Number(cntAll) || 0;
+            syncSt.push(db.prepare('UPDATE ho_so SET du_lieu = ?, at = ? WHERE ma = ?').bind(JSON.stringify(hs), now, maUp));
+          } catch { }
+        }
       }
 
       const masked = maskChanges(rawChanges);
