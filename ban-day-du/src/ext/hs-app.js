@@ -859,33 +859,12 @@ export const EXT_APP_JS = String.raw`;(function () {
     }
     h += '</section>';
 
-    var gtList = (d.giay_to || []).slice().sort(function (a, b) {
-      var rank = function (x) { return x.pending ? 1 : (x.st === 'miss' ? 0 : (x.st === 'ok' ? 2 : 3)); };
-      return rank(a) - rank(b);
-    });
+    var gtList = d.giay_to || [];
     var missCount = gtList.filter(function (x) { return x.st === 'miss' && !x.pending; }).length;
-    h += '<div class="nvx-sec">Giấy tờ hồ sơ' + (missCount ? ' (còn thiếu ' + missCount + ')' : '') + '</div>';
-    h += '<section class="nvx-card">';
-    h += '<div class="ext-hs-top" style="margin-bottom:10px"><div><b>Nộp bổ sung văn bản, giấy tờ</b><div class="ext-hist-meta">Ảnh CCCD, bằng cấp, giấy khám sức khỏe, ảnh 3x4, cư trú, sơ yếu lý lịch…</div></div><button type="button" class="btn pri" id="ext-doc-add">+ Nộp giấy tờ</button></div>';
-    if (!gtList.length) {
-      h += '<p class="nvx-note" style="margin:0">Chưa có danh mục giấy tờ của đơn vị.</p>';
-    } else {
-      h += gtList.map(function (gt) {
-        var badgeCls = gt.pending ? 'ext-st-cho' : (gt.st === 'ok' ? 'ext-st-duyet' : (gt.st === 'miss' ? 'ext-st-tuchoi' : 'ext-st-huy'));
-        var badgeTxt = gt.pending ? 'Đang chờ duyệt' : gt.label;
-        var sub = gt.file_count ? ('Đã lưu ' + gt.file_count + ' file trên hệ thống') : (gt.st === 'miss' ? 'Chưa nộp bản mềm / cần bổ sung' : '');
-        return '<div class="ext-doc-it">' +
-          '<div class="ext-hv-body">' +
-          '<div class="ext-hv-title">' + esc(gt.loai_gt) + '</div>' +
-          '<div style="margin-top:3px"><span class="ext-hs-badge ' + badgeCls + '">' + esc(badgeTxt) + '</span>' + (sub ? ' <span class="ext-hist-meta">' + esc(sub) + '</span>' : '') + '</div>' +
-          '</div>' +
-          (gt.pending
-            ? '<span class="ext-hist-meta">Chờ duyệt</span>'
-            : '<button type="button" class="btn" data-ext-doc-up="' + esc(gt.loai_gt) + '">' + (gt.st === 'miss' ? 'Nộp bổ sung' : 'Nộp lại') + '</button>') +
-          '</div>';
-      }).join('');
-    }
-    h += '</section>';
+    var gtSub = missCount
+      ? ('Còn thiếu ' + missCount + ' loại giấy tờ · Bấm để nộp bổ sung (CCCD, bằng cấp, sức khỏe, ảnh 3x4, cư trú, sơ yếu lý lịch…)')
+      : 'Nộp bổ sung ảnh CCCD, bằng cấp, giấy khám sức khỏe, ảnh 3x4, cư trú, sơ yếu lý lịch…';
+    h += '<section class="nvx-card"><div class="ext-hs-top"><div><b>Nộp bổ sung giấy tờ</b><div class="ext-hist-meta">' + esc(gtSub) + '</div></div><button type="button" class="btn pri" id="ext-doc-add">+ Nộp giấy tờ</button></div></section>';
 
     host.innerHTML = h;
 
@@ -926,12 +905,6 @@ export const EXT_APP_JS = String.raw`;(function () {
 
     var addDocBtn = document.getElementById('ext-doc-add');
     if (addDocBtn) addDocBtn.onclick = function () { openDocSheet(d, ''); };
-
-    host.querySelectorAll('[data-ext-doc-up]').forEach(function (dbtn) {
-      dbtn.onclick = function () {
-        openDocSheet(d, dbtn.getAttribute('data-ext-doc-up'));
-      };
-    });
 
     host.querySelectorAll('[data-ext-hv-edit]').forEach(function (eb) {
       eb.onclick = function () {
