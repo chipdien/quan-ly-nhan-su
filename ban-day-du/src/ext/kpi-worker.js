@@ -695,8 +695,8 @@ export async function kpiFetch(req, env, url, helpers) {
       perms,
       perm_defs: KPI_PERM_KEYS,
       pq: pq ? {
-        roles: (pq.roles || []).map(r => ({ id: r.id, ten: r.ten || r.name || r.id, sys: !!r.sys })),
-        users: (pq.users || []).filter(u => !u.off).map(u => ({ id: u.id || u.user, user: u.user, nv: u.nv || '', role: u.role }))
+        roles: (pq.roles || []).map(r => ({ id: r.id, ten: r.t || r.ten || r.name || r.id, sys: !!r.sys })),
+        users: (pq.users || []).filter(u => !u.off).map(u => ({ id: u.id || u.user, name: u.name || u.ten || u.user || '', user: u.user || '', nv: u.nv || '', role: u.role }))
       } : null
     });
   }

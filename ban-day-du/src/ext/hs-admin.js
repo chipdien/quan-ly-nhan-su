@@ -445,7 +445,7 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
         h +=
           '<div class="ext-req" style="margin-bottom:14px;border-color:var(--pri,#2F7D4F)">' +
             '<div class="ext-req-hd">' +
-              '<div><b>Chỉnh quyền KPI riêng: ' + esc(eu.user) + (eu.nv ? ' (' + esc(eu.nv) + ')' : '') + '</b>' +
+              '<div><b>Chỉnh quyền KPI riêng: ' + esc(eu.name || eu.user) + (eu.nv ? ' (' + esc(eu.nv) + ')' : '') + '</b>' +
               '<div class="ext-req-meta">Vai trò gốc: ' + esc(roleNameMap[eu.role] || eu.role || '–') + ' · ' + (ef.isCustom ? 'Đang dùng thiết lập riêng' : 'Đang kế thừa theo vai trò') + '</div></div>' +
             '</div>' +
             '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-top:8px">' + chks + '</div>' +
@@ -460,27 +460,34 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
       var qStr = String(kp.q || '').toLowerCase().trim();
       var filtUsers = users.filter(function (u) {
         if (!qStr) return true;
-        var hay = (u.user + ' ' + (u.nv || '') + ' ' + (roleNameMap[u.role] || u.role || '')).toLowerCase();
+        var hay = ((u.name || '') + ' ' + (u.user || '') + ' ' + (u.nv || '') + ' ' + (roleNameMap[u.role] || u.role || '')).toLowerCase();
         return hay.indexOf(qStr) >= 0;
       });
 
+      function userSubLine(u) {
+        var sub = u.nv || u.user || '';
+        if (u.nv && u.user && u.nv !== u.user) sub = u.user + ' · ' + u.nv;
+        return sub ? '<div class="ext-req-meta">' + esc(sub) + '</div>' : '';
+      }
+
       h +=
         '<div class="ext-flt" style="margin-bottom:10px">' +
-          '<input id="kp-u-q" placeholder="Tìm tài khoản, mã NV, vai trò…" value="' + esc(kp.q || '') + '" style="min-width:260px">' +
+          '<input id="kp-u-q" placeholder="Tìm tên tài khoản, mã NV, vai trò…" value="' + esc(kp.q || '') + '" style="min-width:260px">' +
         '</div>' +
         '<table class="ext-tbl"><thead><tr><th>Tài khoản</th><th>Vai trò</th><th>Quyền KPI hiệu lực</th><th>Nguồn</th><th></th></tr></thead><tbody>' +
         (filtUsers.map(function (u) {
+          var dispName = u.name || u.user || u.nv;
           var isSysRole = false;
           (pq.roles || []).forEach(function (r) { if (r.id === u.role && r.sys) isSysRole = true; });
           if (isSysRole) {
-            return '<tr><td><b>' + esc(u.user) + '</b>' + (u.nv ? '<div class="ext-req-meta">' + esc(u.nv) + '</div>' : '') + '</td>' +
+            return '<tr><td><b>' + esc(dispName) + '</b>' + userSubLine(u) + '</td>' +
               '<td>' + esc(roleNameMap[u.role] || u.role) + '</td>' +
               '<td><span class="tag tag-ok">Toàn quyền KPI</span></td>' +
               '<td><span class="ext-req-meta">Quản trị hệ thống</span></td><td></td></tr>';
           }
           var ef = effUserPerms(u);
           return '<tr>' +
-            '<td><b>' + esc(u.user) + '</b>' + (u.nv ? '<div class="ext-req-meta">' + esc(u.nv) + '</div>' : '') + '</td>' +
+            '<td><b>' + esc(dispName) + '</b>' + userSubLine(u) + '</td>' +
             '<td>' + esc(roleNameMap[u.role] || u.role || '–') + '</td>' +
             '<td>' + permChips(ef.quyen) + '</td>' +
             '<td>' + (ef.isCustom ? '<span class="tag tag-warn">Chỉnh riêng</span>' : '<span class="ext-req-meta">Theo vai trò</span>') + '</td>' +
