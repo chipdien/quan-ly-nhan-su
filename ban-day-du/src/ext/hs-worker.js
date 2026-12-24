@@ -1065,10 +1065,14 @@ export async function extFetch(req, env, url, helpers) {
 
         const useR2 = hasR2(env);
         const khoStmts = [];
+        const qtKhoStmts = [];
+        const vnIsoMin = new Date(now + VN_MS).toISOString().slice(0, 16);
+        const byActor = (U.ten || U.ma || 'quantri') + ' (duyệt HS)';
         for (const doc of docs) {
           const khoId = 'extdoc_' + doc.id;
           let bytes = null;
           let dataB64 = '';
+          let rawB64 = '';
           if (doc.r2_key && useR2) {
             const obj = await env.R2.get(doc.r2_key);
             if (obj) bytes = new Uint8Array(await obj.arrayBuffer());
@@ -1080,16 +1084,45 @@ export async function extFetch(req, env, url, helpers) {
           if (useR2) {
             if (!bytes) return bad(`Thiếu dữ liệu file "${doc.ten}" trên lưu trữ.`, 500);
             await env.R2.put('kho/' + khoId, bytes, { httpMetadata: { contentType: doc.mime || 'application/octet-stream' } });
+            rawB64 = doc.data || bytesToB64(bytes);
             dataB64 = '';
           } else if (!dataB64) {
             return bad(`Thiếu dữ liệu file "${doc.ten}".`, 500);
+          } else {
+            rawB64 = dataB64;
           }
           khoStmts.push(
             db.prepare('INSERT INTO kho_file (id, ma, kho, ref, ten, loai, size, at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, ten = excluded.ten, ref = excluded.ref, size = excluded.size, loai = excluded.loai, at = excluded.at')
               .bind(khoId, maUp, 'hoso', loaiGt.slice(0, 120), String(doc.ten || 'file').slice(0, 160), String(doc.mime || 'application/octet-stream').slice(0, 80), Number(doc.size) || 0, now, dataB64)
           );
+          const kvKey = 'kho:' + khoId;
+          const metaObj = {
+            id: khoId,
+            u: yc.uid,
+            nv: origKey,
+            kho: 'hoso',
+            ref: loaiGt.slice(0, 120),
+            name: String(doc.ten || 'file').slice(0, 160),
+            type: String(doc.mime || 'application/octet-stream').slice(0, 80),
+            size: Number(doc.size) || 0,
+            at: vnIsoMin
+          };
+          const kvVal = JSON.stringify({ r: metaObj, b: rawB64 });
+          qtKhoStmts.push(db.prepare('DELETE FROM qt_part WHERE k = ?').bind(kvKey));
+          let np = 0;
+          for (let i = 0; i < kvVal.length || i === 0; i += MAX_CH) {
+            qtKhoStmts.push(db.prepare('INSERT INTO qt_part (k, i, v) VALUES (?, ?, ?)').bind(kvKey, np++, kvVal.slice(i, i + MAX_CH)));
+            if (!kvVal.length) break;
+          }
+          qtKhoStmts.push(
+            db.prepare('INSERT INTO qt_kv (k, ver, at, nguoi, n, z, meta, size) VALUES (?, 1, ?, ?, ?, 0, ?, ?) ON CONFLICT(k) DO UPDATE SET ver = qt_kv.ver + 1, at = excluded.at, nguoi = excluded.nguoi, n = excluded.n, meta = excluded.meta, size = excluded.size')
+              .bind(kvKey, now, byActor, np, JSON.stringify(metaObj), kvVal.length)
+          );
         }
         if (khoStmts.length) await db.batch(khoStmts);
+        for (let i = 0; i < qtKhoStmts.length; i += 4) {
+          await db.batch(qtKhoStmts.slice(i, i + 4));
+        }
         await cleanupPendingDocs(db, env, id);
 
         if (!Array.isArray(L0.u.data.GT)) L0.u.data.GT = [];
