@@ -5,7 +5,7 @@ import { EXT_KPI_ADMIN_JS } from './kpi-admin.js';
 import { handleR2Routes, handleR2StatusNoBinding, protectNoR2KhoSync, hasR2, b64ToBytes, bytesToB64 } from './r2-storage.js';
 import { kpiEnsureSchema, kpiFetch } from './kpi-worker.js';
 
-export const EXT_REV = 4;
+export const EXT_REV = 5;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }
