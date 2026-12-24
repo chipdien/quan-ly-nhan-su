@@ -128,7 +128,7 @@ export async function handleR2Routes(req, env, url, helpers) {
     await helpers.ensureSchema(db);
     const auth = await checkSyncOrQt(db, req, helpers, false);
     if (auth.err) return auth.err;
-    const rows = (await db.prepare('SELECT id FROM kho_file WHERE size IS NULL OR size <= 1200000').all()).results || [];
+    const rows = (await db.prepare("SELECT id FROM kho_file WHERE (size IS NULL OR size <= 1200000) AND id NOT LIKE 'extdoc_%'").all()).results || [];
     return helpers.json({ ok: true, ids: rows.map(x => x.id) });
   }
 
@@ -147,7 +147,8 @@ export async function handleR2Routes(req, env, url, helpers) {
     const auth = await checkSyncOrQt(db, req, helpers, true);
     if (auth.err) return auth.err;
     const body = await req.json().catch(() => ({}));
-    const ids = (Array.isArray(body.ids) ? body.ids : []).slice(0, 500).map(String);
+    const rawIds = (Array.isArray(body.ids) ? body.ids : []).slice(0, 500).map(String);
+    const ids = p === '/api/sync/kho-xoa' ? rawIds.filter(id => !id.startsWith('extdoc_')) : rawIds;
     if (ids.length) {
       await r2.delete(ids.map(id => 'kho/' + id));
       for (let i = 0; i < ids.length; i += 50) {
@@ -512,6 +513,32 @@ export async function handleR2StatusNoBinding(req, env, url, helpers) {
     return helpers.json({ ok: true, items: [] });
   }
   return helpers.bad('Chưa gắn binding R2 (env.R2) trên máy chủ.', 400);
+}
+
+// Protect employee-submitted extdoc_* files from desktop kho-xoa sync even when R2 is not bound
+export async function protectNoR2KhoSync(req, env, url, helpers) {
+  if (hasR2(env) || helpers.isDemo(env, url)) return null;
+  const p = url.pathname;
+  if (p !== '/api/sync/kho-ids' && p !== '/api/sync/kho-xoa') return null;
+  const db = env.DB;
+  await helpers.ensureSchema(db);
+  if (p === '/api/sync/kho-ids' && req.method === 'GET') {
+    const auth = await checkSyncOrQt(db, req, helpers, false);
+    if (auth.err) return auth.err;
+    const rows = (await db.prepare("SELECT id FROM kho_file WHERE id NOT LIKE 'extdoc_%'").all()).results || [];
+    return helpers.json({ ok: true, ids: rows.map(x => x.id) });
+  }
+  if (p === '/api/sync/kho-xoa' && req.method === 'POST') {
+    const auth = await checkSyncOrQt(db, req, helpers, true);
+    if (auth.err) return auth.err;
+    const body = await req.json().catch(() => ({}));
+    const ids = (Array.isArray(body.ids) ? body.ids : []).slice(0, 500).map(String).filter(id => !id.startsWith('extdoc_'));
+    for (let i = 0; i < ids.length; i += 50) {
+      await db.batch(ids.slice(i, i + 50).map(id => db.prepare('DELETE FROM kho_file WHERE id = ?').bind(id)));
+    }
+    return helpers.json({ ok: true, n: ids.length });
+  }
+  return null;
 }
 
 export async function backupD1ToR2(db, r2, actor) {

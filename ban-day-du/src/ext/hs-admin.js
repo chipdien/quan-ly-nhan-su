@@ -37,6 +37,11 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
     '.ext-type{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;margin-left:6px}',
     '.ext-t-hs{background:#E0F2FE;color:#0369A1}',
     '.ext-t-hv{background:#EDE9FE;color:#5B21B6}',
+    '.ext-t-gt{background:#FFEDD5;color:#9A3412}',
+    '.ext-doc-files{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}',
+    '.ext-doc-chip{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:10px;border:1px solid var(--line,#cbd5e1);background:var(--card,#fff);font-size:12.5px;text-decoration:none;color:inherit}',
+    '.ext-doc-chip:hover{border-color:var(--pri,#2F7D4F)}',
+    '.ext-doc-thumb{width:40px;height:40px;object-fit:cover;border-radius:6px;border:1px solid var(--line,#e2e8f0)}',
     '.ext-ver{font-size:12px;color:var(--muted,#64748b);font-weight:600;margin-left:8px}',
     '.ext-flt{display:flex;gap:8px;flex-wrap:wrap;align-items:center}',
     '.ext-flt input,.ext-flt select{padding:6px 10px;border-radius:10px;border:1px solid var(--line,#cbd5e1);font:inherit;font-size:13px;background:var(--card,#fff);color:inherit}',
@@ -62,6 +67,9 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
 
   function typePillHtml(loai, ch) {
     var m = ch && ch._meta;
+    if (loai === 'giay_to' || (m && m.loai === 'giay_to')) {
+      return '<span class="ext-type ext-t-gt">' + esc('Giấy tờ' + (m && m.loai_gt ? ' · ' + m.loai_gt : '')) + '</span>';
+    }
     if (loai === 'hoc_van' || (m && m.loai === 'hoc_van')) {
       var txt = 'Học vấn';
       if (m && m.op === 'them') txt = 'Học vấn · Thêm mới';
@@ -69,6 +77,19 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
       return '<span class="ext-type ext-t-hv">' + esc(txt) + '</span>';
     }
     return '<span class="ext-type ext-t-hs">Hồ sơ</span>';
+  }
+
+  function docFilesHtml(ch) {
+    var m = ch && ch._meta;
+    if (!m || m.loai !== 'giay_to' || !m.files || !m.files.length) return '';
+    return '<div class="ext-doc-files">' + m.files.map(function (f) {
+      var url = '/api/ext/hs-doc-file?id=' + encodeURIComponent(f.id);
+      var role = f.vai_tro === 'mat_truoc' ? 'Mặt trước: ' : (f.vai_tro === 'mat_sau' ? 'Mặt sau: ' : '');
+      var isImg = /^image\//i.test(f.mime || '');
+      var thumb = isImg ? '<img class="ext-doc-thumb" src="' + url + '" alt="">' : '<span style="font-size:18px">📄</span>';
+      return '<a class="ext-doc-chip" href="' + url + '" target="_blank" rel="noopener">' + thumb +
+        '<span><b>' + esc(role + (f.ten || 'file')) + '</b><br><span class="ext-req-meta">' + fmtBytes(f.size) + ' · Bấm để xem</span></span></a>';
+    }).join('') + '</div>';
   }
 
   function esc(s) {
@@ -412,6 +433,7 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
                 return '<tr><td><b>' + esc(c.label || k) + '</b></td><td class="ext-old">' + esc(c.old === '' || c.old == null ? '(trống)' : c.old) + '</td><td class="ext-new">' + esc(c.new === '' || c.new == null ? '(bỏ trống)' : c.new) + '</td></tr>';
               }).join('') +
               '</tbody></table>' +
+              docFilesHtml(ch) +
               (j.can_duyet ? '<div class="ext-acts"><button type="button" class="btn btn-sm" data-ext-tc="' + esc(r.id) + '">Từ chối</button><button type="button" class="btn btn-sm btn-primary" data-ext-dy="' + esc(r.id) + '">Duyệt & áp dụng</button></div>' : '<div class="ext-req-meta" style="margin-top:8px">Tài khoản chỉ có quyền xem, không thể duyệt.</div>') +
               '<div class="ext-msg" style="margin-top:8px"></div>' +
               '</div>';
