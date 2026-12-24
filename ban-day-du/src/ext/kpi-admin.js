@@ -90,40 +90,90 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     });
   }
 
+  function isGrpClosed() {
+    try { return localStorage.getItem('ext-kpi-grp-closed') === '1'; } catch (e) { return false; }
+  }
+  function setGrpClosed(v) {
+    try { localStorage.setItem('ext-kpi-grp-closed', v ? '1' : '0'); } catch (e) {}
+  }
+
   function ensureKpiNav() {
     var nav = document.getElementById('nav');
     if (!nav) return;
     if (st.ctx && !hasAnyKpiAccess(st.ctx)) {
-      var oldBtn = document.getElementById('ext-nav-kpi');
-      if (oldBtn && oldBtn.parentNode) oldBtn.parentNode.removeChild(oldBtn);
+      var oldGrp = document.getElementById('ext-grp-danhgia');
+      if (oldGrp && oldGrp.parentNode) oldGrp.parentNode.removeChild(oldGrp);
       return;
     }
-    var anchor = document.getElementById('ext-nav-caidat') || nav.querySelector('[data-go="caidat"]');
-    if (!anchor) return;
+
+    var isOn = location.hash === '#ext-kpi';
+    var grp = document.getElementById('ext-grp-danhgia');
+    if (!grp) {
+      var closed = !isOn && isGrpClosed();
+      grp = document.createElement('div');
+      grp.id = 'ext-grp-danhgia';
+      grp.className = 'tg' + (closed ? ' closed' : '') + (isOn ? ' cur' : '');
+      grp.innerHTML =
+        '<button type="button" class="tg-h" data-ext-tg="danhgia" aria-expanded="' + (!closed) + '" title="Đánh giá hiệu suất & KPI nhân viên">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>' +
+          '<span>Đánh giá nhân viên</span>' +
+          '<span class="tg-n">1</span>' +
+          '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>' +
+        '</button>' +
+        '<div class="tg-b">' +
+          '<button type="button" id="ext-nav-kpi" class="nav-item' + (isOn ? ' active' : '') + '"' + (isOn ? ' aria-current="page"' : '') + '>' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></svg>' +
+            '<span>Quản lý KPI</span>' +
+          '</button>' +
+        '</div>';
+
+      var lgBtn = nav.querySelector('[data-tg="lg"]');
+      var lgGrp = lgBtn && lgBtn.closest ? lgBtn.closest('.tg') : null;
+      var htBtn = nav.querySelector('[data-tg="ht"]');
+      var htGrp = htBtn && htBtn.closest ? htBtn.closest('.tg') : null;
+      if (lgGrp && lgGrp.parentNode === nav) nav.insertBefore(grp, lgGrp.nextSibling);
+      else if (htGrp && htGrp.parentNode === nav) nav.insertBefore(grp, htGrp);
+      else nav.appendChild(grp);
+
+      var tgH = grp.querySelector('[data-ext-tg="danhgia"]');
+      if (tgH) {
+        tgH.onclick = function (e) {
+          e.preventDefault();
+          var nextClosed = !grp.classList.contains('closed');
+          grp.classList.toggle('closed', nextClosed);
+          tgH.setAttribute('aria-expanded', String(!nextClosed));
+          setGrpClosed(nextClosed);
+        };
+      }
+      var btn = document.getElementById('ext-nav-kpi');
+      if (btn) {
+        btn.onclick = function (e) {
+          e.preventDefault();
+          document.body.classList.remove('nav-open');
+          if (location.hash !== '#ext-kpi') location.hash = '#ext-kpi';
+          else renderKpiPage();
+        };
+      }
+    }
+
     var existing = document.getElementById('ext-nav-kpi');
-    if (!existing) {
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.id = 'ext-nav-kpi';
-      btn.className = 'nav-item' + (location.hash === '#ext-kpi' ? ' active' : '');
-      if (location.hash === '#ext-kpi') btn.setAttribute('aria-current', 'page');
-      btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></svg><span>Quản lý KPI</span>';
-      btn.onclick = function (e) {
-        e.preventDefault();
-        document.body.classList.remove('nav-open');
-        if (location.hash !== '#ext-kpi') location.hash = '#ext-kpi';
-        else renderKpiPage();
-      };
-      anchor.parentNode.insertBefore(btn, anchor.nextSibling);
-    } else if (location.hash === '#ext-kpi') {
+    if (isOn) {
+      grp.classList.remove('closed');
+      grp.classList.add('cur');
+      nav.querySelectorAll('.tg.cur').forEach(function (el) { if (el !== grp) el.classList.remove('cur'); });
       nav.querySelectorAll('.nav-item.active').forEach(function (el) {
         if (el !== existing) { el.classList.remove('active'); el.removeAttribute('aria-current'); }
       });
-      existing.classList.add('active');
-      existing.setAttribute('aria-current', 'page');
+      if (existing) {
+        existing.classList.add('active');
+        existing.setAttribute('aria-current', 'page');
+      }
     } else {
-      existing.classList.remove('active');
-      existing.removeAttribute('aria-current');
+      grp.classList.remove('cur');
+      if (existing) {
+        existing.classList.remove('active');
+        existing.removeAttribute('aria-current');
+      }
     }
   }
 
@@ -203,7 +253,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     if (!pg) return;
     ensureKpiNav();
     var crumb = document.getElementById('crumb');
-    if (crumb) crumb.innerHTML = 'Quản trị <i>/</i> <b>Quản lý KPI</b>';
+    if (crumb) crumb.innerHTML = 'Đánh giá nhân viên <i>/</i> <b>Quản lý KPI</b>';
     var br = document.getElementById('brName');
     document.title = 'Quản lý KPI · ' + ((br && br.textContent) || 'Quản lý nhân sự');
 
