@@ -1,0 +1,1681 @@
+// KPI & Bonus Engine - Extension Module (Dot 1: Schema, Engine, RBAC, Config APIs)
+
+export const KPI_PERM_KEYS = [
+  { key: 'kpi_kho', label: 'Kho tiêu chí KPI' },
+  { key: 'kpi_bang_ke', label: 'Bảng kê dữ liệu ngoài' },
+  { key: 'kpi_template', label: 'Template & Quy tắc tính thưởng' },
+  { key: 'kpi_ky', label: 'Mở kỳ & Chốt kỳ KPI' },
+  { key: 'kpi_cham', label: 'Chấm điểm & Duyệt KPI' },
+  { key: 'kpi_baocao', label: 'Báo cáo & Xuất CSV KPI' }
+];
+
+export const KPI_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS ext_kpi_kho (
+    id TEXT PRIMARY KEY,
+    uid TEXT NOT NULL,
+    ma TEXT NOT NULL,
+    ten TEXT NOT NULL,
+    nhom TEXT DEFAULT '',
+    don_vi TEXT DEFAULT '',
+    mo_ta TEXT DEFAULT '',
+    loai TEXT NOT NULL,
+    nguon TEXT DEFAULT '',
+    cong_thuc_json TEXT DEFAULT '{}',
+    tran_vuot REAL,
+    active INTEGER DEFAULT 1,
+    tao INTEGER NOT NULL,
+    cap_nhat INTEGER NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS ext_kpi_kho_uid_ma ON ext_kpi_kho (uid, ma)`,
+
+  `CREATE TABLE IF NOT EXISTS ext_kpi_bang_ke (
+    id TEXT PRIMARY KEY,
+    uid TEXT NOT NULL,
+    thang TEXT NOT NULL,
+    ma_nv TEXT NOT NULL,
+    ma_chi_so TEXT NOT NULL,
+    gia_tri REAL NOT NULL,
+    ngay TEXT DEFAULT '',
+    nguon_day TEXT DEFAULT 'tay',
+    ghi_chu TEXT DEFAULT '',
+    nguoi_tao TEXT DEFAULT '',
+    tao INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS ext_kpi_bk_lookup ON ext_kpi_bang_ke (uid, thang, ma_nv, ma_chi_so)`,
+
+  `CREATE TABLE IF NOT EXISTS ext_kpi_quytac (
+    id TEXT PRIMARY KEY,
+    uid TEXT NOT NULL,
+    ten TEXT NOT NULL,
+    xep_loai_json TEXT NOT NULL,
+    phuong_phap_thuong TEXT NOT NULL,
+    thuong_json TEXT NOT NULL,
+    active INTEGER DEFAULT 1,
+    tao INTEGER NOT NULL,
+    cap_nhat INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS ext_kpi_quytac_uid ON ext_kpi_quytac (uid, active)`,
+
+  `CREATE TABLE IF NOT EXISTS ext_kpi_template (
+    id TEXT PRIMARY KEY,
+    uid TEXT NOT NULL,
+    ten TEXT NOT NULL,
+    phong_ban TEXT DEFAULT '',
+    chuc_vu TEXT DEFAULT '',
+    quytac_id TEXT NOT NULL,
+    tieu_chi_json TEXT NOT NULL,
+    active INTEGER DEFAULT 1,
+    tao INTEGER NOT NULL,
+    cap_nhat INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS ext_kpi_tpl_uid ON ext_kpi_template (uid, active)`,
+
+  `CREATE TABLE IF NOT EXISTS ext_kpi_ky (
+    id TEXT PRIMARY KEY,
+    uid TEXT NOT NULL,
+    thang TEXT NOT NULL,
+    trang_thai TEXT NOT NULL,
+    han_tu_cham TEXT DEFAULT '',
+    nguoi_mo TEXT DEFAULT '',
+    tao INTEGER NOT NULL,
+    chot_at INTEGER
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS ext_kpi_ky_uid_thang ON ext_kpi_ky (uid, thang)`,
+
+  `CREATE TABLE IF NOT EXISTS ext_kpi_phieu (
+    id TEXT PRIMARY KEY,
+    uid TEXT NOT NULL,
+    thang TEXT NOT NULL,
+    ma_nv TEXT NOT NULL,
+    ten_nv TEXT DEFAULT '',
+    pb TEXT DEFAULT '',
+    chuc_vu TEXT DEFAULT '',
+    template_id TEXT NOT NULL,
+    quytac_id TEXT NOT NULL,
+    trang_thai TEXT NOT NULL,
+    chi_tiet_json TEXT NOT NULL,
+    diem_tu_cham REAL DEFAULT 0,
+    diem_ql REAL DEFAULT 0,
+    diem_dieu_chinh REAL DEFAULT 0,
+    ly_do_dieu_chinh TEXT DEFAULT '',
+    diem_chot REAL DEFAULT 0,
+    xep_loai TEXT DEFAULT '',
+    ti_le_thuong REAL DEFAULT 0,
+    nhan_xet_nv TEXT DEFAULT '',
+    nhan_xet_ql TEXT DEFAULT '',
+    nguoi_duyet TEXT DEFAULT '',
+    cap_nhat INTEGER NOT NULL,
+    chot_at INTEGER
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS ext_kpi_phieu_uniq ON ext_kpi_phieu (uid, thang, ma_nv)`,
+
+  `CREATE TABLE IF NOT EXISTS ext_kpi_perm (
+    id TEXT PRIMARY KEY,
+    uid TEXT NOT NULL,
+    doi_tuong_loai TEXT NOT NULL,
+    doi_tuong_id TEXT NOT NULL,
+    quyen_json TEXT NOT NULL,
+    cap_nhat INTEGER NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS ext_kpi_perm_uniq ON ext_kpi_perm (uid, doi_tuong_loai, doi_tuong_id)`,
+
+  `CREATE TABLE IF NOT EXISTS ext_kpi_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    uid TEXT NOT NULL,
+    thang TEXT DEFAULT '',
+    phieu_id TEXT DEFAULT '',
+    ma_nv TEXT DEFAULT '',
+    hanh_dong TEXT NOT NULL,
+    chi_tiet TEXT DEFAULT '',
+    nguoi_thuc_hien TEXT NOT NULL,
+    at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS ext_kpi_log_uid ON ext_kpi_log (uid, at DESC)`
+];
+
+const KPI_MIGRATE_V4 = [
+  "ALTER TABLE ext_kpi_kho ADD COLUMN don_vi TEXT DEFAULT ''",
+  "ALTER TABLE ext_kpi_phieu ADD COLUMN diem_dieu_chinh REAL DEFAULT 0",
+  "ALTER TABLE ext_kpi_phieu ADD COLUMN ly_do_dieu_chinh TEXT DEFAULT ''"
+];
+
+export async function kpiEnsureSchema(db) {
+  await db.batch(KPI_SCHEMA.map(s => db.prepare(s)));
+  for (const sql of KPI_MIGRATE_V4) {
+    try {
+      await db.prepare(sql).run();
+    } catch (e) {
+      if (!/duplicate column/i.test(String(e && e.message))) throw e;
+    }
+  }
+}
+
+// ---------- Helpers ----------
+
+function round2(n) {
+  const x = Number(n);
+  return Number.isFinite(x) ? Math.round(x * 100) / 100 : 0;
+}
+
+function cleanStr(v, maxLen = 200) {
+  return String(v == null ? '' : v).trim().slice(0, maxLen);
+}
+
+function parseJsonSafe(raw, fallback) {
+  if (raw && typeof raw === 'object') return raw;
+  try {
+    const parsed = JSON.parse(String(raw || ''));
+    return parsed == null ? fallback : parsed;
+  } catch {
+    return fallback;
+  }
+}
+
+function makeId(prefix) {
+  const rand = typeof crypto !== 'undefined' && crypto.randomUUID
+    ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+    : Math.random().toString(36).slice(2, 12);
+  return `${prefix}_${Date.now().toString(36)}_${rand}`;
+}
+
+function clampCap(score, tranVuot) {
+  const s = Math.max(0, Number(score) || 0);
+  if (tranVuot == null || tranVuot === '' || !Number.isFinite(Number(tranVuot))) {
+    return round2(s);
+  }
+  const cap = Number(tranVuot);
+  return round2(Math.min(s, Math.max(0, cap)));
+}
+
+// ---------- Pure Formula & Rule Engine ----------
+
+/**
+ * Tinh % dat cua 1 tieu chi lay tu bang ke ngoai.
+ * rows: [{ gia_tri: number }]
+ * formula: { ham: 'avg'|'sum'|'count'|'pct_ge', muc_chuan, nguong_dat, mac_dinh_neu_trong }
+ */
+export function kpiCalcBangKeValue(rows, formula, tranVuot) {
+  const f = formula || {};
+  const list = Array.isArray(rows) ? rows : [];
+  if (!list.length) {
+    const defVal = f.mac_dinh_neu_trong != null && f.mac_dinh_neu_trong !== '' ? Number(f.mac_dinh_neu_trong) : 0;
+    return { gia_tri_tho: null, diem_dat: clampCap(defVal, tranVuot) };
+  }
+  const ham = String(f.ham || 'avg');
+  const mucChuan = Number(f.muc_chuan);
+  let rawVal = 0;
+  let pct = 0;
+
+  if (ham === 'count') {
+    rawVal = list.length;
+    pct = mucChuan > 0 ? (rawVal / mucChuan) * 100 : 0;
+  } else if (ham === 'sum') {
+    rawVal = list.reduce((a, r) => a + (Number(r.gia_tri) || 0), 0);
+    pct = mucChuan > 0 ? (rawVal / mucChuan) * 100 : 0;
+  } else if (ham === 'pct_ge') {
+    const nguong = Number(f.nguong_dat) || 0;
+    const passCount = list.filter(r => (Number(r.gia_tri) || 0) >= nguong).length;
+    rawVal = round2((passCount / list.length) * 100);
+    pct = mucChuan > 0 ? (rawVal / mucChuan) * 100 : rawVal;
+  } else {
+    // 'avg'
+    const sum = list.reduce((a, r) => a + (Number(r.gia_tri) || 0), 0);
+    rawVal = round2(sum / list.length);
+    pct = mucChuan > 0 ? (rawVal / mucChuan) * 100 : 0;
+  }
+
+  return {
+    gia_tri_tho: round2(rawVal),
+    diem_dat: clampCap(pct, tranVuot)
+  };
+}
+
+/**
+ * Tinh % dat cua tieu chi lay tu cham cong noi bo.
+ * stats: { di_muon, ve_som, vang_khong_phep }
+ */
+export function kpiCalcChamCongValue(stats, formula, tranVuot) {
+  const f = formula || {};
+  const s = stats || {};
+  const diemGoc = f.diem_goc != null ? Number(f.diem_goc) : 100;
+  const truMuon = Number(f.tru_di_muon) || 0;
+  const truSom = Number(f.tru_ve_som) || 0;
+  const truVang = Number(f.tru_vang_khong_phep) || 0;
+  const minDiem = f.min_diem != null ? Number(f.min_diem) : 0;
+
+  const raw = diemGoc
+    - (Number(s.di_muon) || 0) * truMuon
+    - (Number(s.ve_som) || 0) * truSom
+    - (Number(s.vang_khong_phep) || 0) * truVang;
+  const bounded = Math.max(minDiem, raw);
+  return {
+    gia_tri_tho: round2(bounded),
+    diem_dat: clampCap(bounded, tranVuot)
+  };
+}
+
+/**
+ * Tinh tong diem phieu KPI (cho phep vuot 100%).
+ * items: [{ loai, trong_so, tran_vuot, diem_auto, diem_ql }]
+ */
+export function kpiCalcTicketTotal(items) {
+  const list = Array.isArray(items) ? items : [];
+  let total = 0;
+  const out = list.map(it => {
+    const trongSo = Number(it.trong_so) || 0;
+    const rawScore = it.loai === 'auto'
+      ? (it.diem_auto != null ? Number(it.diem_auto) : 0)
+      : (it.diem_ql != null ? Number(it.diem_ql) : 0);
+    const effScore = clampCap(rawScore, it.tran_vuot);
+    const contrib = round2((effScore * trongSo) / 100);
+    total += contrib;
+    return Object.assign({}, it, {
+      diem_hieu_luc: effScore,
+      diem_dong_gop: contrib
+    });
+  });
+  return {
+    items: out,
+    tong_diem: round2(total)
+  };
+}
+
+/**
+ * Xep loai theo bo nguong cau hinh (tu giam dan).
+ */
+export function kpiEvalGrade(score, xepLoaiList) {
+  const s = Number(score) || 0;
+  const rules = Array.isArray(xepLoaiList) ? xepLoaiList.slice() : [];
+  rules.sort((a, b) => (Number(b.tu) || 0) - (Number(a.tu) || 0));
+  for (const r of rules) {
+    if (s >= (Number(r.tu) || 0)) {
+      return { hang: String(r.hang || ''), ten: String(r.ten || ''), tu: Number(r.tu) || 0 };
+    }
+  }
+  const last = rules[rules.length - 1];
+  return last
+    ? { hang: String(last.hang || ''), ten: String(last.ten || ''), tu: Number(last.tu) || 0 }
+    : { hang: '', ten: '', tu: 0 };
+}
+
+/**
+ * Tinh ti le % thuong KPI theo 'theo_hang' hoac 'tuyen_tinh' (piecewise).
+ */
+export function kpiEvalBonus(score, grade, phuongPhap, thuongCfg) {
+  const s = Number(score) || 0;
+  const cfg = thuongCfg || {};
+
+  if (phuongPhap === 'theo_hang') {
+    const map = cfg && typeof cfg === 'object' ? cfg : {};
+    const h = grade && grade.hang ? grade.hang : '';
+    const v = map[h];
+    return round2(Math.max(0, Number(v) || 0));
+  }
+
+  // phuongPhap === 'tuyen_tinh'
+  const doan = Array.isArray(cfg.doan) ? cfg.doan : [];
+  let res = 0;
+  for (const d of doan) {
+    const tu = d.tu != null && d.tu !== '' ? Number(d.tu) : -Infinity;
+    const den = d.den != null && d.den !== '' ? Number(d.den) : Infinity;
+    const exactMatch = tu === den && s === tu;
+    const rangeMatch = tu < den && s >= tu && s < den;
+    const openTopMatch = den === Infinity && s >= tu;
+    if (exactMatch || rangeMatch || openTopMatch) {
+      if (d.kieu === 'co_dinh') {
+        res = Number(d.gia_tri) || 0;
+      } else if (d.kieu === 'bang_diem') {
+        res = s;
+      } else if (d.kieu === 'vuot_nguong') {
+        const goc = Number(d.goc) || 100;
+        const moc = Number(d.moc) || 95;
+        const heSo = d.he_so != null ? Number(d.he_so) : 1;
+        res = goc + (s - moc) * heSo;
+      }
+      break;
+    }
+  }
+
+  res = Math.max(0, res);
+  if (cfg.tran_thuong != null && cfg.tran_thuong !== '' && Number.isFinite(Number(cfg.tran_thuong))) {
+    res = Math.min(res, Math.max(0, Number(cfg.tran_thuong)));
+  }
+  return round2(res);
+}
+
+// ---------- RBAC & Unit Scope ----------
+
+async function loadSettingsPq(db) {
+  try {
+    const rows = (await db.prepare("SELECT v FROM qt_part WHERE k = 'settings' ORDER BY i").all()).results;
+    if (!rows.length) return null;
+    const parsed = JSON.parse(rows.map(r => r.v).join(''));
+    return parsed && parsed.pq ? parsed.pq : null;
+  } catch {
+    return null;
+  }
+}
+
+async function loadUnitsInScope(db, QS, helpers) {
+  const rows = (await db.prepare("SELECT k FROM qt_kv WHERE k LIKE 'unit:%' ORDER BY k").all()).results;
+  const out = [];
+  for (const r of rows) {
+    const uid = r.k.slice(5);
+    if (!QS.unitOk(uid)) continue;
+    const L = await helpers.xcLoad(db, r.k);
+    const u = !L.loi && L.u ? L.u : null;
+    const name = (u && (u.ten || u.name)) || uid;
+    const pbs = new Set();
+    const cvs = new Set();
+    if (u && u.data && Array.isArray(u.data.NV)) {
+      for (const nv of u.data.NV) {
+        if (!nv || typeof nv !== 'object') continue;
+        const pb = cleanStr(nv['Phòng ban'] || '', 80);
+        const cv = cleanStr(nv['Chức vụ'] || '', 80);
+        if (pb) pbs.add(pb);
+        if (cv) cvs.add(cv);
+      }
+    }
+    out.push({
+      uid,
+      ten: name,
+      phong_ban: Array.from(pbs).sort(),
+      chuc_vu: Array.from(cvs).sort()
+    });
+  }
+  return out;
+}
+
+export async function kpiResolvePerms(db, uid, U, QS) {
+  const full = {};
+  KPI_PERM_KEYS.forEach(p => { full[p.key] = true; });
+  if (QS.sys) return full;
+
+  const none = {};
+  KPI_PERM_KEYS.forEach(p => { none[p.key] = false; });
+
+  const userId = cleanStr(U.id || U.user || '', 80);
+  const roleId = cleanStr(QS.role || '', 80);
+
+  if (userId) {
+    const uRow = await db.prepare(
+      "SELECT quyen_json FROM ext_kpi_perm WHERE uid = ? AND doi_tuong_loai = 'user' AND doi_tuong_id = ?"
+    ).bind(uid, userId).first();
+    if (uRow) {
+      const q = parseJsonSafe(uRow.quyen_json, {});
+      KPI_PERM_KEYS.forEach(p => { none[p.key] = !!q[p.key]; });
+      return none;
+    }
+  }
+
+  if (roleId) {
+    const rRow = await db.prepare(
+      "SELECT quyen_json FROM ext_kpi_perm WHERE uid = ? AND doi_tuong_loai = 'role' AND doi_tuong_id = ?"
+    ).bind(uid, roleId).first();
+    if (rRow) {
+      const q = parseJsonSafe(rRow.quyen_json, {});
+      KPI_PERM_KEYS.forEach(p => { none[p.key] = !!q[p.key]; });
+      return none;
+    }
+  }
+
+  return none;
+}
+
+async function kpiWriteLog(db, uid, hanhDong, chiTiet, actor, extra = {}) {
+  try {
+    await db.prepare(
+      'INSERT INTO ext_kpi_log (uid, thang, phieu_id, ma_nv, hanh_dong, chi_tiet, nguoi_thuc_hien, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    ).bind(
+      uid,
+      cleanStr(extra.thang || '', 10),
+      cleanStr(extra.phieu_id || '', 60),
+      cleanStr(extra.ma_nv || '', 40),
+      cleanStr(hanhDong, 80),
+      cleanStr(chiTiet, 500),
+      cleanStr(actor, 100),
+      Date.now()
+    ).run();
+  } catch { }
+}
+
+async function kpiLoadChamCongStatsMonth(db, thang) {
+  const stats = {};
+  const ym = cleanStr(thang, 7);
+  if (!/^\d{4}-\d{2}$/.test(ym)) return stats;
+  const fromIso = `${ym}-01`;
+  const toIso = `${ym}-31`;
+  try {
+    const xmRows = (await db.prepare(
+      "SELECT ma, kieu, trang_thai FROM xin_muon WHERE ngay >= ? AND ngay <= ?"
+    ).bind(fromIso, toIso).all()).results;
+    for (const r of xmRows) {
+      if (r.trang_thai === 'Đã duyệt') continue;
+      const ma = cleanStr(r.ma, 40).toUpperCase();
+      if (!ma) continue;
+      const s = stats[ma] || (stats[ma] = { di_muon: 0, ve_som: 0, vang_khong_phep: 0 });
+      if (r.kieu === 'muon') s.di_muon++;
+      else if (r.kieu === 'som') s.ve_som++;
+    }
+  } catch { }
+  return stats;
+}
+
+function kpiPickTemplateForEmp(templates, pb, cv) {
+  const active = (templates || []).filter(t => t.active);
+  if (!active.length) return null;
+  const norm = s => cleanStr(s, 100).toLowerCase();
+  const npb = norm(pb), ncv = norm(cv);
+  return active.find(t => norm(t.phong_ban) === npb && norm(t.chuc_vu) === ncv && npb && ncv)
+    || active.find(t => norm(t.phong_ban) === npb && !norm(t.chuc_vu) && npb)
+    || active.find(t => !norm(t.phong_ban) && norm(t.chuc_vu) === ncv && ncv)
+    || active.find(t => !norm(t.phong_ban) && !norm(t.chuc_vu))
+    || active[0];
+}
+
+async function kpiFindEmployeeUnit(db, ma, uidHint, helpers) {
+  const maUp = cleanStr(ma, 40).toUpperCase();
+  const keys = [];
+  if (uidHint) keys.push('unit:' + uidHint);
+  const all = (await db.prepare("SELECT k FROM qt_kv WHERE k LIKE 'unit:%' ORDER BY k").all()).results;
+  for (const r of all) {
+    if (!keys.includes(r.k)) keys.push(r.k);
+  }
+  for (const k of keys) {
+    const L = await helpers.xcLoad(db, k);
+    if (L.loi || !L.u || !L.u.data || !Array.isArray(L.u.data.NV)) continue;
+    const emp = L.u.data.NV.find(e => e && cleanStr(e['Mã NV'] || e.ma || '', 40).toUpperCase() === maUp);
+    if (emp) return { uid: k.slice(5), emp };
+  }
+  return null;
+}
+
+async function kpiRefreshAutoForTicket(db, uid, thang, maNv, items, khoMap, ccStatsMap) {
+  const maUp = cleanStr(maNv, 40).toUpperCase();
+  const bkRowsAll = (await db.prepare(
+    'SELECT ma_chi_so, gia_tri FROM ext_kpi_bang_ke WHERE uid = ? AND thang = ? AND UPPER(ma_nv) = ?'
+  ).bind(uid, thang, maUp).all()).results;
+
+  const byCode = {};
+  for (const r of bkRowsAll) {
+    const code = cleanStr(r.ma_chi_so, 60);
+    if (!byCode[code]) byCode[code] = [];
+    byCode[code].push(r);
+  }
+
+  return (items || []).map(it => {
+    const k = khoMap[it.kho_id];
+    const loai = k ? k.loai : it.loai;
+    if (loai !== 'auto') return it;
+    const nguon = k ? k.nguon : it.nguon;
+    const cf = k ? parseJsonSafe(k.cong_thuc_json, {}) : (it.cong_thuc || {});
+    const cap = it.tran_vuot != null ? it.tran_vuot : (k && k.tran_vuot != null ? Number(k.tran_vuot) : null);
+
+    let calc;
+    if (nguon === 'cham_cong') {
+      calc = kpiCalcChamCongValue(ccStatsMap[maUp] || {}, cf, cap);
+    } else {
+      const rows = byCode[cleanStr(cf.ma_chi_so, 60)] || [];
+      calc = kpiCalcBangKeValue(rows, cf, cap);
+    }
+    return Object.assign({}, it, {
+      loai: 'auto',
+      nguon,
+      gia_tri_tho: calc.gia_tri_tho,
+      diem_auto: calc.diem_dat,
+      diem_ql: calc.diem_dat
+    });
+  });
+}
+
+// ---------- Main Route Handler ----------
+
+export async function kpiFetch(req, env, url, helpers) {
+  const p = url.pathname;
+  if (!p.startsWith('/api/ext/kpi/')) return null;
+
+  const db = env.DB;
+  await helpers.ensureSchema(db);
+  const { json, bad } = helpers;
+  const demo = helpers.isDemo(env, url);
+  if (demo) return bad('Tính năng KPI chưa bật ở bản dùng thử.', 403);
+
+  // ---------- Employee self-service routes (app /) ----------
+  if (p === '/api/ext/kpi/me' && req.method === 'GET') {
+    const s = await helpers.session(db, req, 'nv');
+    if (!s) return bad('Phiên đăng nhập đã hết. Đăng nhập lại.', 401);
+    const ma = cleanStr(s.nv.ma, 40).toUpperCase();
+    const HS = await helpers.hoSoOf(db, ma);
+    const found = await kpiFindEmployeeUnit(db, ma, HS && HS.uid, helpers);
+    if (!found) return bad('Không tìm thấy đơn vị của nhân viên.', 404);
+    const uid = found.uid;
+
+    const reqThang = cleanStr(url.searchParams.get('thang') || '', 7);
+    const histRows = (await db.prepare(
+      'SELECT id, thang, trang_thai, diem_tu_cham, diem_ql, diem_chot, xep_loai, ti_le_thuong, cap_nhat, chot_at FROM ext_kpi_phieu WHERE uid = ? AND UPPER(ma_nv) = ? ORDER BY thang DESC LIMIT 18'
+    ).bind(uid, ma).all()).results;
+
+    const targetThang = /^\d{4}-\d{2}$/.test(reqThang)
+      ? reqThang
+      : (histRows[0] ? histRows[0].thang : new Date().toISOString().slice(0, 7));
+
+    const phieu = await db.prepare(
+      'SELECT * FROM ext_kpi_phieu WHERE uid = ? AND thang = ? AND UPPER(ma_nv) = ?'
+    ).bind(uid, targetThang, ma).first();
+
+    const ky = await db.prepare(
+      'SELECT thang, trang_thai, han_tu_cham FROM ext_kpi_ky WHERE uid = ? AND thang = ?'
+    ).bind(uid, targetThang).first();
+
+    let qt = null;
+    if (phieu && phieu.quytac_id) {
+      qt = await db.prepare('SELECT ten, xep_loai_json, phuong_phap_thuong FROM ext_kpi_quytac WHERE id = ?').bind(phieu.quytac_id).first();
+    }
+
+    return json({
+      ok: true,
+      uid,
+      ma_nv: ma,
+      thang: targetThang,
+      ky: ky || null,
+      phieu: phieu ? {
+        id: phieu.id,
+        thang: phieu.thang,
+        trang_thai: phieu.trang_thai,
+        chi_tiet: parseJsonSafe(phieu.chi_tiet_json, []),
+        diem_tu_cham: phieu.diem_tu_cham,
+        diem_ql: phieu.diem_ql,
+        diem_dieu_chinh: Number(phieu.diem_dieu_chinh) || 0,
+        ly_do_dieu_chinh: phieu.ly_do_dieu_chinh || '',
+        diem_chot: phieu.diem_chot,
+        xep_loai: phieu.xep_loai,
+        ti_le_thuong: phieu.ti_le_thuong,
+        nhan_xet_nv: phieu.nhan_xet_nv || '',
+        nhan_xet_ql: phieu.nhan_xet_ql || '',
+        quytac_ten: qt ? qt.ten : '',
+        cap_nhat: phieu.cap_nhat,
+        chot_at: phieu.chot_at
+      } : null,
+      history: histRows
+    });
+  }
+
+  if ((p === '/api/ext/kpi/me-save' || p === '/api/ext/kpi/me-submit') && req.method === 'POST') {
+    const s = await helpers.session(db, req, 'nv');
+    if (!s) return bad('Phiên đăng nhập đã hết.', 401);
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+
+    const ma = cleanStr(s.nv.ma, 40).toUpperCase();
+    const HS = await helpers.hoSoOf(db, ma);
+    const found = await kpiFindEmployeeUnit(db, ma, HS && HS.uid, helpers);
+    if (!found) return bad('Không tìm thấy đơn vị của nhân viên.', 404);
+    const uid = found.uid;
+
+    const thang = cleanStr(body.thang, 7);
+    if (!/^\d{4}-\d{2}$/.test(thang)) return bad('Tháng không hợp lệ (YYYY-MM).');
+
+    const ky = await db.prepare('SELECT trang_thai FROM ext_kpi_ky WHERE uid = ? AND thang = ?').bind(uid, thang).first();
+    if (!ky || ky.trang_thai !== 'mo') return bad('Kỳ KPI tháng này đã khóa hoặc chưa mở.', 403);
+
+    const phieu = await db.prepare(
+      'SELECT * FROM ext_kpi_phieu WHERE uid = ? AND thang = ? AND UPPER(ma_nv) = ?'
+    ).bind(uid, thang, ma).first();
+    if (!phieu) return bad('Bạn chưa được giao phiếu KPI tháng này.', 404);
+    if (phieu.trang_thai === 'da_duyet' || phieu.trang_thai === 'da_chot') {
+      return bad('Phiếu KPI đã được duyệt/chốt, không thể tự sửa.', 403);
+    }
+
+    const curItems = parseJsonSafe(phieu.chi_tiet_json, []);
+    const scoreMap = body.scores && typeof body.scores === 'object' ? body.scores : {};
+    const actualMap = body.actuals && typeof body.actuals === 'object' ? body.actuals : {};
+    let tuChamTotal = 0;
+    const nextItems = curItems.map(it => {
+      if (it.loai === 'auto') {
+        const autoS = Number(it.diem_auto) || 0;
+        tuChamTotal += round2((autoS * (Number(it.trong_so) || 0)) / 100);
+        return it;
+      }
+      const target = it.chi_tieu != null && Number(it.chi_tieu) > 0 ? Number(it.chi_tieu) : null;
+      let nextVal = it.diem_tu_cham;
+      let nextActual = it.thuc_dat_nv != null ? it.thuc_dat_nv : null;
+      if (target !== null) {
+        const rawAct = actualMap[it.kho_id];
+        if (rawAct !== '' && rawAct != null && Number.isFinite(Number(rawAct))) {
+          nextActual = Math.max(0, Number(rawAct));
+          nextVal = clampCap((nextActual / target) * 100, it.tran_vuot);
+        } else if (rawAct === '') {
+          nextActual = null;
+          nextVal = null;
+        }
+      } else {
+        const raw = scoreMap[it.kho_id];
+        nextVal = raw === '' || raw == null ? it.diem_tu_cham : clampCap(raw, it.tran_vuot);
+      }
+      const eff = Number(nextVal) || 0;
+      tuChamTotal += round2((eff * (Number(it.trong_so) || 0)) / 100);
+      return Object.assign({}, it, { thuc_dat_nv: nextActual, diem_tu_cham: nextVal });
+    });
+
+    const isSubmit = p === '/api/ext/kpi/me-submit';
+    const nextStatus = isSubmit ? 'da_gui' : (phieu.trang_thai === 'da_gui' ? 'da_gui' : 'nhap');
+    const nxNv = cleanStr(body.nhan_xet_nv, 1000);
+    const now = Date.now();
+
+    await db.prepare(
+      `UPDATE ext_kpi_phieu
+       SET chi_tiet_json = ?, diem_tu_cham = ?, nhan_xet_nv = ?, trang_thai = ?, cap_nhat = ?
+       WHERE id = ?`
+    ).bind(JSON.stringify(nextItems), round2(tuChamTotal), nxNv, nextStatus, now, phieu.id).run();
+
+    await kpiWriteLog(db, uid, isSubmit ? 'NV gửi tự chấm KPI' : 'NV lưu nháp tự chấm KPI', `Điểm tự chấm: ${round2(tuChamTotal)}%`, ma, { thang, phieu_id: phieu.id, ma_nv: ma });
+    return json({ ok: true, trang_thai: nextStatus, diem_tu_cham: round2(tuChamTotal) });
+  }
+
+  const U = await helpers.qtUser(db, req);
+  if (!U) return bad('Phiên đăng nhập trang quản trị đã hết.', 401);
+  const QS = await helpers.qtScope(db, U);
+  const actor = U.user || U.nv || 'admin';
+
+  // 1. Context (units, perms, metadata)
+  if (p === '/api/ext/kpi/context' && req.method === 'GET') {
+    const units = await loadUnitsInScope(db, QS, helpers);
+    const reqUid = cleanStr(url.searchParams.get('uid') || '', 80);
+    const activeUid = (reqUid && units.some(u => u.uid === reqUid))
+      ? reqUid
+      : (units[0] ? units[0].uid : '');
+    const perms = activeUid ? await kpiResolvePerms(db, activeUid, U, QS) : {};
+    const pq = QS.sys ? await loadSettingsPq(db) : null;
+    return json({
+      ok: true,
+      sys: !!QS.sys,
+      actor,
+      uid: activeUid,
+      units,
+      perms,
+      perm_defs: KPI_PERM_KEYS,
+      pq: pq ? {
+        roles: (pq.roles || []).map(r => ({ id: r.id, ten: r.t || r.ten || r.name || r.id, sys: !!r.sys })),
+        users: (pq.users || []).filter(u => !u.off).map(u => ({ id: u.id || u.user, name: u.name || u.ten || u.user || '', user: u.user || '', nv: u.nv || '', role: u.role }))
+      } : null
+    });
+  }
+
+  // Helper check uid & perm
+  async function requireScopePerm(uid, permKey) {
+    if (!uid) return { err: bad('Thiếu mã đơn vị (uid).') };
+    if (!QS.unitOk(uid)) return { err: bad('Không có quyền truy cập đơn vị này.', 403) };
+    const perms = await kpiResolvePerms(db, uid, U, QS);
+    if (permKey && !perms[permKey]) return { err: bad('Tài khoản chưa được cấp quyền: ' + permKey, 403) };
+    return { perms };
+  }
+
+  // 2. Perms CRUD (sys only)
+  if (p === '/api/ext/kpi/perms' && req.method === 'GET') {
+    if (!QS.sys) return bad('Chỉ quản trị viên hệ thống mới xem được phân quyền KPI.', 403);
+    const uid = cleanStr(url.searchParams.get('uid') || '', 80);
+    if (!uid) return bad('Thiếu uid.');
+    const rows = (await db.prepare('SELECT * FROM ext_kpi_perm WHERE uid = ? ORDER BY doi_tuong_loai, doi_tuong_id').bind(uid).all()).results;
+    return json({
+      ok: true,
+      items: rows.map(r => ({
+        id: r.id,
+        uid: r.uid,
+        doi_tuong_loai: r.doi_tuong_loai,
+        doi_tuong_id: r.doi_tuong_id,
+        quyen: parseJsonSafe(r.quyen_json, {}),
+        cap_nhat: r.cap_nhat
+      }))
+    });
+  }
+
+  if (p === '/api/ext/kpi/perms' && req.method === 'POST') {
+    if (!QS.sys) return bad('Chỉ quản trị viên hệ thống mới sửa được phân quyền KPI.', 403);
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const loai = body.doi_tuong_loai === 'user' ? 'user' : (body.doi_tuong_loai === 'role' ? 'role' : '');
+    const doiTuongId = cleanStr(body.doi_tuong_id, 80);
+    if (!uid || !loai || !doiTuongId) return bad('Thiếu uid, loại đối tượng hoặc mã đối tượng.');
+
+    if (body.reset) {
+      await db.prepare('DELETE FROM ext_kpi_perm WHERE uid = ? AND doi_tuong_loai = ? AND doi_tuong_id = ?').bind(uid, loai, doiTuongId).run();
+      await kpiWriteLog(db, uid, 'xóa ghi đè phân quyền KPI', `${loai}:${doiTuongId}`, actor);
+      return json({ ok: true, reset: true });
+    }
+
+    const cleanQuyen = {};
+    const qIn = body.quyen && typeof body.quyen === 'object' ? body.quyen : {};
+    KPI_PERM_KEYS.forEach(k => { cleanQuyen[k.key] = !!qIn[k.key]; });
+
+    const now = Date.now();
+    const id = makeId('kperm');
+    await db.prepare(
+      `INSERT INTO ext_kpi_perm (id, uid, doi_tuong_loai, doi_tuong_id, quyen_json, cap_nhat)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(uid, doi_tuong_loai, doi_tuong_id)
+       DO UPDATE SET quyen_json = excluded.quyen_json, cap_nhat = excluded.cap_nhat`
+    ).bind(id, uid, loai, doiTuongId, JSON.stringify(cleanQuyen), now).run();
+
+    await kpiWriteLog(db, uid, 'cập nhật phân quyền KPI', `${loai}:${doiTuongId}`, actor);
+    return json({ ok: true });
+  }
+
+  // 3. Kho Tieu chi KPI
+  if (p === '/api/ext/kpi/kho' && req.method === 'GET') {
+    const uid = cleanStr(url.searchParams.get('uid') || '', 80);
+    const chk = await requireScopePerm(uid, null);
+    if (chk.err) return chk.err;
+    if (!chk.perms.kpi_kho && !chk.perms.kpi_template && !chk.perms.kpi_cham) {
+      return bad('Không có quyền xem kho tiêu chí KPI.', 403);
+    }
+    const rows = (await db.prepare('SELECT * FROM ext_kpi_kho WHERE uid = ? ORDER BY active DESC, nhom, ten').bind(uid).all()).results;
+    return json({
+      ok: true,
+      items: rows.map(r => ({
+        id: r.id,
+        uid: r.uid,
+        ma: r.ma,
+        ten: r.ten,
+        nhom: r.nhom || '',
+        don_vi: r.don_vi || '',
+        mo_ta: r.mo_ta || '',
+        loai: r.loai,
+        nguon: r.nguon || '',
+        cong_thuc: parseJsonSafe(r.cong_thuc_json, {}),
+        tran_vuot: r.tran_vuot == null ? null : Number(r.tran_vuot),
+        active: !!r.active,
+        cap_nhat: r.cap_nhat
+      }))
+    });
+  }
+
+  if (p === '/api/ext/kpi/kho/save' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_kho');
+    if (chk.err) return chk.err;
+
+    const ma = cleanStr(body.ma, 40).toUpperCase().replace(/\s+/g, '_');
+    const ten = cleanStr(body.ten, 150);
+    const nhom = cleanStr(body.nhom, 60);
+    const donVi = cleanStr(body.don_vi, 40);
+    const moTa = cleanStr(body.mo_ta, 400);
+    const loai = body.loai === 'auto' ? 'auto' : 'manual';
+    const nguon = loai === 'auto' ? (body.nguon === 'cham_cong' ? 'cham_cong' : 'bang_ke') : '';
+    const congThuc = body.cong_thuc && typeof body.cong_thuc === 'object' ? body.cong_thuc : {};
+    const tranVuot = body.tran_vuot === '' || body.tran_vuot == null ? null : Number(body.tran_vuot);
+
+    if (!ma || !ten) return bad('Mã tiêu chí và Tên tiêu chí không được để trống.');
+    if (tranVuot !== null && (!Number.isFinite(tranVuot) || tranVuot <= 0)) {
+      return bad('Trần vượt (%) phải là số dương hoặc để trống.');
+    }
+    if (loai === 'auto' && nguon === 'bang_ke' && !cleanStr(congThuc.ma_chi_so, 60)) {
+      return bad('Tiêu chí tự động từ bảng kê phải khai báo mã chỉ số.');
+    }
+
+    const now = Date.now();
+    const id = cleanStr(body.id, 60);
+    if (id) {
+      await db.prepare(
+        `UPDATE ext_kpi_kho
+         SET ma = ?, ten = ?, nhom = ?, don_vi = ?, mo_ta = ?, loai = ?, nguon = ?, cong_thuc_json = ?, tran_vuot = ?, cap_nhat = ?
+         WHERE id = ? AND uid = ?`
+      ).bind(ma, ten, nhom, donVi, moTa, loai, nguon, JSON.stringify(congThuc), tranVuot, now, id, uid).run();
+      await kpiWriteLog(db, uid, 'sửa tiêu chí KPI', `${ma} - ${ten}`, actor);
+      return json({ ok: true, id });
+    }
+
+    const newId = makeId('kkho');
+    try {
+      await db.prepare(
+        `INSERT INTO ext_kpi_kho (id, uid, ma, ten, nhom, don_vi, mo_ta, loai, nguon, cong_thuc_json, tran_vuot, active, tao, cap_nhat)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+      ).bind(newId, uid, ma, ten, nhom, donVi, moTa, loai, nguon, JSON.stringify(congThuc), tranVuot, now, now).run();
+    } catch (e) {
+      if (/unique/i.test(String(e && e.message))) return bad(`Mã tiêu chí "${ma}" đã tồn tại.`);
+      throw e;
+    }
+    await kpiWriteLog(db, uid, 'thêm tiêu chí KPI', `${ma} - ${ten}`, actor);
+    return json({ ok: true, id: newId });
+  }
+
+  if (p === '/api/ext/kpi/kho/toggle' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_kho');
+    if (chk.err) return chk.err;
+    const id = cleanStr(body.id, 60);
+    if (!id) return bad('Thiếu id.');
+    const active = body.active ? 1 : 0;
+    await db.prepare('UPDATE ext_kpi_kho SET active = ?, cap_nhat = ? WHERE id = ? AND uid = ?').bind(active, Date.now(), id, uid).run();
+    return json({ ok: true });
+  }
+
+  if (p === '/api/ext/kpi/kho/delete' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_kho');
+    if (chk.err) return chk.err;
+    const id = cleanStr(body.id, 60);
+    if (!id) return bad('Thiếu id.');
+
+    const tpls = (await db.prepare('SELECT id, ten, tieu_chi_json FROM ext_kpi_template WHERE uid = ?').bind(uid).all()).results;
+    const usedTpl = tpls.find(t => parseJsonSafe(t.tieu_chi_json, []).some(x => x.kho_id === id));
+    if (usedTpl) return bad(`Không thể xóa: Tiêu chí đang được dùng trong Template "${usedTpl.ten}". Hãy dùng chức năng Tắt.`);
+
+    const phs = (await db.prepare('SELECT id, thang, ma_nv, chi_tiet_json FROM ext_kpi_phieu WHERE uid = ?').bind(uid).all()).results;
+    const usedPh = phs.find(ph => parseJsonSafe(ph.chi_tiet_json, []).some(x => x.kho_id === id));
+    if (usedPh) return bad(`Không thể xóa: Tiêu chí đã phát sinh trong phiếu KPI (${usedPh.thang} - ${usedPh.ma_nv}). Hãy dùng chức năng Tắt.`);
+
+    await db.prepare('DELETE FROM ext_kpi_kho WHERE id = ? AND uid = ?').bind(id, uid).run();
+    await kpiWriteLog(db, uid, 'xóa tiêu chí KPI', id, actor);
+    return json({ ok: true });
+  }
+
+  // 4. Quy tac Xep loai & Tinh thuong
+  if (p === '/api/ext/kpi/quytac' && req.method === 'GET') {
+    const uid = cleanStr(url.searchParams.get('uid') || '', 80);
+    const chk = await requireScopePerm(uid, null);
+    if (chk.err) return chk.err;
+    if (!chk.perms.kpi_template && !chk.perms.kpi_cham && !chk.perms.kpi_baocao) {
+      return bad('Không có quyền xem bộ quy tắc KPI.', 403);
+    }
+    const rows = (await db.prepare('SELECT * FROM ext_kpi_quytac WHERE uid = ? ORDER BY active DESC, ten').bind(uid).all()).results;
+    return json({
+      ok: true,
+      items: rows.map(r => ({
+        id: r.id,
+        uid: r.uid,
+        ten: r.ten,
+        xep_loai: parseJsonSafe(r.xep_loai_json, []),
+        phuong_phap_thuong: r.phuong_phap_thuong,
+        thuong: parseJsonSafe(r.thuong_json, {}),
+        active: !!r.active,
+        cap_nhat: r.cap_nhat
+      }))
+    });
+  }
+
+  if (p === '/api/ext/kpi/quytac/save' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_template');
+    if (chk.err) return chk.err;
+
+    const ten = cleanStr(body.ten, 150);
+    const xepLoai = Array.isArray(body.xep_loai) ? body.xep_loai : [];
+    const pp = body.phuong_phap_thuong === 'tuyen_tinh' ? 'tuyen_tinh' : 'theo_hang';
+    const thuong = body.thuong && typeof body.thuong === 'object' ? body.thuong : {};
+
+    if (!ten) return bad('Tên bộ quy tắc không được để trống.');
+    if (!xepLoai.length) return bad('Cần ít nhất 1 ngưỡng xếp loại.');
+
+    const now = Date.now();
+    const id = cleanStr(body.id, 60);
+    if (id) {
+      await db.prepare(
+        `UPDATE ext_kpi_quytac
+         SET ten = ?, xep_loai_json = ?, phuong_phap_thuong = ?, thuong_json = ?, cap_nhat = ?
+         WHERE id = ? AND uid = ?`
+      ).bind(ten, JSON.stringify(xepLoai), pp, JSON.stringify(thuong), now, id, uid).run();
+      await kpiWriteLog(db, uid, 'sửa bộ quy tắc KPI', ten, actor);
+      return json({ ok: true, id });
+    }
+    const newId = makeId('kqt');
+    await db.prepare(
+      `INSERT INTO ext_kpi_quytac (id, uid, ten, xep_loai_json, phuong_phap_thuong, thuong_json, active, tao, cap_nhat)
+       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`
+    ).bind(newId, uid, ten, JSON.stringify(xepLoai), pp, JSON.stringify(thuong), now, now).run();
+    await kpiWriteLog(db, uid, 'thêm bộ quy tắc KPI', ten, actor);
+    return json({ ok: true, id: newId });
+  }
+
+  if (p === '/api/ext/kpi/quytac/toggle' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_template');
+    if (chk.err) return chk.err;
+    const id = cleanStr(body.id, 60);
+    if (!id) return bad('Thiếu id.');
+    const active = body.active ? 1 : 0;
+    await db.prepare('UPDATE ext_kpi_quytac SET active = ?, cap_nhat = ? WHERE id = ? AND uid = ?').bind(active, Date.now(), id, uid).run();
+    return json({ ok: true });
+  }
+
+  if (p === '/api/ext/kpi/quytac/delete' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_template');
+    if (chk.err) return chk.err;
+    const id = cleanStr(body.id, 60);
+    if (!id) return bad('Thiếu id.');
+
+    const usedTpl = await db.prepare('SELECT ten FROM ext_kpi_template WHERE uid = ? AND quytac_id = ? LIMIT 1').bind(uid, id).first();
+    if (usedTpl) return bad(`Không thể xóa: Quy tắc đang được dùng trong Template "${usedTpl.ten}". Hãy dùng chức năng Tắt.`);
+    const usedPh = await db.prepare('SELECT thang, ma_nv FROM ext_kpi_phieu WHERE uid = ? AND quytac_id = ? LIMIT 1').bind(uid, id).first();
+    if (usedPh) return bad(`Không thể xóa: Quy tắc đã được dùng trong phiếu KPI (${usedPh.thang} - ${usedPh.ma_nv}). Hãy dùng chức năng Tắt.`);
+
+    await db.prepare('DELETE FROM ext_kpi_quytac WHERE id = ? AND uid = ?').bind(id, uid).run();
+    await kpiWriteLog(db, uid, 'xóa bộ quy tắc KPI', id, actor);
+    return json({ ok: true });
+  }
+
+  if (p === '/api/ext/kpi/quytac/preview' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const score = Number(body.score);
+    if (!Number.isFinite(score)) return bad('Điểm thử nghiệm không hợp lệ.');
+    const xepLoai = Array.isArray(body.xep_loai) ? body.xep_loai : [];
+    const pp = body.phuong_phap_thuong === 'tuyen_tinh' ? 'tuyen_tinh' : 'theo_hang';
+    const thuong = body.thuong && typeof body.thuong === 'object' ? body.thuong : {};
+    const grade = kpiEvalGrade(score, xepLoai);
+    const bonus = kpiEvalBonus(score, grade, pp, thuong);
+    return json({ ok: true, score: round2(score), grade, ti_le_thuong: bonus });
+  }
+
+  // 5. Template KPI
+  if (p === '/api/ext/kpi/template' && req.method === 'GET') {
+    const uid = cleanStr(url.searchParams.get('uid') || '', 80);
+    const chk = await requireScopePerm(uid, null);
+    if (chk.err) return chk.err;
+    if (!chk.perms.kpi_template && !chk.perms.kpi_ky && !chk.perms.kpi_cham) {
+      return bad('Không có quyền xem template KPI.', 403);
+    }
+    const rows = (await db.prepare('SELECT * FROM ext_kpi_template WHERE uid = ? ORDER BY active DESC, ten').bind(uid).all()).results;
+    return json({
+      ok: true,
+      items: rows.map(r => ({
+        id: r.id,
+        uid: r.uid,
+        ten: r.ten,
+        phong_ban: r.phong_ban || '',
+        chuc_vu: r.chuc_vu || '',
+        quytac_id: r.quytac_id,
+        tieu_chi: parseJsonSafe(r.tieu_chi_json, []),
+        active: !!r.active,
+        cap_nhat: r.cap_nhat
+      }))
+    });
+  }
+
+  if (p === '/api/ext/kpi/template/save' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_template');
+    if (chk.err) return chk.err;
+
+    const ten = cleanStr(body.ten, 150);
+    const pb = cleanStr(body.phong_ban, 100);
+    const cv = cleanStr(body.chuc_vu, 100);
+    const quytacId = cleanStr(body.quytac_id, 60);
+    const tieuChi = Array.isArray(body.tieu_chi) ? body.tieu_chi : [];
+
+    if (!ten || !quytacId) return bad('Tên template và Bộ quy tắc không được để trống.');
+    if (!tieuChi.length) return bad('Template phải có ít nhất 1 tiêu chí.');
+
+    let sumWeight = 0;
+    const cleanItems = [];
+    for (const tc of tieuChi) {
+      const khoId = cleanStr(tc.kho_id, 60);
+      const w = Number(tc.trong_so);
+      if (!khoId || !Number.isFinite(w) || w <= 0) return bad('Mỗi tiêu chí phải có trọng số > 0.');
+      sumWeight += w;
+      const tv = tc.tran_vuot_rieng === '' || tc.tran_vuot_rieng == null ? null : Number(tc.tran_vuot_rieng);
+      const ct = tc.chi_tieu_mac_dinh === '' || tc.chi_tieu_mac_dinh == null ? null : Number(tc.chi_tieu_mac_dinh);
+      cleanItems.push({ kho_id: khoId, trong_so: round2(w), tran_vuot_rieng: tv, chi_tieu_mac_dinh: (ct != null && Number.isFinite(ct) && ct > 0) ? ct : null });
+    }
+    if (Math.abs(sumWeight - 100) > 0.01) {
+      return bad(`Tổng trọng số các tiêu chí phải bằng 100% (hiện tại: ${round2(sumWeight)}%).`);
+    }
+
+    const now = Date.now();
+    const id = cleanStr(body.id, 60);
+    if (id) {
+      await db.prepare(
+        `UPDATE ext_kpi_template
+         SET ten = ?, phong_ban = ?, chuc_vu = ?, quytac_id = ?, tieu_chi_json = ?, cap_nhat = ?
+         WHERE id = ? AND uid = ?`
+      ).bind(ten, pb, cv, quytacId, JSON.stringify(cleanItems), now, id, uid).run();
+      await kpiWriteLog(db, uid, 'sửa template KPI', ten, actor);
+      return json({ ok: true, id });
+    }
+    const newId = makeId('ktpl');
+    await db.prepare(
+      `INSERT INTO ext_kpi_template (id, uid, ten, phong_ban, chuc_vu, quytac_id, tieu_chi_json, active, tao, cap_nhat)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+    ).bind(newId, uid, ten, pb, cv, quytacId, JSON.stringify(cleanItems), now, now).run();
+    await kpiWriteLog(db, uid, 'thêm template KPI', ten, actor);
+    return json({ ok: true, id: newId });
+  }
+
+  if (p === '/api/ext/kpi/template/toggle' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_template');
+    if (chk.err) return chk.err;
+    const id = cleanStr(body.id, 60);
+    if (!id) return bad('Thiếu id.');
+    const active = body.active ? 1 : 0;
+    await db.prepare('UPDATE ext_kpi_template SET active = ?, cap_nhat = ? WHERE id = ? AND uid = ?').bind(active, Date.now(), id, uid).run();
+    return json({ ok: true });
+  }
+
+  if (p === '/api/ext/kpi/template/delete' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_template');
+    if (chk.err) return chk.err;
+    const id = cleanStr(body.id, 60);
+    if (!id) return bad('Thiếu id.');
+
+    const usedPh = await db.prepare('SELECT thang, ma_nv FROM ext_kpi_phieu WHERE uid = ? AND template_id = ? LIMIT 1').bind(uid, id).first();
+    if (usedPh) return bad(`Không thể xóa: Template đã được dùng trong phiếu KPI (${usedPh.thang} - ${usedPh.ma_nv}). Hãy dùng chức năng Tắt.`);
+
+    await db.prepare('DELETE FROM ext_kpi_template WHERE id = ? AND uid = ?').bind(id, uid).run();
+    await kpiWriteLog(db, uid, 'xóa template KPI', id, actor);
+    return json({ ok: true });
+  }
+
+  // 6. Bang ke du lieu ngoai (kpi_bang_ke)
+  if (p === '/api/ext/kpi/bang-ke' && req.method === 'GET') {
+    const uid = cleanStr(url.searchParams.get('uid') || '', 80);
+    const chk = await requireScopePerm(uid, 'kpi_bang_ke');
+    if (chk.err) return chk.err;
+    const thang = cleanStr(url.searchParams.get('thang') || '', 7);
+    const maChiSo = cleanStr(url.searchParams.get('ma_chi_so') || '', 60);
+    const maNv = cleanStr(url.searchParams.get('ma_nv') || '', 40).toUpperCase();
+
+    let sql = 'SELECT * FROM ext_kpi_bang_ke WHERE uid = ?';
+    const args = [uid];
+    if (thang) { sql += ' AND thang = ?'; args.push(thang); }
+    if (maChiSo) { sql += ' AND ma_chi_so = ?'; args.push(maChiSo); }
+    if (maNv) { sql += ' AND UPPER(ma_nv) = ?'; args.push(maNv); }
+    sql += ' ORDER BY tao DESC LIMIT 300';
+
+    const rows = (await db.prepare(sql).bind(...args).all()).results;
+    return json({ ok: true, items: rows });
+  }
+
+  if (p === '/api/ext/kpi/bang-ke/import' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_bang_ke');
+    if (chk.err) return chk.err;
+
+    const thang = cleanStr(body.thang, 7);
+    if (!/^\d{4}-\d{2}$/.test(thang)) return bad('Tháng không hợp lệ (YYYY-MM).');
+    const nguonDay = cleanStr(body.nguon_day || 'csv', 20);
+    const items = Array.isArray(body.items) ? body.items : [];
+    if (!items.length) return bad('Danh sách dữ liệu trống.');
+    if (items.length > 500) return bad('Mỗi lần nhập tối đa 500 dòng.');
+
+    const now = Date.now();
+    const stmts = [];
+    for (const it of items) {
+      const maNv = cleanStr(it.ma_nv, 40).toUpperCase();
+      const maChiSo = cleanStr(it.ma_chi_so, 60);
+      const val = Number(it.gia_tri);
+      if (!maNv || !maChiSo || !Number.isFinite(val)) {
+        return bad('Mỗi dòng phải có Mã NV, Mã chỉ số và Giá trị số hợp lệ.');
+      }
+      stmts.push(
+        db.prepare(
+          'INSERT INTO ext_kpi_bang_ke (id, uid, thang, ma_nv, ma_chi_so, gia_tri, ngay, nguon_day, ghi_chu, nguoi_tao, tao) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        ).bind(makeId('kbk'), uid, thang, maNv, maChiSo, val, cleanStr(it.ngay || '', 20), nguonDay, cleanStr(it.ghi_chu || '', 200), actor, now)
+      );
+    }
+    await db.batch(stmts);
+    await kpiWriteLog(db, uid, 'nhập bảng kê KPI', `${thang}: ${stmts.length} dòng (${nguonDay})`, actor, { thang });
+    return json({ ok: true, inserted: stmts.length });
+  }
+
+  if (p === '/api/ext/kpi/bang-ke/delete' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_bang_ke');
+    if (chk.err) return chk.err;
+    const id = cleanStr(body.id, 60);
+    if (!id) return bad('Thiếu id.');
+    await db.prepare('DELETE FROM ext_kpi_bang_ke WHERE id = ? AND uid = ?').bind(id, uid).run();
+    return json({ ok: true });
+  }
+
+  // 7. Ky KPI & Sinh phieu / Tinh lai tu dong / Chot ky
+  if (p === '/api/ext/kpi/ky' && req.method === 'GET') {
+    const uid = cleanStr(url.searchParams.get('uid') || '', 80);
+    const chk = await requireScopePerm(uid, null);
+    if (chk.err) return chk.err;
+    if (!chk.perms.kpi_ky && !chk.perms.kpi_cham && !chk.perms.kpi_baocao) {
+      return bad('Không có quyền xem kỳ KPI.', 403);
+    }
+    const rows = (await db.prepare('SELECT * FROM ext_kpi_ky WHERE uid = ? ORDER BY thang DESC LIMIT 24').bind(uid).all()).results;
+    return json({ ok: true, items: rows });
+  }
+
+  if (p === '/api/ext/kpi/ky/open' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_ky');
+    if (chk.err) return chk.err;
+
+    const thang = cleanStr(body.thang, 7);
+    if (!/^\d{4}-\d{2}$/.test(thang)) return bad('Tháng không hợp lệ (YYYY-MM).');
+    const hanTuCham = cleanStr(body.han_tu_cham || '', 10);
+
+    const L = await helpers.xcLoad(db, 'unit:' + uid);
+    if (L.loi || !L.u || !L.u.data || !Array.isArray(L.u.data.NV)) {
+      return bad('Chưa có dữ liệu nhân sự của đơn vị này.', 404);
+    }
+
+    const khoRows = (await db.prepare('SELECT * FROM ext_kpi_kho WHERE uid = ?').bind(uid).all()).results;
+    const khoMap = Object.fromEntries(khoRows.map(k => [k.id, k]));
+    const qtRows = (await db.prepare('SELECT * FROM ext_kpi_quytac WHERE uid = ?').bind(uid).all()).results;
+    const qtMap = Object.fromEntries(qtRows.map(q => [q.id, q]));
+    const tplRows = (await db.prepare('SELECT * FROM ext_kpi_template WHERE uid = ? AND active = 1').bind(uid).all()).results;
+    if (!tplRows.length) return bad('Cần tạo ít nhất 1 Template KPI đang bật trước khi mở kỳ.');
+
+    const now = Date.now();
+    await db.prepare(
+      `INSERT INTO ext_kpi_ky (id, uid, thang, trang_thai, han_tu_cham, nguoi_mo, tao)
+       VALUES (?, ?, ?, 'mo', ?, ?, ?)
+       ON CONFLICT(uid, thang) DO UPDATE SET han_tu_cham = excluded.han_tu_cham`
+    ).bind(makeId('kky'), uid, thang, hanTuCham, actor, now).run();
+
+    const ccStatsMap = await kpiLoadChamCongStatsMonth(db, thang);
+    let created = 0;
+
+    for (const emp of L.u.data.NV) {
+      if (!emp || typeof emp !== 'object') continue;
+      if (cleanStr(emp['Ngày nghỉ việc'] || '', 20)) continue;
+      const maNv = cleanStr(emp['Mã NV'] || emp.ma || '', 40).toUpperCase();
+      if (!maNv) continue;
+
+      const exist = await db.prepare('SELECT id FROM ext_kpi_phieu WHERE uid = ? AND thang = ? AND UPPER(ma_nv) = ?').bind(uid, thang, maNv).first();
+      if (exist) continue;
+
+      const pb = cleanStr(emp['Phòng ban'] || '', 100);
+      const cv = cleanStr(emp['Chức vụ'] || '', 100);
+      const tenNv = cleanStr(emp['Họ và tên'] || emp.ten || maNv, 120);
+      const tpl = kpiPickTemplateForEmp(tplRows, pb, cv);
+      if (!tpl) continue;
+
+      const tplItems = parseJsonSafe(tpl.tieu_chi_json, []);
+      const rawItems = tplItems.map(ti => {
+        const k = khoMap[ti.kho_id];
+        return {
+          kho_id: ti.kho_id,
+          ma: k ? k.ma : '',
+          ten: k ? k.ten : ti.kho_id,
+          don_vi: k ? (k.don_vi || '') : '',
+          loai: k ? k.loai : 'manual',
+          nguon: k ? k.nguon : '',
+          trong_so: Number(ti.trong_so) || 0,
+          tran_vuot: ti.tran_vuot_rieng != null ? Number(ti.tran_vuot_rieng) : (k && k.tran_vuot != null ? Number(k.tran_vuot) : null),
+          chi_tieu: ti.chi_tieu_mac_dinh != null ? Number(ti.chi_tieu_mac_dinh) : null,
+          thuc_dat_nv: null,
+          gia_tri_tho: null,
+          diem_tu_cham: null,
+          diem_auto: null,
+          diem_ql: null
+        };
+      });
+
+      const computedItems = await kpiRefreshAutoForTicket(db, uid, thang, maNv, rawItems, khoMap, ccStatsMap);
+      const ticketRes = kpiCalcTicketTotal(computedItems);
+      const qt = qtMap[tpl.quytac_id];
+      const xlRules = qt ? parseJsonSafe(qt.xep_loai_json, []) : [];
+      const thuongCfg = qt ? parseJsonSafe(qt.thuong_json, {}) : {};
+      const grade = kpiEvalGrade(ticketRes.tong_diem, xlRules);
+      const bonus = qt ? kpiEvalBonus(ticketRes.tong_diem, grade, qt.phuong_phap_thuong, thuongCfg) : 0;
+
+      await db.prepare(
+        `INSERT INTO ext_kpi_phieu
+         (id, uid, thang, ma_nv, ten_nv, pb, chuc_vu, template_id, quytac_id, trang_thai, chi_tiet_json, diem_tu_cham, diem_ql, diem_chot, xep_loai, ti_le_thuong, cap_nhat)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'nhap', ?, 0, ?, ?, ?, ?, ?)`
+      ).bind(
+        makeId('kph'), uid, thang, maNv, tenNv, pb, cv, tpl.id, tpl.quytac_id,
+        JSON.stringify(ticketRes.items), ticketRes.tong_diem, ticketRes.tong_diem, grade.hang, bonus, now
+      ).run();
+      created++;
+    }
+
+    await kpiWriteLog(db, uid, 'mở kỳ KPI', `${thang}: tạo mới ${created} phiếu`, actor, { thang });
+    return json({ ok: true, thang, created });
+  }
+
+  if (p === '/api/ext/kpi/ky/recalc-auto' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_ky');
+    if (chk.err) return chk.err;
+    const thang = cleanStr(body.thang, 7);
+    if (!/^\d{4}-\d{2}$/.test(thang)) return bad('Tháng không hợp lệ.');
+
+    const khoRows = (await db.prepare('SELECT * FROM ext_kpi_kho WHERE uid = ?').bind(uid).all()).results;
+    const khoMap = Object.fromEntries(khoRows.map(k => [k.id, k]));
+    const qtRows = (await db.prepare('SELECT * FROM ext_kpi_quytac WHERE uid = ?').bind(uid).all()).results;
+    const qtMap = Object.fromEntries(qtRows.map(q => [q.id, q]));
+    const ccStatsMap = await kpiLoadChamCongStatsMonth(db, thang);
+
+    const phieus = (await db.prepare("SELECT * FROM ext_kpi_phieu WHERE uid = ? AND thang = ? AND trang_thai != 'da_chot'").bind(uid, thang).all()).results;
+    const now = Date.now();
+    for (const ph of phieus) {
+      const items = parseJsonSafe(ph.chi_tiet_json, []);
+      const refreshed = await kpiRefreshAutoForTicket(db, uid, thang, ph.ma_nv, items, khoMap, ccStatsMap);
+      const calc = kpiCalcTicketTotal(refreshed);
+      const adj = Number(ph.diem_dieu_chinh) || 0;
+      const finalScore = Math.max(0, round2(calc.tong_diem + adj));
+      const qt = qtMap[ph.quytac_id];
+      const xlRules = qt ? parseJsonSafe(qt.xep_loai_json, []) : [];
+      const thuongCfg = qt ? parseJsonSafe(qt.thuong_json, {}) : {};
+      const grade = kpiEvalGrade(finalScore, xlRules);
+      const bonus = qt ? kpiEvalBonus(finalScore, grade, qt.phuong_phap_thuong, thuongCfg) : 0;
+
+      await db.prepare(
+        'UPDATE ext_kpi_phieu SET chi_tiet_json = ?, diem_ql = ?, diem_chot = ?, xep_loai = ?, ti_le_thuong = ?, cap_nhat = ? WHERE id = ?'
+      ).bind(JSON.stringify(calc.items), calc.tong_diem, finalScore, grade.hang, bonus, now, ph.id).run();
+    }
+    await kpiWriteLog(db, uid, 'tính lại điểm tự động', `${thang}: cập nhật ${phieus.length} phiếu`, actor, { thang });
+    return json({ ok: true, updated: phieus.length });
+  }
+
+  if ((p === '/api/ext/kpi/ky/lock' || p === '/api/ext/kpi/ky/unlock') && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_ky');
+    if (chk.err) return chk.err;
+    const thang = cleanStr(body.thang, 7);
+    if (!/^\d{4}-\d{2}$/.test(thang)) return bad('Tháng không hợp lệ.');
+
+    const now = Date.now();
+    const isLock = p === '/api/ext/kpi/ky/lock';
+    if (isLock) {
+      await db.prepare("UPDATE ext_kpi_ky SET trang_thai = 'khoa', chot_at = ? WHERE uid = ? AND thang = ?").bind(now, uid, thang).run();
+      await db.prepare("UPDATE ext_kpi_phieu SET trang_thai = 'da_chot', chot_at = ?, cap_nhat = ? WHERE uid = ? AND thang = ?").bind(now, now, uid, thang).run();
+      await kpiWriteLog(db, uid, 'chốt kỳ KPI', thang, actor, { thang });
+    } else {
+      await db.prepare("UPDATE ext_kpi_ky SET trang_thai = 'mo' WHERE uid = ? AND thang = ?").bind(uid, thang).run();
+      await db.prepare("UPDATE ext_kpi_phieu SET trang_thai = 'da_duyet', cap_nhat = ? WHERE uid = ? AND thang = ? AND trang_thai = 'da_chot'").bind(now, uid, thang).run();
+      await kpiWriteLog(db, uid, 'mở khóa kỳ KPI', thang, actor, { thang });
+    }
+    return json({ ok: true, trang_thai: isLock ? 'khoa' : 'mo' });
+  }
+
+  // 8. Cham diem & Duyet phieu (kpi_cham)
+  if (p === '/api/ext/kpi/phieu' && req.method === 'GET') {
+    const uid = cleanStr(url.searchParams.get('uid') || '', 80);
+    const chk = await requireScopePerm(uid, null);
+    if (chk.err) return chk.err;
+    if (!chk.perms.kpi_cham && !chk.perms.kpi_ky && !chk.perms.kpi_baocao) {
+      return bad('Không có quyền xem phiếu KPI.', 403);
+    }
+    const thang = cleanStr(url.searchParams.get('thang') || '', 7);
+    const pb = cleanStr(url.searchParams.get('pb') || '', 100);
+    const stFilter = cleanStr(url.searchParams.get('trang_thai') || '', 20);
+
+    let sql = 'SELECT * FROM ext_kpi_phieu WHERE uid = ?';
+    const args = [uid];
+    if (thang) { sql += ' AND thang = ?'; args.push(thang); }
+    if (pb) { sql += ' AND pb = ?'; args.push(pb); }
+    if (stFilter) { sql += ' AND trang_thai = ?'; args.push(stFilter); }
+    sql += ' ORDER BY pb, ma_nv';
+
+    let rows = (await db.prepare(sql).bind(...args).all()).results;
+    if (!QS.sys && QS.pb && QS.pb.length) {
+      const allowPb = new Set(QS.pb.map(x => cleanStr(x, 100).toLowerCase()));
+      rows = rows.filter(r => allowPb.has(cleanStr(r.pb, 100).toLowerCase()));
+    }
+
+    return json({
+      ok: true,
+      items: rows.map(r => ({
+        id: r.id,
+        uid: r.uid,
+        thang: r.thang,
+        ma_nv: r.ma_nv,
+        ten_nv: r.ten_nv,
+        pb: r.pb,
+        chuc_vu: r.chuc_vu,
+        template_id: r.template_id,
+        quytac_id: r.quytac_id,
+        trang_thai: r.trang_thai,
+        chi_tiet: parseJsonSafe(r.chi_tiet_json, []),
+        diem_tu_cham: r.diem_tu_cham,
+        diem_ql: r.diem_ql,
+        diem_dieu_chinh: Number(r.diem_dieu_chinh) || 0,
+        ly_do_dieu_chinh: r.ly_do_dieu_chinh || '',
+        diem_chot: r.diem_chot,
+        xep_loai: r.xep_loai,
+        ti_le_thuong: r.ti_le_thuong,
+        nhan_xet_nv: r.nhan_xet_nv || '',
+        nhan_xet_ql: r.nhan_xet_ql || '',
+        nguoi_duyet: r.nguoi_duyet || '',
+        cap_nhat: r.cap_nhat,
+        chot_at: r.chot_at
+      }))
+    });
+  }
+
+  if (p === '/api/ext/kpi/phieu/grade' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_cham');
+    if (chk.err) return chk.err;
+
+    const id = cleanStr(body.id, 60);
+    const ph = await db.prepare('SELECT * FROM ext_kpi_phieu WHERE id = ? AND uid = ?').bind(id, uid).first();
+    if (!ph) return bad('Không tìm thấy phiếu KPI.', 404);
+    if (!QS.sys && QS.pb && QS.pb.length) {
+      const allowPb = new Set(QS.pb.map(x => cleanStr(x, 100).toLowerCase()));
+      if (!allowPb.has(cleanStr(ph.pb, 100).toLowerCase())) {
+        return bad('Nhân viên không thuộc phòng ban bạn quản lý.', 403);
+      }
+    }
+    if (ph.trang_thai === 'da_chot') return bad('Phiếu đã chốt, cần mở khóa kỳ trước khi sửa.', 403);
+
+    const curItems = parseJsonSafe(ph.chi_tiet_json, []);
+    const qlScores = body.scores && typeof body.scores === 'object' ? body.scores : {};
+    const targets = body.targets && typeof body.targets === 'object' ? body.targets : {};
+    let tuChamTotal = 0;
+    const nextItems = curItems.map(it => {
+      let nextTarget = it.chi_tieu != null ? it.chi_tieu : null;
+      if (Object.prototype.hasOwnProperty.call(targets, it.kho_id)) {
+        const tRaw = targets[it.kho_id];
+        nextTarget = (tRaw === '' || tRaw == null) ? null : (Number.isFinite(Number(tRaw)) && Number(tRaw) > 0 ? Number(tRaw) : null);
+      }
+      if (it.loai === 'auto') {
+        const autoS = Number(it.diem_auto) || 0;
+        tuChamTotal += round2((autoS * (Number(it.trong_so) || 0)) / 100);
+        return Object.assign({}, it, { chi_tieu: nextTarget });
+      }
+      let nextTuCham = it.diem_tu_cham;
+      if (nextTarget !== null && it.thuc_dat_nv != null) {
+        nextTuCham = clampCap((Number(it.thuc_dat_nv) / nextTarget) * 100, it.tran_vuot);
+      }
+      tuChamTotal += round2(((Number(nextTuCham) || 0) * (Number(it.trong_so) || 0)) / 100);
+
+      const val = qlScores[it.kho_id];
+      const nextQl = val === '' || val == null ? it.diem_ql : clampCap(val, it.tran_vuot);
+      return Object.assign({}, it, { chi_tieu: nextTarget, diem_tu_cham: nextTuCham, diem_ql: nextQl });
+    });
+
+    const calc = kpiCalcTicketTotal(nextItems);
+    const adj = body.diem_dieu_chinh !== undefined
+      ? (Number.isFinite(Number(body.diem_dieu_chinh)) ? round2(Number(body.diem_dieu_chinh)) : 0)
+      : (Number(ph.diem_dieu_chinh) || 0);
+    const lyDoAdj = body.ly_do_dieu_chinh !== undefined ? cleanStr(body.ly_do_dieu_chinh, 300) : (ph.ly_do_dieu_chinh || '');
+    const finalScore = Math.max(0, round2(calc.tong_diem + adj));
+
+    const qt = await db.prepare('SELECT * FROM ext_kpi_quytac WHERE id = ?').bind(ph.quytac_id).first();
+    const xlRules = qt ? parseJsonSafe(qt.xep_loai_json, []) : [];
+    const thuongCfg = qt ? parseJsonSafe(qt.thuong_json, {}) : {};
+    const grade = kpiEvalGrade(finalScore, xlRules);
+    const bonus = qt ? kpiEvalBonus(finalScore, grade, qt.phuong_phap_thuong, thuongCfg) : 0;
+
+    const approve = !!body.approve;
+    const nextSt = approve ? 'da_duyet' : (ph.trang_thai === 'da_duyet' ? 'da_duyet' : ph.trang_thai);
+    const nxQl = cleanStr(body.nhan_xet_ql, 1000);
+    const now = Date.now();
+
+    await db.prepare(
+      `UPDATE ext_kpi_phieu
+       SET chi_tiet_json = ?, diem_tu_cham = ?, diem_ql = ?, diem_dieu_chinh = ?, ly_do_dieu_chinh = ?, diem_chot = ?, xep_loai = ?, ti_le_thuong = ?,
+           nhan_xet_ql = ?, trang_thai = ?, nguoi_duyet = ?, cap_nhat = ?
+       WHERE id = ?`
+    ).bind(
+      JSON.stringify(calc.items), round2(tuChamTotal), calc.tong_diem, adj, lyDoAdj, finalScore, grade.hang, bonus,
+      nxQl, nextSt, approve ? actor : (ph.nguoi_duyet || ''), now, ph.id
+    ).run();
+
+    await kpiWriteLog(db, uid, approve ? 'duyệt phiếu KPI' : 'chấm điểm KPI', `${ph.ma_nv}: ${finalScore}% (${grade.hang})`, actor, { thang: ph.thang, phieu_id: ph.id, ma_nv: ph.ma_nv });
+    return json({ ok: true, trang_thai: nextSt, diem_ql: calc.tong_diem, diem_dieu_chinh: adj, diem_chot: finalScore, xep_loai: grade.hang, ti_le_thuong: bonus });
+  }
+
+  if (p === '/api/ext/kpi/phieu/delete' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, null);
+    if (chk.err) return chk.err;
+    if (!chk.perms.kpi_cham && !chk.perms.kpi_ky) {
+      return bad('Không có quyền xóa phiếu KPI.', 403);
+    }
+    const ids = Array.isArray(body.ids) ? body.ids.map(x => cleanStr(x, 60)).filter(Boolean) : (body.id ? [cleanStr(body.id, 60)] : []);
+    if (!ids.length) return bad('Chưa chọn phiếu cần xóa.');
+
+    const allowPb = (!QS.sys && QS.pb && QS.pb.length) ? new Set(QS.pb.map(x => cleanStr(x, 100).toLowerCase())) : null;
+    let deleted = 0;
+    let skipped = 0;
+    for (const id of ids) {
+      const ph = await db.prepare('SELECT id, thang, ma_nv, pb, trang_thai FROM ext_kpi_phieu WHERE id = ? AND uid = ?').bind(id, uid).first();
+      if (!ph) continue;
+      if (allowPb && !allowPb.has(cleanStr(ph.pb, 100).toLowerCase())) { skipped++; continue; }
+      if (ph.trang_thai === 'da_chot') { skipped++; continue; }
+      await db.prepare('DELETE FROM ext_kpi_phieu WHERE id = ? AND uid = ?').bind(id, uid).run();
+      deleted++;
+    }
+    await kpiWriteLog(db, uid, 'xóa phiếu KPI', `Đã xóa ${deleted} phiếu (bỏ qua ${skipped})`, actor);
+    return json({ ok: true, deleted, skipped });
+  }
+
+  if (p === '/api/ext/kpi/phieu/regenerate' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, null);
+    if (chk.err) return chk.err;
+    if (!chk.perms.kpi_ky && !chk.perms.kpi_cham) {
+      return bad('Không có quyền regenerate phiếu KPI.', 403);
+    }
+
+    const thang = cleanStr(body.thang || '', 7);
+    const ids = Array.isArray(body.ids) ? body.ids.map(x => cleanStr(x, 60)).filter(Boolean) : (body.id ? [cleanStr(body.id, 60)] : []);
+    if (!ids.length && !/^\d{4}-\d{2}$/.test(thang)) {
+      return bad('Cần chọn danh sách phiếu hoặc chỉ định tháng (YYYY-MM).');
+    }
+
+    let phieus = [];
+    if (ids.length) {
+      for (const id of ids) {
+        const ph = await db.prepare('SELECT * FROM ext_kpi_phieu WHERE id = ? AND uid = ?').bind(id, uid).first();
+        if (ph) phieus.push(ph);
+      }
+    } else {
+      phieus = (await db.prepare('SELECT * FROM ext_kpi_phieu WHERE uid = ? AND thang = ?').bind(uid, thang).all()).results;
+    }
+
+    const allowPb = (!QS.sys && QS.pb && QS.pb.length) ? new Set(QS.pb.map(x => cleanStr(x, 100).toLowerCase())) : null;
+    const khoRows = (await db.prepare('SELECT * FROM ext_kpi_kho WHERE uid = ?').bind(uid).all()).results;
+    const khoMap = Object.fromEntries(khoRows.map(k => [k.id, k]));
+    const qtRows = (await db.prepare('SELECT * FROM ext_kpi_quytac WHERE uid = ?').bind(uid).all()).results;
+    const qtMap = Object.fromEntries(qtRows.map(q => [q.id, q]));
+    const tplRows = (await db.prepare('SELECT * FROM ext_kpi_template WHERE uid = ? AND active = 1').bind(uid).all()).results;
+    if (!tplRows.length) return bad('Không có Template KPI nào đang bật.');
+
+    const L = await helpers.xcLoad(db, 'unit:' + uid);
+    const nvMap = {};
+    if (!L.loi && L.u && L.u.data && Array.isArray(L.u.data.NV)) {
+      for (const emp of L.u.data.NV) {
+        if (!emp || typeof emp !== 'object') continue;
+        const m = cleanStr(emp['Mã NV'] || emp.ma || '', 40).toUpperCase();
+        if (m) nvMap[m] = emp;
+      }
+    }
+
+    const ccCache = {};
+    let regenerated = 0;
+    let skipped = 0;
+    const now = Date.now();
+
+    for (const ph of phieus) {
+      if (allowPb && !allowPb.has(cleanStr(ph.pb, 100).toLowerCase())) { skipped++; continue; }
+      if (ph.trang_thai === 'da_chot') { skipped++; continue; }
+
+      const maUp = cleanStr(ph.ma_nv, 40).toUpperCase();
+      const emp = nvMap[maUp];
+      const pb = emp ? cleanStr(emp['Phòng ban'] || '', 100) : ph.pb;
+      const cv = emp ? cleanStr(emp['Chức vụ'] || '', 100) : ph.chuc_vu;
+      const tenNv = emp ? cleanStr(emp['Họ và tên'] || emp.ten || maUp, 120) : ph.ten_nv;
+
+      const tpl = kpiPickTemplateForEmp(tplRows, pb, cv);
+      if (!tpl) { skipped++; continue; }
+
+      const oldItems = parseJsonSafe(ph.chi_tiet_json, []);
+      const oldByKho = Object.fromEntries(oldItems.map(it => [it.kho_id, it]));
+
+      const tplItems = parseJsonSafe(tpl.tieu_chi_json, []);
+      const rawItems = tplItems.map(ti => {
+        const k = khoMap[ti.kho_id];
+        const prev = oldByKho[ti.kho_id];
+        const isManual = !k || k.loai !== 'auto';
+        return {
+          kho_id: ti.kho_id,
+          ma: k ? k.ma : '',
+          ten: k ? k.ten : ti.kho_id,
+          don_vi: k ? (k.don_vi || '') : '',
+          loai: k ? k.loai : 'manual',
+          nguon: k ? k.nguon : '',
+          trong_so: Number(ti.trong_so) || 0,
+          tran_vuot: ti.tran_vuot_rieng != null ? Number(ti.tran_vuot_rieng) : (k && k.tran_vuot != null ? Number(k.tran_vuot) : null),
+          chi_tieu: (prev && prev.chi_tieu != null) ? prev.chi_tieu : (ti.chi_tieu_mac_dinh != null ? Number(ti.chi_tieu_mac_dinh) : null),
+          thuc_dat_nv: isManual && prev && prev.thuc_dat_nv != null ? prev.thuc_dat_nv : null,
+          gia_tri_tho: null,
+          diem_tu_cham: isManual && prev ? prev.diem_tu_cham : null,
+          diem_auto: null,
+          diem_ql: isManual && prev ? prev.diem_ql : null
+        };
+      });
+
+      const ccStatsMap = ccCache[ph.thang] || (ccCache[ph.thang] = await kpiLoadChamCongStatsMonth(db, ph.thang));
+      const computedItems = await kpiRefreshAutoForTicket(db, uid, ph.thang, maUp, rawItems, khoMap, ccStatsMap);
+      const calc = kpiCalcTicketTotal(computedItems);
+      const adj = Number(ph.diem_dieu_chinh) || 0;
+      const finalScore = Math.max(0, round2(calc.tong_diem + adj));
+
+      let tuChamTotal = 0;
+      for (const it of calc.items) {
+        const eff = it.loai === 'auto' ? (Number(it.diem_auto) || 0) : (Number(it.diem_tu_cham) || 0);
+        tuChamTotal += round2((eff * (Number(it.trong_so) || 0)) / 100);
+      }
+
+      const qt = qtMap[tpl.quytac_id];
+      const xlRules = qt ? parseJsonSafe(qt.xep_loai_json, []) : [];
+      const thuongCfg = qt ? parseJsonSafe(qt.thuong_json, {}) : {};
+      const grade = kpiEvalGrade(finalScore, xlRules);
+      const bonus = qt ? kpiEvalBonus(finalScore, grade, qt.phuong_phap_thuong, thuongCfg) : 0;
+
+      await db.prepare(
+        `UPDATE ext_kpi_phieu
+         SET ten_nv = ?, pb = ?, chuc_vu = ?, template_id = ?, quytac_id = ?, chi_tiet_json = ?,
+             diem_tu_cham = ?, diem_ql = ?, diem_chot = ?, xep_loai = ?, ti_le_thuong = ?, cap_nhat = ?
+         WHERE id = ?`
+      ).bind(
+        tenNv, pb, cv, tpl.id, tpl.quytac_id, JSON.stringify(calc.items),
+        round2(tuChamTotal), calc.tong_diem, finalScore, grade.hang, bonus, now, ph.id
+      ).run();
+      regenerated++;
+    }
+
+    await kpiWriteLog(db, uid, 'regenerate phiếu KPI', `Đã cập nhật ${regenerated} phiếu (bỏ qua ${skipped})`, actor, { thang });
+    return json({ ok: true, regenerated, skipped });
+  }
+
+  // 9. Bao cao & Xuat CSV (kpi_baocao)
+  if ((p === '/api/ext/kpi/report' || p === '/api/ext/kpi/report/export') && req.method === 'GET') {
+    const uid = cleanStr(url.searchParams.get('uid') || '', 80);
+    const chk = await requireScopePerm(uid, 'kpi_baocao');
+    if (chk.err) return chk.err;
+    const thang = cleanStr(url.searchParams.get('thang') || '', 7);
+    if (!/^\d{4}-\d{2}$/.test(thang)) return bad('Tháng không hợp lệ (YYYY-MM).');
+
+    let rows = (await db.prepare('SELECT * FROM ext_kpi_phieu WHERE uid = ? AND thang = ? ORDER BY pb, ma_nv').bind(uid, thang).all()).results;
+    if (!QS.sys && QS.pb && QS.pb.length) {
+      const allowPb = new Set(QS.pb.map(x => cleanStr(x, 100).toLowerCase()));
+      rows = rows.filter(r => allowPb.has(cleanStr(r.pb, 100).toLowerCase()));
+    }
+
+    if (p === '/api/ext/kpi/report/export') {
+      const csvEsc = v => {
+        const s = String(v == null ? '' : v);
+        return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+      };
+      const stName = s => ({ nhap: 'Mới tạo', da_gui: 'Đã gửi tự chấm', da_duyet: 'Đã duyệt', da_chot: 'Đã chốt' }[s] || s);
+      const header = ['Tháng', 'Mã NV', 'Họ và tên', 'Phòng ban', 'Chức vụ', 'Điểm tự chấm (%)', 'Điểm KPI chốt (%)', 'Xếp loại', 'Tỉ lệ thưởng (%)', 'Trạng thái', 'Nhận xét quản lý'];
+      const lines = [header.map(csvEsc).join(',')];
+      for (const r of rows) {
+        lines.push([
+          r.thang, r.ma_nv, r.ten_nv, r.pb, r.chuc_vu,
+          r.diem_tu_cham, r.diem_chot, r.xep_loai || '', r.ti_le_thuong,
+          stName(r.trang_thai), r.nhan_xet_ql || ''
+        ].map(csvEsc).join(','));
+      }
+      return new Response('\uFEFF' + lines.join('\r\n'), {
+        headers: {
+          'content-type': 'text/csv; charset=utf-8',
+          'content-disposition': `attachment; filename="KPI_${thang}_${uid}.csv"`,
+          'cache-control': 'no-store'
+        }
+      });
+    }
+
+    const byGrade = {};
+    const byPb = {};
+    let sumScore = 0;
+    let sumBonus = 0;
+    let approvedCount = 0;
+
+    for (const r of rows) {
+      const d = Number(r.diem_chot) || 0;
+      const b = Number(r.ti_le_thuong) || 0;
+      const g = r.xep_loai || 'Chưa xếp loại';
+      const pb = r.pb || '(Chưa có phòng ban)';
+      sumScore += d;
+      sumBonus += b;
+      if (r.trang_thai === 'da_duyet' || r.trang_thai === 'da_chot') approvedCount++;
+      byGrade[g] = (byGrade[g] || 0) + 1;
+      const pObj = byPb[pb] || (byPb[pb] = { pb, so_nv: 0, sum_diem: 0, sum_thuong: 0, grades: {} });
+      pObj.so_nv++;
+      pObj.sum_diem += d;
+      pObj.sum_thuong += b;
+      pObj.grades[g] = (pObj.grades[g] || 0) + 1;
+    }
+
+    const n = rows.length;
+    return json({
+      ok: true,
+      thang,
+      summary: {
+        tong_nv: n,
+        da_duyet_chot: approvedCount,
+        diem_tb: n ? round2(sumScore / n) : 0,
+        thuong_tb: n ? round2(sumBonus / n) : 0,
+        by_grade: byGrade
+      },
+      by_pb: Object.values(byPb).map(x => ({
+        pb: x.pb,
+        so_nv: x.so_nv,
+        diem_tb: round2(x.sum_diem / x.so_nv),
+        thuong_tb: round2(x.sum_thuong / x.so_nv),
+        grades: x.grades
+      }))
+    });
+  }
+
+  return null;
+}

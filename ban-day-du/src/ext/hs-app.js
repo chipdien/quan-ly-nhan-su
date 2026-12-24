@@ -39,6 +39,15 @@ export const EXT_APP_JS = String.raw`;(function () {
     '.ext-hs-type{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700}',
     '.ext-tp-hs{background:#E0F2FE;color:#0369A1}',
     '.ext-tp-hv{background:#EDE9FE;color:#5B21B6}',
+    '.ext-tp-gt{background:#FFEDD5;color:#9A3412}',
+    '.ext-doc-it{padding:10px 0;border-top:1px solid var(--mline,rgba(0,0,0,.08));display:flex;align-items:center;justify-content:space-between;gap:10px}',
+    '.ext-doc-it:first-child{padding-top:0;border-top:0}',
+    '.ext-doc-files{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}',
+    '.ext-doc-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:8px;border:1px solid var(--mline,#cbd5e1);background:var(--mcard,#fff);font-size:12.5px;text-decoration:none;color:inherit}',
+    '.ext-doc-box{border:1px dashed var(--mline,#94a3b8);border-radius:12px;padding:10px 12px;background:rgba(148,163,184,.06);margin-bottom:10px}',
+    '.ext-doc-prev{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}',
+    '.ext-doc-pitem{display:flex;align-items:center;gap:7px;padding:5px 8px;border-radius:9px;border:1px solid var(--mline,#cbd5e1);background:var(--mcard,#fff);font-size:12px;max-width:100%}',
+    '.ext-doc-thumb{width:40px;height:40px;object-fit:cover;border-radius:6px;flex-shrink:0}',
     '.ext-hv-it{padding:11px 0;border-top:1px solid var(--mline,rgba(0,0,0,.08));display:flex;align-items:flex-start;justify-content:space-between;gap:10px}',
     '.ext-hv-it:first-child{padding-top:0;border-top:0}',
     '.ext-hv-body{flex:1;min-width:0;font-size:13.5px;line-height:1.45}',
@@ -89,6 +98,9 @@ export const EXT_APP_JS = String.raw`;(function () {
 
   function typeLabel(loai, changes) {
     var m = changes && changes._meta;
+    if (loai === 'giay_to' || (m && m.loai === 'giay_to')) {
+      return 'Giấy tờ' + (m && m.loai_gt ? ' · ' + m.loai_gt : '');
+    }
     if (loai === 'hoc_van' || (m && m.loai === 'hoc_van')) {
       if (m && m.op === 'them') return 'Học vấn · Thêm mới';
       if (m && m.ma_dong) return 'Học vấn · Sửa ' + m.ma_dong;
@@ -98,19 +110,45 @@ export const EXT_APP_JS = String.raw`;(function () {
   }
 
   function typeBadgeHtml(loai, changes) {
-    var isHv = loai === 'hoc_van' || (changes && changes._meta && changes._meta.loai === 'hoc_van');
-    return '<span class="ext-hs-type ' + (isHv ? 'ext-tp-hv' : 'ext-tp-hs') + '">' + esc(typeLabel(loai, changes)) + '</span>';
+    var m = changes && changes._meta;
+    var isGt = loai === 'giay_to' || (m && m.loai === 'giay_to');
+    var isHv = loai === 'hoc_van' || (m && m.loai === 'hoc_van');
+    var cls = isGt ? 'ext-tp-gt' : (isHv ? 'ext-tp-hv' : 'ext-tp-hs');
+    return '<span class="ext-hs-type ' + cls + '">' + esc(typeLabel(loai, changes)) + '</span>';
   }
 
-  function diffHtml(changes) {
+  function fmtSize(b) {
+    var n = Number(b) || 0;
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(0) + ' KB';
+    return (n / 1048576).toFixed(1) + ' MB';
+  }
+
+  function roleLabel(vr) {
+    if (vr === 'mat_truoc') return 'Mặt trước: ';
+    if (vr === 'mat_sau') return 'Mặt sau: ';
+    return '';
+  }
+
+  function diffHtml(changes, allowDocLinks) {
     var keys = Object.keys(changes || {}).filter(function (k) { return k !== '_meta'; });
-    if (!keys.length) return '';
-    return '<div class="ext-diff">' + keys.map(function (k) {
-      var c = changes[k] || {};
-      var oldV = c.old == null || c.old === '' ? '(trống)' : String(c.old);
-      var newV = c.new == null || c.new === '' ? '(bỏ trống)' : String(c.new);
-      return '<div class="ext-diff-it"><b>' + esc(c.label || k) + '</b><span class="ext-diff-old">' + esc(oldV) + '</span> → <span class="ext-diff-new">' + esc(newV) + '</span></div>';
-    }).join('') + '</div>';
+    var m = changes && changes._meta;
+    var html = '';
+    if (keys.length) {
+      html += '<div class="ext-diff">' + keys.map(function (k) {
+        var c = changes[k] || {};
+        var oldV = c.old == null || c.old === '' ? '(trống)' : String(c.old);
+        var newV = c.new == null || c.new === '' ? '(bỏ trống)' : String(c.new);
+        return '<div class="ext-diff-it"><b>' + esc(c.label || k) + '</b><span class="ext-diff-old">' + esc(oldV) + '</span> → <span class="ext-diff-new">' + esc(newV) + '</span></div>';
+      }).join('') + '</div>';
+    }
+    if (allowDocLinks && m && m.loai === 'giay_to' && m.files && m.files.length) {
+      html += '<div class="ext-doc-files">' + m.files.map(function (f) {
+        var url = '/api/ext/hs-doc-file?id=' + encodeURIComponent(f.id);
+        return '<a class="ext-doc-chip" href="' + url + '" target="_blank" rel="noopener">' + esc(roleLabel(f.vai_tro) + (f.ten || 'file')) + ' <small style="opacity:.7">(' + fmtSize(f.size) + ')</small></a>';
+      }).join('') + '</div>';
+    }
+    return html;
   }
 
   function closeSheet() {
@@ -198,6 +236,224 @@ export const EXT_APP_JS = String.raw`;(function () {
           }
           closeSheet();
           loadAndRender(true);
+        });
+      };
+    }
+  }
+
+  function compressImageFile(file) {
+    return new Promise(function (resolve) {
+      if (!file || !/^image\/(jpeg|png|webp)$/i.test(file.type || '') || file.size <= 450 * 1024) {
+        resolve(file);
+        return;
+      }
+      var objUrl = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        try {
+          URL.revokeObjectURL(objUrl);
+          var w = img.naturalWidth || img.width || 0;
+          var h = img.naturalHeight || img.height || 0;
+          var maxDim = 1600;
+          if (!w || !h) { resolve(file); return; }
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) { h = Math.round(h * maxDim / w); w = maxDim; }
+            else { w = Math.round(w * maxDim / h); h = maxDim; }
+          }
+          var cv = document.createElement('canvas');
+          cv.width = w;
+          cv.height = h;
+          var ctx = cv.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          cv.toBlob(function (blob) {
+            if (!blob || blob.size >= file.size) { resolve(file); return; }
+            var nm = String(file.name || 'anh').replace(/\.[^.]+$/, '') + '.jpg';
+            try {
+              resolve(new File([blob], nm, { type: 'image/jpeg' }));
+            } catch (e) {
+              blob.name = nm;
+              resolve(blob);
+            }
+          }, 'image/jpeg', 0.84);
+        } catch (err) {
+          resolve(file);
+        }
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(objUrl);
+        resolve(file);
+      };
+      img.src = objUrl;
+    });
+  }
+
+  function isCccdType(loaiGt) {
+    var s = String(loaiGt || '').toLowerCase();
+    return s.indexOf('cccd') >= 0 || s.indexOf('căn cước') >= 0 || s.indexOf('can cuoc') >= 0;
+  }
+
+  function docHintText(loaiGt) {
+    var s = String(loaiGt || '').toLowerCase();
+    if (isCccdType(loaiGt)) return 'Chụp rõ nét đủ 4 góc mặt trước và mặt sau thẻ CCCD/CMND (ảnh JPG/PNG hoặc PDF).';
+    if (s.indexOf('3x4') >= 0 || s.indexOf('chân dung') >= 0) return 'Ảnh chân dung nền sáng, rõ mặt (JPG/PNG/WebP).';
+    if (s.indexOf('sơ yếu') >= 0) return 'Tải file PDF, Word (.doc/.docx) hoặc ảnh chụp các trang Sơ yếu lý lịch.';
+    if (s.indexOf('sức khỏe') >= 0) return 'Chụp rõ các trang kết luận giấy khám sức khỏe (ảnh hoặc PDF).';
+    if (s.indexOf('cư trú') >= 0) return 'Ảnh chụp hoặc file PDF giấy Xác nhận thông tin cư trú (CT07 / VNeID).';
+    if (s.indexOf('bằng') >= 0 || s.indexOf('chứng chỉ') >= 0) return 'Có thể chọn nhiều ảnh/PDF bằng cấp, chứng chỉ trong cùng 1 lần nộp.';
+    return 'Hỗ trợ ảnh (JPG, PNG, WebP), PDF hoặc Word (.doc, .docx), tối đa 5 MB/file (tối đa 6 file).';
+  }
+
+  function openDocSheet(d, defaultLoai) {
+    var sh = document.getElementById('sheet');
+    var shT = document.getElementById('sh-t');
+    var shB = document.getElementById('sh-b');
+    if (!sh || !shT || !shB || !d) return;
+
+    var list = d.giay_to || [];
+    var selDefault = defaultLoai || '';
+    if (!selDefault) {
+      var missOne = list.filter(function (x) { return x.st === 'miss' && !x.pending; })[0];
+      selDefault = missOne ? missOne.loai_gt : (list[0] ? list[0].loai_gt : '');
+    }
+
+    var html = '<form id="ext-doc-form" class="nvx-form" autocomplete="off">';
+    html += '<p class="nvx-note" style="margin:0 0 10px">Văn bản sau khi gửi sẽ chuyển tới bộ phận Nhân sự kiểm tra và phê duyệt trước khi cập nhật chính thức vào hồ sơ.</p>';
+    html += '<div class="ext-fld"><label for="ext-doc-loai">Loại giấy tờ *</label><select id="ext-doc-loai">' + list.map(function (x) {
+      var tag = x.pending ? ' (Đang chờ duyệt)' : (x.st === 'miss' ? ' (Còn thiếu)' : (x.st === 'ok' ? ' (' + x.label + ')' : ' (Không áp dụng)'));
+      return '<option value="' + esc(x.loai_gt) + '"' + (x.loai_gt === selDefault ? ' selected' : '') + (x.pending ? ' disabled' : '') + '>' + esc(x.loai_gt + tag) + '</option>';
+    }).join('') + '</select></div>';
+    html += '<div id="ext-doc-inputs"></div>';
+    html += '<div id="ext-doc-prev" class="ext-doc-prev"></div>';
+    html += '<div class="ext-fld" style="margin-top:8px"><label for="ext-doc-note">Ghi chú thêm (tùy chọn)</label><textarea id="ext-doc-note" rows="2" maxlength="300" placeholder="VD: Bổ sung bản scan mới nhất…"></textarea></div>';
+    html += '<div id="ext-doc-msg"></div>';
+    html += '<div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="btn" id="ext-doc-cancel" style="flex:1">Đóng</button><button type="submit" class="btn pri" id="ext-doc-sub" style="flex:2">Gửi phê duyệt</button></div>';
+    html += '</form>';
+
+    shT.textContent = 'Nộp bổ sung giấy tờ';
+    shB.innerHTML = html;
+    sh.hidden = false;
+    setTimeout(function () { sh.classList.add('on'); }, 10);
+
+    var selEl = document.getElementById('ext-doc-loai');
+    var inputsEl = document.getElementById('ext-doc-inputs');
+    var prevEl = document.getElementById('ext-doc-prev');
+    var form = document.getElementById('ext-doc-form');
+    var cancelBtn = document.getElementById('ext-doc-cancel');
+    if (cancelBtn) cancelBtn.onclick = closeSheet;
+
+    function renderPreviews(items) {
+      if (!prevEl) return;
+      if (!items.length) { prevEl.innerHTML = ''; return; }
+      prevEl.innerHTML = items.map(function (it) {
+        var f = it.file;
+        var isImg = /^image\//i.test(f.type || '');
+        var thumb = isImg ? '<img class="ext-doc-thumb" src="' + URL.createObjectURL(f) + '" alt="">' : '<span style="font-size:20px">📄</span>';
+        return '<div class="ext-doc-pitem">' + thumb + '<div style="min-width:0"><div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px">' + esc(roleLabel(it.role) + f.name) + '</div><div class="ext-hist-meta">' + fmtSize(f.size) + '</div></div></div>';
+      }).join('');
+    }
+
+    function gatherSelected() {
+      var loai = selEl ? selEl.value : '';
+      var out = [];
+      if (isCccdType(loai)) {
+        var f1 = document.getElementById('ext-doc-front');
+        var f2 = document.getElementById('ext-doc-back');
+        if (f1 && f1.files && f1.files[0]) out.push({ file: f1.files[0], role: 'mat_truoc' });
+        if (f2 && f2.files && f2.files[0]) out.push({ file: f2.files[0], role: 'mat_sau' });
+      } else {
+        var fm = document.getElementById('ext-doc-files');
+        if (fm && fm.files) {
+          for (var i = 0; i < fm.files.length; i++) out.push({ file: fm.files[i], role: 'chung' });
+        }
+      }
+      return out;
+    }
+
+    function drawInputs() {
+      var loai = selEl ? selEl.value : '';
+      var hint = docHintText(loai);
+      if (isCccdType(loai)) {
+        inputsEl.innerHTML =
+          '<div class="ext-doc-box">' +
+          '<div class="ext-fld"><label for="ext-doc-front">Ảnh mặt trước CCCD *</label><input type="file" id="ext-doc-front" accept="image/*,application/pdf"></div>' +
+          '<div class="ext-fld" style="margin-bottom:4px"><label for="ext-doc-back">Ảnh mặt sau CCCD *</label><input type="file" id="ext-doc-back" accept="image/*,application/pdf"></div>' +
+          '<small>' + esc(hint) + '</small>' +
+          '</div>';
+      } else {
+        inputsEl.innerHTML =
+          '<div class="ext-doc-box">' +
+          '<div class="ext-fld" style="margin-bottom:4px"><label for="ext-doc-files">Chọn file / ảnh chụp *</label><input type="file" id="ext-doc-files" multiple accept="image/*,application/pdf,.doc,.docx"><small>' + esc(hint) + '</small></div>' +
+          '</div>';
+      }
+      renderPreviews([]);
+      inputsEl.querySelectorAll('input[type="file"]').forEach(function (inp) {
+        inp.onchange = function () { renderPreviews(gatherSelected()); };
+      });
+    }
+
+    if (selEl) selEl.onchange = drawInputs;
+    drawInputs();
+
+    if (form) {
+      form.onsubmit = function (ev) {
+        ev.preventDefault();
+        var loai = selEl ? selEl.value : '';
+        var msg = document.getElementById('ext-doc-msg');
+        var btn = document.getElementById('ext-doc-sub');
+        var items = gatherSelected();
+        if (!loai) {
+          if (msg) msg.innerHTML = '<div class="ext-hs-err">Vui lòng chọn loại giấy tờ.</div>';
+          return;
+        }
+        if (isCccdType(loai) && items.length < 2) {
+          if (msg) msg.innerHTML = '<div class="ext-hs-err">Vui lòng chọn đủ cả ảnh mặt trước và mặt sau CCCD.</div>';
+          return;
+        }
+        if (!items.length) {
+          if (msg) msg.innerHTML = '<div class="ext-hs-err">Vui lòng chọn ít nhất 1 file để tải lên.</div>';
+          return;
+        }
+        if (items.length > 6) {
+          if (msg) msg.innerHTML = '<div class="ext-hs-err">Tối đa 6 file trong một lần nộp.</div>';
+          return;
+        }
+
+        btn.disabled = true;
+        btn.textContent = 'Đang xử lý & tải lên…';
+        if (msg) msg.innerHTML = '';
+
+        Promise.all(items.map(function (it) {
+          return compressImageFile(it.file).then(function (cf) {
+            return { file: cf, role: it.role };
+          });
+        })).then(function (ready) {
+          var fd = new FormData();
+          fd.append('loai_gt', loai);
+          fd.append('ghi_chu', (document.getElementById('ext-doc-note') || {}).value || '');
+          ready.forEach(function (it, idx) {
+            fd.append('files', it.file, it.file.name || ('file_' + (idx + 1)));
+            fd.append('roles', it.role || 'chung');
+          });
+          return fetch('/api/ext/hs-doc-gui', {
+            method: 'POST',
+            credentials: 'same-origin',
+            body: fd
+          }).then(function (r) {
+            return r.json().catch(function () { return { ok: false, loi: 'Lỗi máy chủ (' + r.status + ').' }; });
+          });
+        }).then(function (res) {
+          if (!res || !res.ok) {
+            btn.disabled = false;
+            btn.textContent = 'Gửi phê duyệt';
+            if (msg) msg.innerHTML = '<div class="ext-hs-err">' + esc((res && res.loi) || 'Không tải lên được.') + '</div>';
+            return;
+          }
+          closeSheet();
+          loadAndRender(true);
+        }).catch(function () {
+          btn.disabled = false;
+          btn.textContent = 'Gửi phê duyệt';
+          if (msg) msg.innerHTML = '<div class="ext-hs-err">Lỗi kết nối khi tải file lên.</div>';
         });
       };
     }
@@ -312,6 +568,224 @@ export const EXT_APP_JS = String.raw`;(function () {
     }
   }
 
+  function compressImageFile(file) {
+    return new Promise(function (resolve) {
+      if (!file || !/^image\/(jpeg|png|webp)$/i.test(file.type || '') || file.size <= 450 * 1024) {
+        resolve(file);
+        return;
+      }
+      var objUrl = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        try {
+          URL.revokeObjectURL(objUrl);
+          var w = img.naturalWidth || img.width || 0;
+          var h = img.naturalHeight || img.height || 0;
+          var maxDim = 1600;
+          if (!w || !h) { resolve(file); return; }
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) { h = Math.round(h * maxDim / w); w = maxDim; }
+            else { w = Math.round(w * maxDim / h); h = maxDim; }
+          }
+          var cv = document.createElement('canvas');
+          cv.width = w;
+          cv.height = h;
+          var ctx = cv.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          cv.toBlob(function (blob) {
+            if (!blob || blob.size >= file.size) { resolve(file); return; }
+            var nm = String(file.name || 'anh').replace(/\.[^.]+$/, '') + '.jpg';
+            try {
+              resolve(new File([blob], nm, { type: 'image/jpeg' }));
+            } catch (e) {
+              blob.name = nm;
+              resolve(blob);
+            }
+          }, 'image/jpeg', 0.84);
+        } catch (err) {
+          resolve(file);
+        }
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(objUrl);
+        resolve(file);
+      };
+      img.src = objUrl;
+    });
+  }
+
+  function isCccdType(loaiGt) {
+    var s = String(loaiGt || '').toLowerCase();
+    return s.indexOf('cccd') >= 0 || s.indexOf('căn cước') >= 0 || s.indexOf('can cuoc') >= 0;
+  }
+
+  function docHintText(loaiGt) {
+    var s = String(loaiGt || '').toLowerCase();
+    if (isCccdType(loaiGt)) return 'Chụp rõ nét đủ 4 góc mặt trước và mặt sau thẻ CCCD/CMND (ảnh JPG/PNG hoặc PDF).';
+    if (s.indexOf('3x4') >= 0 || s.indexOf('chân dung') >= 0) return 'Ảnh chân dung nền sáng, rõ mặt (JPG/PNG/WebP).';
+    if (s.indexOf('sơ yếu') >= 0) return 'Tải file PDF, Word (.doc/.docx) hoặc ảnh chụp các trang Sơ yếu lý lịch.';
+    if (s.indexOf('sức khỏe') >= 0) return 'Chụp rõ các trang kết luận giấy khám sức khỏe (ảnh hoặc PDF).';
+    if (s.indexOf('cư trú') >= 0) return 'Ảnh chụp hoặc file PDF giấy Xác nhận thông tin cư trú (CT07 / VNeID).';
+    if (s.indexOf('bằng') >= 0 || s.indexOf('chứng chỉ') >= 0) return 'Có thể chọn nhiều ảnh/PDF bằng cấp, chứng chỉ trong cùng 1 lần nộp.';
+    return 'Hỗ trợ ảnh (JPG, PNG, WebP), PDF hoặc Word (.doc, .docx), tối đa 5 MB/file (tối đa 6 file).';
+  }
+
+  function openDocSheet(d, defaultLoai) {
+    var sh = document.getElementById('sheet');
+    var shT = document.getElementById('sh-t');
+    var shB = document.getElementById('sh-b');
+    if (!sh || !shT || !shB || !d) return;
+
+    var list = d.giay_to || [];
+    var selDefault = defaultLoai || '';
+    if (!selDefault) {
+      var missOne = list.filter(function (x) { return x.st === 'miss' && !x.pending; })[0];
+      selDefault = missOne ? missOne.loai_gt : (list[0] ? list[0].loai_gt : '');
+    }
+
+    var html = '<form id="ext-doc-form" class="nvx-form" autocomplete="off">';
+    html += '<p class="nvx-note" style="margin:0 0 10px">Văn bản sau khi gửi sẽ chuyển tới bộ phận Nhân sự kiểm tra và phê duyệt trước khi cập nhật chính thức vào hồ sơ.</p>';
+    html += '<div class="ext-fld"><label for="ext-doc-loai">Loại giấy tờ *</label><select id="ext-doc-loai">' + list.map(function (x) {
+      var tag = x.pending ? ' (Đang chờ duyệt)' : (x.st === 'miss' ? ' (Còn thiếu)' : (x.st === 'ok' ? ' (' + x.label + ')' : ' (Không áp dụng)'));
+      return '<option value="' + esc(x.loai_gt) + '"' + (x.loai_gt === selDefault ? ' selected' : '') + (x.pending ? ' disabled' : '') + '>' + esc(x.loai_gt + tag) + '</option>';
+    }).join('') + '</select></div>';
+    html += '<div id="ext-doc-inputs"></div>';
+    html += '<div id="ext-doc-prev" class="ext-doc-prev"></div>';
+    html += '<div class="ext-fld" style="margin-top:8px"><label for="ext-doc-note">Ghi chú thêm (tùy chọn)</label><textarea id="ext-doc-note" rows="2" maxlength="300" placeholder="VD: Bổ sung bản scan mới nhất…"></textarea></div>';
+    html += '<div id="ext-doc-msg"></div>';
+    html += '<div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="btn" id="ext-doc-cancel" style="flex:1">Đóng</button><button type="submit" class="btn pri" id="ext-doc-sub" style="flex:2">Gửi phê duyệt</button></div>';
+    html += '</form>';
+
+    shT.textContent = 'Nộp bổ sung giấy tờ';
+    shB.innerHTML = html;
+    sh.hidden = false;
+    setTimeout(function () { sh.classList.add('on'); }, 10);
+
+    var selEl = document.getElementById('ext-doc-loai');
+    var inputsEl = document.getElementById('ext-doc-inputs');
+    var prevEl = document.getElementById('ext-doc-prev');
+    var form = document.getElementById('ext-doc-form');
+    var cancelBtn = document.getElementById('ext-doc-cancel');
+    if (cancelBtn) cancelBtn.onclick = closeSheet;
+
+    function renderPreviews(items) {
+      if (!prevEl) return;
+      if (!items.length) { prevEl.innerHTML = ''; return; }
+      prevEl.innerHTML = items.map(function (it) {
+        var f = it.file;
+        var isImg = /^image\//i.test(f.type || '');
+        var thumb = isImg ? '<img class="ext-doc-thumb" src="' + URL.createObjectURL(f) + '" alt="">' : '<span style="font-size:20px">📄</span>';
+        return '<div class="ext-doc-pitem">' + thumb + '<div style="min-width:0"><div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px">' + esc(roleLabel(it.role) + f.name) + '</div><div class="ext-hist-meta">' + fmtSize(f.size) + '</div></div></div>';
+      }).join('');
+    }
+
+    function gatherSelected() {
+      var loai = selEl ? selEl.value : '';
+      var out = [];
+      if (isCccdType(loai)) {
+        var f1 = document.getElementById('ext-doc-front');
+        var f2 = document.getElementById('ext-doc-back');
+        if (f1 && f1.files && f1.files[0]) out.push({ file: f1.files[0], role: 'mat_truoc' });
+        if (f2 && f2.files && f2.files[0]) out.push({ file: f2.files[0], role: 'mat_sau' });
+      } else {
+        var fm = document.getElementById('ext-doc-files');
+        if (fm && fm.files) {
+          for (var i = 0; i < fm.files.length; i++) out.push({ file: fm.files[i], role: 'chung' });
+        }
+      }
+      return out;
+    }
+
+    function drawInputs() {
+      var loai = selEl ? selEl.value : '';
+      var hint = docHintText(loai);
+      if (isCccdType(loai)) {
+        inputsEl.innerHTML =
+          '<div class="ext-doc-box">' +
+          '<div class="ext-fld"><label for="ext-doc-front">Ảnh mặt trước CCCD *</label><input type="file" id="ext-doc-front" accept="image/*,application/pdf"></div>' +
+          '<div class="ext-fld" style="margin-bottom:4px"><label for="ext-doc-back">Ảnh mặt sau CCCD *</label><input type="file" id="ext-doc-back" accept="image/*,application/pdf"></div>' +
+          '<small>' + esc(hint) + '</small>' +
+          '</div>';
+      } else {
+        inputsEl.innerHTML =
+          '<div class="ext-doc-box">' +
+          '<div class="ext-fld" style="margin-bottom:4px"><label for="ext-doc-files">Chọn file / ảnh chụp *</label><input type="file" id="ext-doc-files" multiple accept="image/*,application/pdf,.doc,.docx"><small>' + esc(hint) + '</small></div>' +
+          '</div>';
+      }
+      renderPreviews([]);
+      inputsEl.querySelectorAll('input[type="file"]').forEach(function (inp) {
+        inp.onchange = function () { renderPreviews(gatherSelected()); };
+      });
+    }
+
+    if (selEl) selEl.onchange = drawInputs;
+    drawInputs();
+
+    if (form) {
+      form.onsubmit = function (ev) {
+        ev.preventDefault();
+        var loai = selEl ? selEl.value : '';
+        var msg = document.getElementById('ext-doc-msg');
+        var btn = document.getElementById('ext-doc-sub');
+        var items = gatherSelected();
+        if (!loai) {
+          if (msg) msg.innerHTML = '<div class="ext-hs-err">Vui lòng chọn loại giấy tờ.</div>';
+          return;
+        }
+        if (isCccdType(loai) && items.length < 2) {
+          if (msg) msg.innerHTML = '<div class="ext-hs-err">Vui lòng chọn đủ cả ảnh mặt trước và mặt sau CCCD.</div>';
+          return;
+        }
+        if (!items.length) {
+          if (msg) msg.innerHTML = '<div class="ext-hs-err">Vui lòng chọn ít nhất 1 file để tải lên.</div>';
+          return;
+        }
+        if (items.length > 6) {
+          if (msg) msg.innerHTML = '<div class="ext-hs-err">Tối đa 6 file trong một lần nộp.</div>';
+          return;
+        }
+
+        btn.disabled = true;
+        btn.textContent = 'Đang xử lý & tải lên…';
+        if (msg) msg.innerHTML = '';
+
+        Promise.all(items.map(function (it) {
+          return compressImageFile(it.file).then(function (cf) {
+            return { file: cf, role: it.role };
+          });
+        })).then(function (ready) {
+          var fd = new FormData();
+          fd.append('loai_gt', loai);
+          fd.append('ghi_chu', (document.getElementById('ext-doc-note') || {}).value || '');
+          ready.forEach(function (it, idx) {
+            fd.append('files', it.file, it.file.name || ('file_' + (idx + 1)));
+            fd.append('roles', it.role || 'chung');
+          });
+          return fetch('/api/ext/hs-doc-gui', {
+            method: 'POST',
+            credentials: 'same-origin',
+            body: fd
+          }).then(function (r) {
+            return r.json().catch(function () { return { ok: false, loi: 'Lỗi máy chủ (' + r.status + ').' }; });
+          });
+        }).then(function (res) {
+          if (!res || !res.ok) {
+            btn.disabled = false;
+            btn.textContent = 'Gửi phê duyệt';
+            if (msg) msg.innerHTML = '<div class="ext-hs-err">' + esc((res && res.loi) || 'Không tải lên được.') + '</div>';
+            return;
+          }
+          closeSheet();
+          loadAndRender(true);
+        }).catch(function () {
+          btn.disabled = false;
+          btn.textContent = 'Gửi phê duyệt';
+          if (msg) msg.innerHTML = '<div class="ext-hs-err">Lỗi kết nối khi tải file lên.</div>';
+        });
+      };
+    }
+  }
+
   function histSummaryText(it) {
     var ch = it.thay_doi || {};
     var keys = Object.keys(ch).filter(function (k) { return k !== '_meta'; });
@@ -349,7 +823,7 @@ export const EXT_APP_JS = String.raw`;(function () {
         h += '<section class="nvx-card" style="margin-bottom:8px">';
         h += '<div class="ext-hs-top"><div><b>Đã gửi lúc ' + esc(fmtTs(p.tao)) + '</b><div style="margin-top:4px">' + typeBadgeHtml(p.loai, p.thay_doi) + '</div></div><span class="ext-hs-badge ext-st-cho">Chờ phê duyệt</span></div>';
         if (p.ghi_chu) h += '<p class="nvx-note" style="margin:6px 0 0">Ghi chú: ' + esc(p.ghi_chu) + '</p>';
-        h += diffHtml(p.thay_doi);
+        h += diffHtml(p.thay_doi, true);
         h += '<div style="margin-top:12px"><button type="button" class="btn full ext-hs-cancel-btn" data-id="' + esc(p.id) + '">Hủy yêu cầu đang chờ</button></div>';
         h += '<div class="ext-hs-pmsg" data-pmsg="' + esc(p.id) + '"></div>';
         h += '</section>';
@@ -384,6 +858,13 @@ export const EXT_APP_JS = String.raw`;(function () {
       }).join('');
     }
     h += '</section>';
+
+    var gtList = d.giay_to || [];
+    var missCount = gtList.filter(function (x) { return x.st === 'miss' && !x.pending; }).length;
+    var gtSub = missCount
+      ? ('Còn thiếu ' + missCount + ' loại giấy tờ · Bấm để nộp bổ sung (CCCD, bằng cấp, sức khỏe, ảnh 3x4, cư trú, sơ yếu lý lịch…)')
+      : 'Nộp bổ sung ảnh CCCD, bằng cấp, giấy khám sức khỏe, ảnh 3x4, cư trú, sơ yếu lý lịch…';
+    h += '<section class="nvx-card"><div class="ext-hs-top"><div><b>Nộp bổ sung giấy tờ</b><div class="ext-hist-meta">' + esc(gtSub) + '</div></div><button type="button" class="btn pri" id="ext-doc-add">+ Nộp giấy tờ</button></div></section>';
 
     host.innerHTML = h;
 
@@ -421,6 +902,9 @@ export const EXT_APP_JS = String.raw`;(function () {
 
     var addHvBtn = document.getElementById('ext-hv-add');
     if (addHvBtn) addHvBtn.onclick = function () { openHocVanSheet(d, null); };
+
+    var addDocBtn = document.getElementById('ext-doc-add');
+    if (addDocBtn) addDocBtn.onclick = function () { openDocSheet(d, ''); };
 
     host.querySelectorAll('[data-ext-hv-edit]').forEach(function (eb) {
       eb.onclick = function () {
@@ -514,7 +998,7 @@ export const EXT_APP_JS = String.raw`;(function () {
     var mo = new MutationObserver(function (mutations) {
       var internalOnly = mutations && mutations.length && mutations.every(function (m) {
         var t = m.target;
-        return t && t.nodeType === 1 && t.closest && (t.closest('#ext-hs-box') || t.closest('#ext-hs-hist-box') || t.closest('#sheet'));
+        return t && t.nodeType === 1 && t.closest && (t.closest('#ext-hs-box') || t.closest('#ext-hs-hist-box') || t.closest('#ext-kpi-menu-btn') || t.closest('#sheet'));
       });
       if (internalOnly) return;
       clearTimeout(state.timer);

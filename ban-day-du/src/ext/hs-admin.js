@@ -37,6 +37,11 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
     '.ext-type{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;margin-left:6px}',
     '.ext-t-hs{background:#E0F2FE;color:#0369A1}',
     '.ext-t-hv{background:#EDE9FE;color:#5B21B6}',
+    '.ext-t-gt{background:#FFEDD5;color:#9A3412}',
+    '.ext-doc-files{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}',
+    '.ext-doc-chip{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:10px;border:1px solid var(--line,#cbd5e1);background:var(--card,#fff);font-size:12.5px;text-decoration:none;color:inherit}',
+    '.ext-doc-chip:hover{border-color:var(--pri,#2F7D4F)}',
+    '.ext-doc-thumb{width:40px;height:40px;object-fit:cover;border-radius:6px;border:1px solid var(--line,#e2e8f0)}',
     '.ext-ver{font-size:12px;color:var(--muted,#64748b);font-weight:600;margin-left:8px}',
     '.ext-flt{display:flex;gap:8px;flex-wrap:wrap;align-items:center}',
     '.ext-flt input,.ext-flt select{padding:6px 10px;border-radius:10px;border:1px solid var(--line,#cbd5e1);font:inherit;font-size:13px;background:var(--card,#fff);color:inherit}',
@@ -45,7 +50,7 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
   ].join('\n');
   document.head.appendChild(style);
 
-  var state = { tab: 'cho', q: '', act: '', showSens: false, count: 0, allowed: false, approvedAny: false, ver: '', r2Busy: false, r2Stop: false, r2Log: [], largeSyncBusy: false, largeTimer: null };
+  var state = { tab: 'cho', q: '', act: '', showSens: false, count: 0, allowed: false, approvedAny: false, ver: '', r2Busy: false, r2Stop: false, r2Log: [], r2BackupBusy: false, r2BackupMsg: '', r2BackupErr: '', r2Backups: null, largeSyncBusy: false, largeTimer: null, kpiPerm: { tab: 'tk', q: '', uid: '', ctx: null, items: [], editUser: null, msg: '', err: '' } };
 
   function updateBrandVer() {
     var v = (window.QTT_SV && window.QTT_SV.ext_v) || state.ver;
@@ -62,6 +67,9 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
 
   function typePillHtml(loai, ch) {
     var m = ch && ch._meta;
+    if (loai === 'giay_to' || (m && m.loai === 'giay_to')) {
+      return '<span class="ext-type ext-t-gt">' + esc('Giấy tờ' + (m && m.loai_gt ? ' · ' + m.loai_gt : '')) + '</span>';
+    }
     if (loai === 'hoc_van' || (m && m.loai === 'hoc_van')) {
       var txt = 'Học vấn';
       if (m && m.op === 'them') txt = 'Học vấn · Thêm mới';
@@ -69,6 +77,19 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
       return '<span class="ext-type ext-t-hv">' + esc(txt) + '</span>';
     }
     return '<span class="ext-type ext-t-hs">Hồ sơ</span>';
+  }
+
+  function docFilesHtml(ch) {
+    var m = ch && ch._meta;
+    if (!m || m.loai !== 'giay_to' || !m.files || !m.files.length) return '';
+    return '<div class="ext-doc-files">' + m.files.map(function (f) {
+      var url = '/api/ext/hs-doc-file?id=' + encodeURIComponent(f.id);
+      var role = f.vai_tro === 'mat_truoc' ? 'Mặt trước: ' : (f.vai_tro === 'mat_sau' ? 'Mặt sau: ' : '');
+      var isImg = /^image\//i.test(f.mime || '');
+      var thumb = isImg ? '<img class="ext-doc-thumb" src="' + url + '" alt="">' : '<span style="font-size:18px">📄</span>';
+      return '<a class="ext-doc-chip" href="' + url + '" target="_blank" rel="noopener">' + thumb +
+        '<span><b>' + esc(role + (f.ten || 'file')) + '</b><br><span class="ext-req-meta">' + fmtBytes(f.size) + ' · Bấm để xem</span></span></a>';
+    }).join('') + '</div>';
   }
 
   function esc(s) {
@@ -199,6 +220,29 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
         }).join('') +
         '</tbody></table>' +
         (state.r2Log.length ? '<div style="margin-top:12px;padding:10px 12px;background:var(--paper,#fbfcf9);border:1px solid var(--line,#e2e8f0);border-radius:10px;font-size:12.5px;max-height:180px;overflow:auto">' + state.r2Log.map(function (ln) { return '<div>' + esc(ln) + '</div>'; }).join('') + '</div>' : '');
+
+      if (j.r2_enabled) {
+        h += '<div style="margin-top:18px;padding-top:16px;border-top:1px solid var(--line,#e2e8f0)">' +
+          '<div class="ext-sec-hd"><div><h3>Sao lưu cơ sở dữ liệu (D1 → R2)</h3>' +
+            '<div class="ext-req-meta">Tạo bản sao lưu toàn bộ bảng dữ liệu D1 (nhân sự, chấm công, KPI, cấu hình...) dưới dạng file JSON lưu trên Cloudflare R2.</div></div>' +
+            '<button type="button" class="btn btn-primary" id="ext-r2-backup-btn"' + (state.r2BackupBusy ? ' disabled' : '') + '>' + (state.r2BackupBusy ? 'Đang sao lưu…' : 'Sao lưu CSDL lên R2') + '</button>' +
+          '</div>';
+        if (state.r2BackupErr) h += '<div class="ext-err" style="margin-bottom:10px">' + esc(state.r2BackupErr) + '</div>';
+        if (state.r2BackupMsg) h += '<div class="ext-ok" style="margin-bottom:10px">' + esc(state.r2BackupMsg) + '</div>';
+        if (state.r2Backups && state.r2Backups.length) {
+          h += '<table class="ext-tbl"><thead><tr><th>Bản sao lưu trên R2</th><th>Dung lượng</th><th>Thời gian</th><th></th></tr></thead><tbody>' +
+            state.r2Backups.map(function (b) {
+              var dl = '/api/ext/r2-backup-dl?key=' + encodeURIComponent(b.key);
+              return '<tr><td><code>' + esc(b.name) + '</code></td><td>' + fmtBytes(b.size) + '</td><td>' + esc(fmtTs(b.uploaded)) + '</td>' +
+                '<td><a class="btn btn-sm" href="' + dl + '" target="_blank" rel="noopener">Tải về</a></td></tr>';
+            }).join('') +
+            '</tbody></table>';
+        } else {
+          h += '<div class="ext-req-meta">Chưa có bản sao lưu nào trên R2.</div>';
+        }
+        h += '</div>';
+      }
+
       host.innerHTML = h;
 
       var rf = document.getElementById('ext-r2-refresh');
@@ -210,6 +254,39 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
       host.querySelectorAll('[data-r2-kind]').forEach(function (b) {
         b.onclick = function () { runR2Migrate(host, b.getAttribute('data-r2-kind')); };
       });
+      var bkBtn = document.getElementById('ext-r2-backup-btn');
+      if (bkBtn) {
+        bkBtn.onclick = function () {
+          if (state.r2BackupBusy) return;
+          state.r2BackupBusy = true;
+          state.r2BackupErr = '';
+          state.r2BackupMsg = '';
+          renderR2Section(host);
+          api('/api/ext/r2-backup', {}).then(function (res) {
+            state.r2BackupBusy = false;
+            if (!res || !res.ok) {
+              state.r2BackupErr = (res && (res.error || res.loi)) || 'Sao lưu thất bại.';
+            } else {
+              state.r2BackupMsg = 'Đã sao lưu thành công: ' + res.key + ' (' + res.table_count + ' bảng, ' + res.total_rows + ' dòng, ' + fmtBytes(res.size) + ').';
+              state.r2Backups = null;
+            }
+            renderR2Section(host);
+          }).catch(function (e) {
+            state.r2BackupBusy = false;
+            state.r2BackupErr = 'Lỗi kết nối: ' + (e && e.message || e);
+            renderR2Section(host);
+          });
+        };
+      }
+      if (j.r2_enabled && state.r2Backups === null) {
+        state.r2Backups = [];
+        api('/api/ext/r2-backups').then(function (br) {
+          if (br && br.ok) {
+            state.r2Backups = br.items || [];
+            if (document.getElementById('ext-r2-sec') && location.hash === '#ext-caidat') renderR2Section(host);
+          }
+        });
+      }
     });
   }
 
@@ -276,11 +353,263 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
     var br = document.getElementById('brName');
     document.title = 'Cài đặt mở rộng · ' + ((br && br.textContent) || 'Quản lý nhân sự');
 
-    pg.innerHTML = '<div class="page-head"><div><h1>Cài đặt mở rộng</h1><p>Các thiết lập bổ sung của hệ thống (lưu trữ Cloudflare R2 và các cấu hình mở rộng khác).</p></div></div>' +
-      '<div class="card card-pad ext-sec"><h2 style="margin:0 0 8px;font-size:18px">Lưu trữ file trên Cloudflare R2</h2><div id="ext-r2-sec"></div></div>';
+    pg.innerHTML = '<div class="page-head"><div><h1>Cài đặt mở rộng</h1><p>Các thiết lập bổ sung của hệ thống (lưu trữ Cloudflare R2, phân quyền KPI và các cấu hình mở rộng khác).</p></div></div>' +
+      '<div class="card card-pad ext-sec"><h2 style="margin:0 0 8px;font-size:18px">Lưu trữ file trên Cloudflare R2</h2><div id="ext-r2-sec"></div></div>' +
+      '<div class="card card-pad ext-sec"><h2 style="margin:0 0 8px;font-size:18px">Phân quyền quản lý KPI</h2><div id="ext-kpi-perm-sec"></div></div>';
     var sec = document.getElementById('ext-r2-sec');
     if (sec) renderR2Section(sec);
+    var kpSec = document.getElementById('ext-kpi-perm-sec');
+    if (kpSec) renderKpiPermSection(kpSec);
     window.scrollTo(0, 0);
+  }
+
+  function globalUnitId() {
+    var sel = document.getElementById('unitSel');
+    if (sel && sel.value && sel.value !== 'all') return sel.value;
+    return '';
+  }
+
+  function drawKpiPermSection(host) {
+    var kp = state.kpiPerm;
+    var ctx = kp.ctx;
+    if (!ctx || !ctx.ok) {
+      host.innerHTML = '<div class="ext-err">' + esc((ctx && ctx.error) || 'Không tải được cấu hình phân quyền KPI.') + '</div>';
+      return;
+    }
+    if (!ctx.sys) {
+      host.innerHTML = '<div class="ext-req-meta">Chỉ Quản trị viên hệ thống (sys) mới được thiết lập phân quyền KPI.</div>';
+      return;
+    }
+
+    var defs = ctx.perm_defs || [];
+    var pq = ctx.pq || { roles: [], users: [] };
+    var roles = (pq.roles || []).filter(function (r) { return !r.sys; });
+    var users = pq.users || [];
+    var roleNameMap = {};
+    (pq.roles || []).forEach(function (r) { roleNameMap[r.id] = r.ten || r.id; });
+
+    var savedMap = {};
+    (kp.items || []).forEach(function (p) {
+      savedMap[p.doi_tuong_loai + ':' + p.doi_tuong_id] = p.quyen || {};
+    });
+
+    function effUserPerms(u) {
+      var uOv = savedMap['user:' + u.id];
+      if (uOv) return { isCustom: true, quyen: uOv };
+      var rOv = savedMap['role:' + u.role];
+      return { isCustom: false, quyen: rOv || {} };
+    }
+
+    function permChips(q) {
+      var list = defs.filter(function (d) { return !!q[d.key]; });
+      if (!list.length) return '<span class="tag tag-mute">Chưa cấp quyền KPI</span>';
+      return list.map(function (d) {
+        return '<span class="tag tag-info" style="margin:2px 4px 2px 0">' + esc(d.label) + '</span>';
+      }).join('');
+    }
+
+    var uCur = null;
+    (ctx.units || []).forEach(function (x) { if (x.uid === kp.uid) uCur = x; });
+    var unitNote = uCur ? ('Đơn vị đang thiết lập: <b>' + esc(uCur.ten) + '</b>') : '';
+
+    var h =
+      '<div class="notice" style="margin-bottom:14px"><div>' +
+        '<b>Nguyên tắc phân quyền KPI:</b> Quản trị viên hệ thống mặc định có toàn quyền. ' +
+        'Quyền theo <b>Tài khoản</b> sẽ ghi đè quyền theo <b>Vai trò</b>; phạm vi Đơn vị & Phòng ban vẫn tự động kế thừa từ mục Phân quyền tài khoản gốc.' +
+        (unitNote ? '<div style="margin-top:4px">' + unitNote + '</div>' : '') +
+      '</div></div>';
+
+    if (kp.err) h += '<div class="ext-err" style="margin-bottom:10px">' + esc(kp.err) + '</div>';
+    if (kp.msg) h += '<div class="ext-ok" style="margin-bottom:10px">' + esc(kp.msg) + '</div>';
+
+    h +=
+      '<div class="pq-tabs" role="tablist" style="margin-bottom:14px">' +
+        '<button type="button" role="tab" aria-selected="' + (kp.tab === 'tk') + '" class="' + (kp.tab === 'tk' ? 'on' : '') + '" data-kp-tab="tk">' +
+          '<span class="tx"><b>Tài khoản <i>' + users.length + '</i></b><small>Xem quyền hiệu lực và chỉnh riêng cho từng tài khoản</small></span>' +
+        '</button>' +
+        '<button type="button" role="tab" aria-selected="' + (kp.tab === 'vt') + '" class="' + (kp.tab === 'vt' ? 'on' : '') + '" data-kp-tab="vt">' +
+          '<span class="tx"><b>Vai trò và quyền <i>' + roles.length + '</i></b><small>Thiết lập bộ quyền KPI mặc định cho từng vai trò</small></span>' +
+        '</button>' +
+      '</div>';
+
+    if (kp.tab === 'tk') {
+      if (kp.editUser) {
+        var eu = kp.editUser;
+        var ef = effUserPerms(eu);
+        var chks = defs.map(function (d) {
+          return '<label style="display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--line,#e2e8f0);border-radius:10px;background:var(--card,#fff);cursor:pointer">' +
+            '<input type="checkbox" class="kp-u-chk" data-key="' + esc(d.key) + '"' + (ef.quyen[d.key] ? ' checked' : '') + '>' +
+            '<span style="font-size:13px;font-weight:600">' + esc(d.label) + '</span>' +
+          '</label>';
+        }).join('');
+        h +=
+          '<div class="ext-req" style="margin-bottom:14px;border-color:var(--pri,#2F7D4F)">' +
+            '<div class="ext-req-hd">' +
+              '<div><b>Chỉnh quyền KPI riêng: ' + esc(eu.name || eu.user) + (eu.nv ? ' (' + esc(eu.nv) + ')' : '') + '</b>' +
+              '<div class="ext-req-meta">Vai trò gốc: ' + esc(roleNameMap[eu.role] || eu.role || '–') + ' · ' + (ef.isCustom ? 'Đang dùng thiết lập riêng' : 'Đang kế thừa theo vai trò') + '</div></div>' +
+            '</div>' +
+            '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-top:8px">' + chks + '</div>' +
+            '<div class="ext-acts">' +
+              '<button type="button" class="btn btn-sm" id="kp-u-cancel">Đóng</button>' +
+              (ef.isCustom ? '<button type="button" class="btn btn-sm" id="kp-u-reset">Về theo vai trò</button>' : '') +
+              '<button type="button" class="btn btn-sm btn-primary" id="kp-u-save">Lưu quyền riêng</button>' +
+            '</div>' +
+          '</div>';
+      }
+
+      var qStr = String(kp.q || '').toLowerCase().trim();
+      var filtUsers = users.filter(function (u) {
+        if (!qStr) return true;
+        var hay = ((u.name || '') + ' ' + (u.user || '') + ' ' + (u.nv || '') + ' ' + (roleNameMap[u.role] || u.role || '')).toLowerCase();
+        return hay.indexOf(qStr) >= 0;
+      });
+
+      function userSubLine(u) {
+        var sub = u.nv || u.user || '';
+        if (u.nv && u.user && u.nv !== u.user) sub = u.user + ' · ' + u.nv;
+        return sub ? '<div class="ext-req-meta">' + esc(sub) + '</div>' : '';
+      }
+
+      h +=
+        '<div class="ext-flt" style="margin-bottom:10px">' +
+          '<input id="kp-u-q" placeholder="Tìm tên tài khoản, mã NV, vai trò…" value="' + esc(kp.q || '') + '" style="min-width:260px">' +
+        '</div>' +
+        '<table class="ext-tbl"><thead><tr><th>Tài khoản</th><th>Vai trò</th><th>Quyền KPI hiệu lực</th><th>Nguồn</th><th></th></tr></thead><tbody>' +
+        (filtUsers.map(function (u) {
+          var dispName = u.name || u.user || u.nv;
+          var isSysRole = false;
+          (pq.roles || []).forEach(function (r) { if (r.id === u.role && r.sys) isSysRole = true; });
+          if (isSysRole) {
+            return '<tr><td><b>' + esc(dispName) + '</b>' + userSubLine(u) + '</td>' +
+              '<td>' + esc(roleNameMap[u.role] || u.role) + '</td>' +
+              '<td><span class="tag tag-ok">Toàn quyền KPI</span></td>' +
+              '<td><span class="ext-req-meta">Quản trị hệ thống</span></td><td></td></tr>';
+          }
+          var ef = effUserPerms(u);
+          return '<tr>' +
+            '<td><b>' + esc(dispName) + '</b>' + userSubLine(u) + '</td>' +
+            '<td>' + esc(roleNameMap[u.role] || u.role || '–') + '</td>' +
+            '<td>' + permChips(ef.quyen) + '</td>' +
+            '<td>' + (ef.isCustom ? '<span class="tag tag-warn">Chỉnh riêng</span>' : '<span class="ext-req-meta">Theo vai trò</span>') + '</td>' +
+            '<td><button type="button" class="btn btn-sm" data-kp-uedit="' + esc(u.id) + '">Chỉnh quyền</button></td>' +
+          '</tr>';
+        }).join('') || '<tr><td colspan="5" style="color:var(--muted)">Không có tài khoản nào phù hợp.</td></tr>') +
+        '</tbody></table>';
+    } else {
+      var ths = defs.map(function (d) { return '<th style="text-align:center">' + esc(d.label) + '</th>'; }).join('');
+      var rRows = roles.map(function (r) {
+        var q = savedMap['role:' + r.id] || {};
+        var cells = defs.map(function (d) {
+          return '<td style="text-align:center"><input type="checkbox" class="kp-r-chk" data-rid="' + esc(r.id) + '" data-key="' + esc(d.key) + '"' + (q[d.key] ? ' checked' : '') + '></td>';
+        }).join('');
+        return '<tr><td><b>' + esc(r.ten || r.id) + '</b></td>' + cells +
+          '<td><button type="button" class="btn btn-sm btn-primary kp-r-save" data-rid="' + esc(r.id) + '">Lưu</button></td></tr>';
+      }).join('') || '<tr><td colspan="' + (defs.length + 2) + '">Chưa có vai trò tùy chỉnh nào.</td></tr>';
+
+      h += '<table class="ext-tbl"><thead><tr><th>Vai trò</th>' + ths + '<th></th></tr></thead><tbody>' + rRows + '</tbody></table>';
+    }
+
+    host.innerHTML = h;
+
+    host.querySelectorAll('[data-kp-tab]').forEach(function (b) {
+      b.onclick = function () {
+        kp.tab = b.getAttribute('data-kp-tab');
+        kp.err = ''; kp.msg = '';
+        drawKpiPermSection(host);
+      };
+    });
+
+    var qInp = document.getElementById('kp-u-q');
+    if (qInp) {
+      qInp.oninput = function () {
+        kp.q = qInp.value;
+        drawKpiPermSection(host);
+        var nextQ = document.getElementById('kp-u-q');
+        if (nextQ) { nextQ.focus(); nextQ.setSelectionRange(nextQ.value.length, nextQ.value.length); }
+      };
+    }
+
+    host.querySelectorAll('[data-kp-uedit]').forEach(function (b) {
+      b.onclick = function () {
+        var uid2 = b.getAttribute('data-kp-uedit');
+        for (var i = 0; i < users.length; i++) {
+          if (users[i].id === uid2) { kp.editUser = users[i]; break; }
+        }
+        kp.err = ''; kp.msg = '';
+        drawKpiPermSection(host);
+      };
+    });
+
+    var uCancel = document.getElementById('kp-u-cancel');
+    if (uCancel) uCancel.onclick = function () { kp.editUser = null; drawKpiPermSection(host); };
+
+    var uReset = document.getElementById('kp-u-reset');
+    if (uReset && kp.editUser) {
+      uReset.onclick = function () {
+        api('/api/ext/kpi/perms', {
+          uid: kp.uid, doi_tuong_loai: 'user', doi_tuong_id: kp.editUser.id, reset: true
+        }).then(function (r) {
+          if (!r || !r.ok) { kp.err = (r && r.error) || 'Không đặt lại được.'; kp.msg = ''; drawKpiPermSection(host); return; }
+          kp.err = ''; kp.msg = 'Đã đưa tài khoản ' + kp.editUser.user + ' về quyền mặc định theo vai trò.';
+          kp.editUser = null;
+          renderKpiPermSection(host);
+        });
+      };
+    }
+
+    var uSave = document.getElementById('kp-u-save');
+    if (uSave && kp.editUser) {
+      uSave.onclick = function () {
+        var quyen = {};
+        host.querySelectorAll('.kp-u-chk').forEach(function (c) { quyen[c.getAttribute('data-key')] = !!c.checked; });
+        api('/api/ext/kpi/perms', {
+          uid: kp.uid, doi_tuong_loai: 'user', doi_tuong_id: kp.editUser.id, quyen: quyen
+        }).then(function (r) {
+          if (!r || !r.ok) { kp.err = (r && r.error) || 'Lưu thất bại.'; kp.msg = ''; drawKpiPermSection(host); return; }
+          kp.err = ''; kp.msg = 'Đã lưu quyền KPI riêng cho tài khoản ' + kp.editUser.user + '.';
+          kp.editUser = null;
+          renderKpiPermSection(host);
+        });
+      };
+    }
+
+    host.querySelectorAll('.kp-r-save').forEach(function (btn) {
+      btn.onclick = function () {
+        var rid = btn.getAttribute('data-rid');
+        var quyen = {};
+        host.querySelectorAll('.kp-r-chk[data-rid="' + rid + '"]').forEach(function (c) {
+          quyen[c.getAttribute('data-key')] = !!c.checked;
+        });
+        api('/api/ext/kpi/perms', {
+          uid: kp.uid, doi_tuong_loai: 'role', doi_tuong_id: rid, quyen: quyen
+        }).then(function (r) {
+          if (!r || !r.ok) { kp.err = (r && r.error) || 'Lưu thất bại.'; kp.msg = ''; drawKpiPermSection(host); return; }
+          kp.err = ''; kp.msg = 'Đã lưu quyền KPI cho vai trò ' + (roleNameMap[rid] || rid) + '.';
+          renderKpiPermSection(host);
+        });
+      };
+    });
+  }
+
+  function renderKpiPermSection(host) {
+    var kp = state.kpiPerm;
+    var gUid = globalUnitId();
+    var q = gUid ? ('?uid=' + encodeURIComponent(gUid)) : '';
+    host.innerHTML = '<div class="ext-req-meta">Đang tải phân quyền KPI…</div>';
+    api('/api/ext/kpi/context' + q).then(function (ctx) {
+      kp.ctx = ctx;
+      kp.uid = (ctx && ctx.uid) || gUid || '';
+      if (!ctx || !ctx.ok || !ctx.sys || !kp.uid) {
+        drawKpiPermSection(host);
+        return;
+      }
+      api('/api/ext/kpi/perms?uid=' + encodeURIComponent(kp.uid)).then(function (pr) {
+        kp.items = (pr && pr.ok && pr.items) || [];
+        if (document.getElementById('ext-kpi-perm-sec') && location.hash === '#ext-caidat') {
+          drawKpiPermSection(host);
+        }
+      });
+    });
   }
 
   function ensureExtNav() {
@@ -356,6 +685,7 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
                 return '<tr><td><b>' + esc(c.label || k) + '</b></td><td class="ext-old">' + esc(c.old === '' || c.old == null ? '(trống)' : c.old) + '</td><td class="ext-new">' + esc(c.new === '' || c.new == null ? '(bỏ trống)' : c.new) + '</td></tr>';
               }).join('') +
               '</tbody></table>' +
+              docFilesHtml(ch) +
               (j.can_duyet ? '<div class="ext-acts"><button type="button" class="btn btn-sm" data-ext-tc="' + esc(r.id) + '">Từ chối</button><button type="button" class="btn btn-sm btn-primary" data-ext-dy="' + esc(r.id) + '">Duyệt & áp dụng</button></div>' : '<div class="ext-req-meta" style="margin-top:8px">Tài khoản chỉ có quyền xem, không thể duyệt.</div>') +
               '<div class="ext-msg" style="margin-top:8px"></div>' +
               '</div>';
@@ -569,6 +899,37 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
     }, ms || 2500);
   }
 
+  function decorateKhoModal() {
+    var khB = document.getElementById('khB');
+    if (!khB) return;
+    var grid = khB.querySelector('.kho-grid');
+    if (!grid || grid.getAttribute('data-ext-hl')) return;
+    var ma = state.lastKhoMa || '';
+    if (!ma) return;
+    grid.setAttribute('data-ext-hl', '1');
+    api('/api/ext/hs-kho-status?ma=' + encodeURIComponent(ma)).then(function (j) {
+      if (!j || !j.ok || !j.map) return;
+      var cards = khB.querySelectorAll('.kf[data-f]');
+      cards.forEach(function (card) {
+        var fid = card.getAttribute('data-f');
+        if (!(fid in j.map)) return;
+        var b = card.querySelector('.kf-b');
+        if (!b || b.querySelector('.ext-hl-tag')) return;
+        var isActive = j.map[fid] === 1;
+        var tag = document.createElement('div');
+        tag.className = 'ext-hl-tag';
+        tag.style.margin = '2px 0';
+        tag.innerHTML = isActive
+          ? '<span class="ext-pill ext-p-duyet">Đang hiệu lực</span>'
+          : '<span class="ext-pill ext-p-huy">Bản cũ</span>';
+        var acts = b.querySelector('.kf-a');
+        if (acts) b.insertBefore(tag, acts);
+        else b.appendChild(tag);
+        if (!isActive) card.style.opacity = '0.72';
+      });
+    });
+  }
+
   function init() {
     updateBrandVer();
     ensureExtNav();
@@ -579,13 +940,38 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
       }).observe(navEl, { childList: true });
     }
     window.addEventListener('hashchange', function () {
-      if (location.hash === '#ext-caidat') setTimeout(renderExtSettingsPage, 0);
+      document.addEventListener('click', function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest('[data-act="kho"]') : null;
+      if (btn) state.lastKhoMa = btn.getAttribute('data-id') || '';
+    }, true);
+    if (document.body && window.MutationObserver) {
+      new MutationObserver(function () {
+        if (document.getElementById('khB')) decorateKhoModal();
+      }).observe(document.body, { childList: true, subtree: true });
+    }
+    if (location.hash === '#ext-caidat') setTimeout(renderExtSettingsPage, 0);
       else ensureExtNav();
     });
     document.addEventListener('change', function (e) {
       var t = e.target;
       if (t && t.tagName === 'INPUT' && t.type === 'file') scheduleLargeSync(2500);
+      if (t && t.id === 'unitSel' && location.hash === '#ext-caidat') {
+        state.kpiPerm.editUser = null;
+        state.kpiPerm.msg = '';
+        state.kpiPerm.err = '';
+        var kpSec = document.getElementById('ext-kpi-perm-sec');
+        if (kpSec) renderKpiPermSection(kpSec);
+      }
     }, true);
+    document.addEventListener('click', function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest('[data-act="kho"]') : null;
+      if (btn) state.lastKhoMa = btn.getAttribute('data-id') || '';
+    }, true);
+    if (document.body && window.MutationObserver) {
+      new MutationObserver(function () {
+        if (document.getElementById('khB')) decorateKhoModal();
+      }).observe(document.body, { childList: true, subtree: true });
+    }
     if (location.hash === '#ext-caidat') setTimeout(renderExtSettingsPage, 0);
     if (!document.querySelector('.top-tools')) return;
     refreshCount();

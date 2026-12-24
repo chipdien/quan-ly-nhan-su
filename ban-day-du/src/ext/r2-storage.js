@@ -111,6 +111,9 @@ export async function handleR2Routes(req, env, url, helpers) {
     if (auth.err) return auth.err;
     const body = await req.json().catch(() => ({}));
     const id = String(body.id || '').slice(0, 80);
+    if (p === '/api/sync/kho-file' && id.startsWith('extdoc_')) {
+      return helpers.json({ ok: true, skipped: 1 });
+    }
     const ma = String(body.ma || '').toUpperCase();
     const data = String(body.data || '');
     if (!id || !MA_RE.test(ma) || !data) return helpers.json({ ok: false, loi: 'Thiếu dữ liệu file' }, 400);
@@ -128,7 +131,7 @@ export async function handleR2Routes(req, env, url, helpers) {
     await helpers.ensureSchema(db);
     const auth = await checkSyncOrQt(db, req, helpers, false);
     if (auth.err) return auth.err;
-    const rows = (await db.prepare('SELECT id FROM kho_file WHERE size IS NULL OR size <= 1200000').all()).results || [];
+    const rows = (await db.prepare("SELECT id FROM kho_file WHERE (size IS NULL OR size <= 1200000) AND id NOT LIKE 'extdoc_%'").all()).results || [];
     return helpers.json({ ok: true, ids: rows.map(x => x.id) });
   }
 
@@ -147,7 +150,8 @@ export async function handleR2Routes(req, env, url, helpers) {
     const auth = await checkSyncOrQt(db, req, helpers, true);
     if (auth.err) return auth.err;
     const body = await req.json().catch(() => ({}));
-    const ids = (Array.isArray(body.ids) ? body.ids : []).slice(0, 500).map(String);
+    const rawIds = (Array.isArray(body.ids) ? body.ids : []).slice(0, 500).map(String);
+    const ids = p === '/api/sync/kho-xoa' ? rawIds.filter(id => !id.startsWith('extdoc_')) : rawIds;
     if (ids.length) {
       await r2.delete(ids.map(id => 'kho/' + id));
       for (let i = 0; i < ids.length; i += 50) {
@@ -444,8 +448,8 @@ export async function handleR2Routes(req, env, url, helpers) {
     return null;
   }
 
-  // 8. Admin R2 Status & Migration APIs: /api/ext/r2-status, /api/ext/r2-migrate
-  if (p === '/api/ext/r2-status' || p === '/api/ext/r2-migrate') {
+  // 8. Admin R2 Status, Backup & Migration APIs
+  if (p === '/api/ext/r2-status' || p === '/api/ext/r2-migrate' || p === '/api/ext/r2-backup' || p === '/api/ext/r2-backups' || p === '/api/ext/r2-backup-dl') {
     await helpers.ensureSchema(db);
     const U = await helpers.qtUser(db, req);
     if (!U) return helpers.bad('Phiên đăng nhập quản trị đã hết.', 401);
@@ -467,25 +471,165 @@ export async function handleR2Routes(req, env, url, helpers) {
       const stats = await collectR2Stats(db, r2);
       return helpers.json({ ok: true, ...res, stats });
     }
+    if (p === '/api/ext/r2-backup' && req.method === 'POST') {
+      const res = await backupD1ToR2(db, r2, U.user || U.nv || 'admin');
+      await helpers.qtLog(db, U, 'sao lưu CSDL lên R2', res.key, `${res.table_count} bảng, ${res.total_rows} dòng (~${Math.round(res.size / 1024)} KB)`);
+      return helpers.json({ ok: true, ...res });
+    }
+    if (p === '/api/ext/r2-backups' && req.method === 'GET') {
+      const items = await listR2Backups(r2);
+      return helpers.json({ ok: true, items });
+    }
+    if (p === '/api/ext/r2-backup-dl' && req.method === 'GET') {
+      const key = String(url.searchParams.get('key') || '');
+      if (!/^backups\/[A-Za-z0-9._-]+$/.test(key)) return helpers.bad('Tên file sao lưu không hợp lệ.', 400);
+      const obj = await r2.get(key);
+      if (!obj) return helpers.bad('Không tìm thấy bản sao lưu trên R2.', 404);
+      const fname = key.slice('backups/'.length);
+      return new Response(obj.body, {
+        headers: r2StreamHeaders('application/json; charset=utf-8', {
+          'content-disposition': `attachment; filename="${fname}"`,
+          'cache-control': 'no-store'
+        })
+      });
+    }
     return helpers.bad('Phương thức không hợp lệ.', 405);
   }
 
   return null;
 }
 
-// Also handle /api/ext/r2-status when env.R2 is NOT bound so the admin UI can show a clear setup message
+// Also handle /api/ext/r2-* when env.R2 is NOT bound so the admin UI can show a clear setup message
 export async function handleR2StatusNoBinding(req, env, url, helpers) {
-  if (url.pathname !== '/api/ext/r2-status' && url.pathname !== '/api/ext/r2-migrate') return null;
+  const p = url.pathname;
+  if (p !== '/api/ext/r2-status' && p !== '/api/ext/r2-migrate' && p !== '/api/ext/r2-backup' && p !== '/api/ext/r2-backups' && p !== '/api/ext/r2-backup-dl') return null;
   await helpers.ensureSchema(env.DB);
   const U = await helpers.qtUser(env.DB, req);
   if (!U) return helpers.bad('Phiên đăng nhập quản trị đã hết.', 401);
   const QS = await helpers.qtScope(env.DB, U);
   if (!QS.sys) return helpers.bad('Chỉ Quản trị hệ thống mới được thao tác lưu trữ R2.', 403);
-  if (url.pathname === '/api/ext/r2-status') {
+  if (p === '/api/ext/r2-status') {
     const stats = await collectR2Stats(env.DB);
     return helpers.json({ ok: true, r2_enabled: false, stats });
   }
+  if (p === '/api/ext/r2-backups') {
+    return helpers.json({ ok: true, items: [] });
+  }
   return helpers.bad('Chưa gắn binding R2 (env.R2) trên máy chủ.', 400);
+}
+
+// Protect employee-submitted extdoc_* files from desktop kho-xoa sync even when R2 is not bound
+export async function protectNoR2KhoSync(req, env, url, helpers) {
+  if (hasR2(env) || helpers.isDemo(env, url)) return null;
+  const p = url.pathname;
+  if (p !== '/api/sync/kho-ids' && p !== '/api/sync/kho-xoa' && p !== '/api/sync/kho-file') return null;
+  const db = env.DB;
+  if (p === '/api/sync/kho-file' && req.method === 'POST') {
+    const body = await req.clone().json().catch(() => ({}));
+    if (!String(body.id || '').startsWith('extdoc_')) return null;
+    await helpers.ensureSchema(db);
+    const auth = await checkSyncOrQt(db, req, helpers, true);
+    if (auth.err) return auth.err;
+    return helpers.json({ ok: true, skipped: 1 });
+  }
+  await helpers.ensureSchema(db);
+  if (p === '/api/sync/kho-ids' && req.method === 'GET') {
+    const auth = await checkSyncOrQt(db, req, helpers, false);
+    if (auth.err) return auth.err;
+    const rows = (await db.prepare("SELECT id FROM kho_file WHERE id NOT LIKE 'extdoc_%'").all()).results || [];
+    return helpers.json({ ok: true, ids: rows.map(x => x.id) });
+  }
+  if (p === '/api/sync/kho-xoa' && req.method === 'POST') {
+    const auth = await checkSyncOrQt(db, req, helpers, true);
+    if (auth.err) return auth.err;
+    const body = await req.json().catch(() => ({}));
+    const ids = (Array.isArray(body.ids) ? body.ids : []).slice(0, 500).map(String).filter(id => !id.startsWith('extdoc_'));
+    for (let i = 0; i < ids.length; i += 50) {
+      await db.batch(ids.slice(i, i + 50).map(id => db.prepare('DELETE FROM kho_file WHERE id = ?').bind(id)));
+    }
+    return helpers.json({ ok: true, n: ids.length });
+  }
+  return null;
+}
+
+export async function backupD1ToR2(db, r2, actor) {
+  const tblRows = (await db.prepare(
+    "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name"
+  ).all()).results || [];
+
+  const schema = {};
+  const data = {};
+  let totalRows = 0;
+
+  for (const t of tblRows) {
+    const name = String(t.name || '');
+    if (!name) continue;
+    schema[name] = t.sql || '';
+    const safeIdent = '"' + name.replace(/"/g, '""') + '"';
+    const rows = (await db.prepare(`SELECT * FROM ${safeIdent}`).all()).results || [];
+    data[name] = rows.map(row => {
+      const out = {};
+      for (const k of Object.keys(row)) {
+        const v = row[k];
+        if (v instanceof Uint8Array || v instanceof ArrayBuffer) {
+          out[k] = { __b64__: bytesToB64(v) };
+        } else {
+          out[k] = v;
+        }
+      }
+      return out;
+    });
+    totalRows += rows.length;
+  }
+
+  const nowMs = Date.now();
+  const vn = new Date(nowMs + 7 * 3600e3);
+  const pad = n => String(n).padStart(2, '0');
+  const stamp = `${vn.getUTCFullYear()}${pad(vn.getUTCMonth() + 1)}${pad(vn.getUTCDate())}_${pad(vn.getUTCHours())}${pad(vn.getUTCMinutes())}${pad(vn.getUTCSeconds())}`;
+  const key = `backups/d1_backup_${stamp}.json`;
+
+  const payload = JSON.stringify({
+    format: 'vn-ns-d1-backup-v1',
+    created_at: nowMs,
+    actor: String(actor || ''),
+    table_count: Object.keys(data).length,
+    total_rows: totalRows,
+    schema,
+    data
+  });
+  const bytes = new TextEncoder().encode(payload);
+  await r2.put(key, bytes, {
+    httpMetadata: { contentType: 'application/json; charset=utf-8' },
+    customMetadata: {
+      actor: String(actor || ''),
+      table_count: String(Object.keys(data).length),
+      total_rows: String(totalRows)
+    }
+  });
+
+  return {
+    key,
+    size: bytes.byteLength,
+    table_count: Object.keys(data).length,
+    total_rows: totalRows,
+    created_at: nowMs
+  };
+}
+
+async function listR2Backups(r2) {
+  if (!r2 || typeof r2.list !== 'function') return [];
+  const res = await r2.list({ prefix: 'backups/', limit: 50 });
+  const objs = (res && res.objects) || [];
+  return objs
+    .slice()
+    .sort((a, b) => new Date(b.uploaded || 0).getTime() - new Date(a.uploaded || 0).getTime())
+    .slice(0, 20)
+    .map(o => ({
+      key: o.key,
+      name: String(o.key || '').replace(/^backups\//, ''),
+      size: Number(o.size) || 0,
+      uploaded: o.uploaded ? new Date(o.uploaded).getTime() : 0
+    }));
 }
 
 async function r2PrefixBytes(r2, prefix) {
