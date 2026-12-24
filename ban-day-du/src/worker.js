@@ -2342,7 +2342,7 @@ export default {
         const o = url.origin;
         html = html.replace('<title>Chấm công</title>', '<title>' + og.t + '</title>\n<meta name="description" content="' + og.d + '">\n<meta property="og:type" content="website">\n<meta property="og:site_name" content="Quản trị tử tế">\n<meta property="og:title" content="' + og.t + '">\n<meta property="og:description" content="' + og.d + '">\n<meta property="og:url" content="' + o + og.u + '">\n<meta property="og:image" content="' + o + og.i + '?v=0811">\n<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n<meta property="og:locale" content="vi_VN">\n<meta name="twitter:card" content="summary_large_image">');
       }
-      if (route === 'nv') html = extInjectBodyEnd(html, '<script src="/ext/app.js" defer></script>\n');
+      if (route === 'nv' || route === 'tram') html = extInjectBodyEnd(html, '<script src="/ext/app.js" defer></script>\n');
       return withMay(new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...SEC } }));
     } catch (e) {
       return json({ ok: false, loi: 'Lỗi máy chủ: ' + (e && e.message || e) }, 500);
