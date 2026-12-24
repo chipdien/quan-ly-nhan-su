@@ -50,7 +50,7 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
   ].join('\n');
   document.head.appendChild(style);
 
-  var state = { tab: 'cho', q: '', act: '', showSens: false, count: 0, allowed: false, approvedAny: false, ver: '', r2Busy: false, r2Stop: false, r2Log: [], r2BackupBusy: false, r2BackupMsg: '', r2BackupErr: '', r2Backups: null, largeSyncBusy: false, largeTimer: null, kpiPerm: { tab: 'tk', q: '', uid: '', ctx: null, items: [], editUser: null, msg: '', err: '' } };
+  var state = { tab: 'cho', q: '', act: '', showSens: false, count: 0, allowed: false, approvedAny: false, ver: '', r2Busy: false, r2Stop: false, r2Log: [], r2BackupBusy: false, r2BackupMsg: '', r2BackupErr: '', r2Backups: null, largeSyncBusy: false, largeTimer: null, kpiPerm: { tab: 'tk', q: '', uid: '', ctx: null, items: [], editUser: null, msg: '', err: '' }, tramPin: { list: null, lastPin: null, msg: '', err: '', busy: false } };
 
   function updateBrandVer() {
     var v = (window.QTT_SV && window.QTT_SV.ext_v) || state.ver;
@@ -353,14 +353,120 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
     var br = document.getElementById('brName');
     document.title = 'Cài đặt mở rộng · ' + ((br && br.textContent) || 'Quản lý nhân sự');
 
-    pg.innerHTML = '<div class="page-head"><div><h1>Cài đặt mở rộng</h1><p>Các thiết lập bổ sung của hệ thống (lưu trữ Cloudflare R2, phân quyền KPI và các cấu hình mở rộng khác).</p></div></div>' +
+    pg.innerHTML = '<div class="page-head"><div><h1>Cài đặt mở rộng</h1><p>Các thiết lập bổ sung của hệ thống (lưu trữ Cloudflare R2, phân quyền KPI và mã PIN kích hoạt máy trạm).</p></div></div>' +
       '<div class="card card-pad ext-sec"><h2 style="margin:0 0 8px;font-size:18px">Lưu trữ file trên Cloudflare R2</h2><div id="ext-r2-sec"></div></div>' +
+      '<div class="card card-pad ext-sec"><h2 style="margin:0 0 8px;font-size:18px">Mã PIN kích hoạt máy trạm (/tram)</h2><div id="ext-tram-pin-sec"></div></div>' +
       '<div class="card card-pad ext-sec"><h2 style="margin:0 0 8px;font-size:18px">Phân quyền quản lý KPI</h2><div id="ext-kpi-perm-sec"></div></div>';
     var sec = document.getElementById('ext-r2-sec');
     if (sec) renderR2Section(sec);
+    var tpSec = document.getElementById('ext-tram-pin-sec');
+    if (tpSec) renderTramPinSection(tpSec);
     var kpSec = document.getElementById('ext-kpi-perm-sec');
     if (kpSec) renderKpiPermSection(kpSec);
     window.scrollTo(0, 0);
+  }
+
+  function renderTramPinSection(host) {
+    var tp = state.tramPin;
+    function draw() {
+      var now = Date.now();
+      var h = '<p class="ext-req-meta" style="margin-top:0">Tạo mã PIN 6 số dùng <b>1 lần duy nhất</b> để nhân viên tại chi nhánh tự kích hoạt màn hình Mã QR chấm công tại <code>/tram</code> mà không cần mật khẩu quản trị.</p>';
+      h += '<div class="ext-flt" style="margin-bottom:12px">' +
+        '<input id="tp-cn" placeholder="Tên chi nhánh / địa điểm (VD: CN Cầu Giấy)" style="min-width:240px">' +
+        '<select id="tp-ttl">' +
+          '<option value="1">Hiệu lực 1 giờ</option>' +
+          '<option value="4">Hiệu lực 4 giờ</option>' +
+          '<option value="24" selected>Hiệu lực 24 giờ</option>' +
+          '<option value="168">Hiệu lực 7 ngày</option>' +
+        '</select>' +
+        '<button type="button" class="btn btn-primary" id="tp-create"' + (tp.busy ? ' disabled' : '') + '>' + (tp.busy ? 'Đang tạo…' : 'Tạo mã PIN 1 lần') + '</button>' +
+      '</div>';
+
+      if (tp.err) h += '<div class="ext-err" style="margin-bottom:10px">' + esc(tp.err) + '</div>';
+      if (tp.lastPin) {
+        h += '<div class="ext-ok" style="margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">' +
+          '<div>Mã PIN kích hoạt 1 lần' + (tp.lastPin.chi_nhanh ? ' (' + esc(tp.lastPin.chi_nhanh) + ')' : '') + ': <b style="font-size:20px;letter-spacing:3px;margin:0 6px">' + esc(tp.lastPin.pin) + '</b>' +
+          '<div style="font-size:12px;opacity:.85">Hết hạn lúc: ' + esc(fmtTs(tp.lastPin.het_han_at)) + ' · Chỉ hiện 1 lần, hãy copy gửi ngay cho chi nhánh.</div></div>' +
+          '<button type="button" class="btn btn-sm" id="tp-copy">Copy mã & hướng dẫn</button>' +
+        '</div>';
+      } else if (tp.msg) {
+        h += '<div class="ext-ok" style="margin-bottom:10px">' + esc(tp.msg) + '</div>';
+      }
+
+      if (tp.list && tp.list.length) {
+        h += '<table class="ext-tbl"><thead><tr><th>Chi nhánh / Địa điểm</th><th>Mã</th><th>Người tạo</th><th>Hết hạn</th><th>Trạng thái</th><th></th></tr></thead><tbody>' +
+          tp.list.map(function (it) {
+            var stHtml = '';
+            if (it.dung_at) stHtml = '<span class="ext-pill ext-p-duyet">Đã dùng (' + esc(fmtTs(it.dung_at)) + ')</span>';
+            else if (it.het_han_at <= now) stHtml = '<span class="ext-pill ext-p-huy">Hết hạn</span>';
+            else stHtml = '<span class="ext-pill ext-p-cho">Chờ dùng</span>';
+            var canRev = !it.dung_at && it.het_han_at > now;
+            return '<tr>' +
+              '<td><b>' + esc(it.chi_nhanh || '–') + '</b></td>' +
+              '<td><code>' + esc(it.pin_hint) + '</code></td>' +
+              '<td>' + esc(it.tao_boi) + '</td>' +
+              '<td>' + esc(fmtTs(it.het_han_at)) + '</td>' +
+              '<td>' + stHtml + '</td>' +
+              '<td>' + (canRev ? '<button type="button" class="btn btn-sm" data-tp-rev="' + esc(it.id) + '">Hủy</button>' : '') + '</td>' +
+            '</tr>';
+          }).join('') +
+          '</tbody></table>';
+      } else if (tp.list) {
+        h += '<div class="ext-req-meta">Chưa có mã PIN kích hoạt trạm nào được tạo.</div>';
+      }
+
+      host.innerHTML = h;
+
+      var cr = document.getElementById('tp-create');
+      if (cr) {
+        cr.onclick = function () {
+          tp.busy = true; tp.err = ''; tp.msg = '';
+          var cn = document.getElementById('tp-cn');
+          var ttl = document.getElementById('tp-ttl');
+          draw();
+          api('/api/ext/tram-pin/create', {
+            chi_nhanh: cn ? cn.value : '',
+            ttl_hours: ttl ? Number(ttl.value || 24) : 24
+          }).then(function (r) {
+            tp.busy = false;
+            if (!r || !r.ok) { tp.err = (r && (r.error || r.loi)) || 'Không tạo được mã PIN.'; draw(); return; }
+            tp.lastPin = r;
+            renderTramPinSection(host);
+          }).catch(function () { tp.busy = false; tp.err = 'Lỗi kết nối.'; draw(); });
+        };
+      }
+      var cp = document.getElementById('tp-copy');
+      if (cp && tp.lastPin) {
+        cp.onclick = function () {
+          var txt = 'Truy cập ' + location.origin + '/tram và nhập mã PIN kích hoạt 1 lần: ' + tp.lastPin.pin + (tp.lastPin.chi_nhanh ? ' (' + tp.lastPin.chi_nhanh + ')' : '');
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(txt).then(function () { cp.textContent = 'Đã copy!'; });
+          } else {
+            prompt('Copy hướng dẫn:', txt);
+          }
+        };
+      }
+      host.querySelectorAll('[data-tp-rev]').forEach(function (b) {
+        b.onclick = function () {
+          api('/api/ext/tram-pin/revoke', { id: b.getAttribute('data-tp-rev') }).then(function () {
+            tp.lastPin = null;
+            tp.msg = 'Đã hủy mã PIN.';
+            renderTramPinSection(host);
+          });
+        };
+      });
+    }
+
+    if (tp.list === null) host.innerHTML = '<div class="ext-req-meta">Đang tải danh sách mã PIN…</div>';
+    api('/api/ext/tram-pins').then(function (r) {
+      if (!document.getElementById('ext-tram-pin-sec') || location.hash !== '#ext-caidat') return;
+      if (!r || !r.ok) {
+        host.innerHTML = '<div class="ext-req-meta">' + esc((r && (r.error || r.loi)) || 'Chỉ quản trị viên mới quản lý được mã PIN máy trạm.') + '</div>';
+        return;
+      }
+      tp.list = r.items || [];
+      draw();
+    });
   }
 
   function globalUnitId() {

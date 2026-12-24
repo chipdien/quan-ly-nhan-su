@@ -4,6 +4,7 @@ import { EXT_ADMIN_JS } from './hs-admin.js';
 import { EXT_KPI_ADMIN_JS } from './kpi-admin.js';
 import { handleR2Routes, handleR2StatusNoBinding, protectNoR2KhoSync, hasR2, b64ToBytes, bytesToB64 } from './r2-storage.js';
 import { kpiEnsureSchema, kpiFetch } from './kpi-worker.js';
+import { tramEnsureSchema, tramPinFetch } from './tram-pin.js';
 
 export const EXT_REV = 5;
 export function extFormatVer(baseVer) {
@@ -170,6 +171,12 @@ export async function extEnsureSchema(db) {
       await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '5') ON CONFLICT(k) DO UPDATE SET v = '5'").run();
     } catch { }
   }
+  if (sv < 6) {
+    await tramEnsureSchema(db);
+    try {
+      await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '6') ON CONFLICT(k) DO UPDATE SET v = '6'").run();
+    } catch { }
+  }
 }
 
 export function extInjectBodyEnd(html, tag) {
@@ -301,6 +308,9 @@ async function findEmployeeUnit(db, ma, uidHint, helpers) {
   }
   const kpiRes = await kpiFetch(req, env, url, helpers);
   if (kpiRes) return kpiRes;
+
+  const tramRes = await tramPinFetch(req, env, url, helpers);
+  if (tramRes) return tramRes;
 
   return null;
 }
@@ -1356,6 +1366,9 @@ export async function extFetch(req, env, url, helpers) {
 
   const kpiRes = await kpiFetch(req, env, url, helpers);
   if (kpiRes) return kpiRes;
+
+  const tramRes = await tramPinFetch(req, env, url, helpers);
+  if (tramRes) return tramRes;
 
   return null;
 }

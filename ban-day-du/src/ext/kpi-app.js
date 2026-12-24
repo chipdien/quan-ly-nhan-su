@@ -227,15 +227,66 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
     hsBtn.parentNode.insertBefore(btn, hsBtn.nextSibling);
   }
 
+  function ensureTramPinBox() {
+    if (location.pathname.replace(/\/+$/, '') !== '/tram') return;
+    var pinEl = document.getElementById('pin');
+    var goEl = document.getElementById('go');
+    if (!pinEl || !goEl) return;
+    var card = pinEl.closest ? pinEl.closest('.card') : null;
+    if (!card || !card.parentNode) return;
+    if (document.getElementById('ext-tram-pin-box')) return;
+
+    var box = document.createElement('div');
+    box.id = 'ext-tram-pin-box';
+    box.className = 'card';
+    box.style.marginTop = '12px';
+    box.innerHTML =
+      '<h2 style="font-size:18px;margin:0 0 6px">Kích hoạt bằng mã PIN 1 lần</h2>' +
+      '<p class="muted" style="margin:0 0 10px">Nếu không có mật khẩu quản trị, hãy nhập mã PIN 6 số dùng 1 lần do quản trị viên cấp cho chi nhánh.</p>' +
+      '<label class="lbl" for="ext-tpin">Mã PIN 1 lần (6 số)</label>' +
+      '<input id="ext-tpin" type="text" inputmode="numeric" maxlength="8" autocomplete="one-time-code" placeholder="VD: 482910">' +
+      '<div style="margin-top:12px"><button type="button" class="btn pri full" id="ext-tpin-go">Kích hoạt bằng PIN 1 lần</button></div>' +
+      '<div id="ext-tpin-out"></div>';
+    card.parentNode.insertBefore(box, card.nextSibling);
+
+    var btn = document.getElementById('ext-tpin-go');
+    var inp = document.getElementById('ext-tpin');
+    var out = document.getElementById('ext-tpin-out');
+    if (btn && inp) {
+      btn.onclick = function () {
+        var val = String(inp.value || '').replace(/\s+/g, '');
+        if (!val) { if (out) out.innerHTML = '<div class="msg err">Vui lòng nhập mã PIN 1 lần.</div>'; return; }
+        btn.disabled = true;
+        if (out) out.innerHTML = '';
+        api('/api/ext/tram-pin/activate', { pin: val }).then(function (r) {
+          btn.disabled = false;
+          if (!r || !r.ok) {
+            if (out) out.innerHTML = '<div class="msg err">' + esc((r && (r.error || r.loi)) || 'Mã PIN không hợp lệ.') + '</div>';
+            return;
+          }
+          if (typeof window.tramBoot === 'function') window.tramBoot();
+          else location.reload();
+        }).catch(function () {
+          btn.disabled = false;
+          if (out) out.innerHTML = '<div class="msg err">Lỗi kết nối máy chủ.</div>';
+        });
+      };
+    }
+  }
+
   var appEl = document.getElementById('app');
   if (appEl && window.MutationObserver) {
     new MutationObserver(function (mutations) {
       var internalOnly = mutations && mutations.length && mutations.every(function (m) {
         var t = m.target;
-        return t && t.nodeType === 1 && t.closest && (t.closest('#ext-kpi-menu-btn') || t.closest('#ext-hs-box') || t.closest('#ext-hs-hist-box'));
+        return t && t.nodeType === 1 && t.closest && (t.closest('#ext-kpi-menu-btn') || t.closest('#ext-tram-pin-box') || t.closest('#ext-hs-box') || t.closest('#ext-hs-hist-box'));
       });
-      if (!internalOnly) ensureMenuBtn();
+      if (!internalOnly) {
+        ensureMenuBtn();
+        ensureTramPinBox();
+      }
     }).observe(appEl, { childList: true, subtree: true });
     ensureMenuBtn();
+    ensureTramPinBox();
   }
 })();`;
