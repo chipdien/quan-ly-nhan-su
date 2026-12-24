@@ -738,6 +738,12 @@ export async function kpiFetch(req, env, url, helpers) {
     const doiTuongId = cleanStr(body.doi_tuong_id, 80);
     if (!uid || !loai || !doiTuongId) return bad('Thiếu uid, loại đối tượng hoặc mã đối tượng.');
 
+    if (body.reset) {
+      await db.prepare('DELETE FROM ext_kpi_perm WHERE uid = ? AND doi_tuong_loai = ? AND doi_tuong_id = ?').bind(uid, loai, doiTuongId).run();
+      await kpiWriteLog(db, uid, 'xóa ghi đè phân quyền KPI', `${loai}:${doiTuongId}`, actor);
+      return json({ ok: true, reset: true });
+    }
+
     const cleanQuyen = {};
     const qIn = body.quyen && typeof body.quyen === 'object' ? body.quyen : {};
     KPI_PERM_KEYS.forEach(k => { cleanQuyen[k.key] = !!qIn[k.key]; });

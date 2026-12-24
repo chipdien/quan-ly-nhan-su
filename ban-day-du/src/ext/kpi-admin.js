@@ -246,11 +246,6 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
         st.report = (r && r.ok) ? r : null;
       });
     }
-    if (st.tab === 'perm' && st.ctx && st.ctx.sys) {
-      return api('/api/ext/kpi/perms?uid=' + uid).then(function (r) {
-        if (r && r.ok) st.perms = r.items || [];
-      });
-    }
     return Promise.resolve();
   }
 
@@ -307,9 +302,6 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     if (canPerm('kpi_baocao')) {
       tabs.push({ id: 'baocao', label: 'Báo cáo & Xuất CSV' });
     }
-    if (st.ctx.sys) {
-      tabs.push({ id: 'perm', label: 'Phân quyền KPI' });
-    }
     if (tabs.length && !tabs.some(function (t) { return t.id === st.tab; })) {
       st.tab = tabs[0].id;
     }
@@ -347,7 +339,6 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     else if (st.tab === 'kho') renderKhoTab(bd);
     else if (st.tab === 'quytac') renderQuyTacTab(bd);
     else if (st.tab === 'template') renderTemplateTab(bd);
-    else if (st.tab === 'perm') renderPermTab(bd);
   }
 
   // ---------- TAB 1: KHO TIEU CHI ----------
