@@ -30,6 +30,11 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
     });
   }
 
+  function fmtVnd(n) {
+    var x = Math.round(Number(n) || 0);
+    return x.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' đ';
+  }
+
   function api(url, body) {
     var opt = { method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', headers: {} };
     if (body !== undefined) {
@@ -133,6 +138,13 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
 
       var adjVal = Number(ph.diem_dieu_chinh || 0);
       var adjTxt = adjVal ? (' · Điều chỉnh: <b>' + (adjVal > 0 ? '+' : '') + esc(adjVal) + '%</b>' + (ph.ly_do_dieu_chinh ? ' (' + esc(ph.ly_do_dieu_chinh) + ')' : '')) : '';
+      var hsEff = ph.luong_hs_override != null ? Number(ph.luong_hs_override) : (Number(ph.luong_hs_muc_tieu) || 0);
+      var congTxt = (ph.nhan_ty_le_cong && ph.he_so_cong != null && Number(ph.he_so_cong) !== 1)
+        ? (' · Công: <b>' + esc(Math.round(Number(ph.he_so_cong) * 10000) / 100) + '%</b>')
+        : '';
+      var moneyTxt = hsEff > 0
+        ? ('<div style="margin-top:6px;font-size:13px">Lương HS mục tiêu: <b>' + esc(fmtVnd(hsEff)) + '</b>' + congTxt + ' · Tiền thưởng KPI: <b style="color:var(--m,#2F7D4F)">' + esc(fmtVnd(ph.tien_thuong || 0)) + '</b></div>')
+        : '';
 
       bodyHtml +=
         '<div class="ext-km-card">' +
@@ -140,6 +152,7 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
             '<div><b>Tháng ' + esc(ph.thang) + '</b> · ' + esc(stLabel(ph.trang_thai)) + '</div>' +
             '<div>Điểm KPI: <b>' + esc(ph.diem_chot) + '%</b>' + adjTxt + ' · Hạng <b>' + esc(ph.xep_loai || '–') + '</b> · Thưởng <b>' + esc(ph.ti_le_thuong) + '%</b></div>' +
           '</div>' +
+          moneyTxt +
           (ph.nhan_xet_ql ? '<div style="margin-top:8px;font-size:13px"><b>Nhận xét quản lý:</b> ' + esc(ph.nhan_xet_ql) + '</div>' : '') +
         '</div>' +
         itemsHtml +
