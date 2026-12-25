@@ -74,7 +74,10 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     o.headers = headers;
     o.credentials = 'same-origin';
     return fetch(path, o).then(function (r) {
-      return r.json().catch(function () { return { ok: false, error: 'Lỗi phản hồi JSON (' + r.status + ')' }; });
+      return r.json().then(function (d) {
+        if (d && !d.error && d.loi) d.error = d.loi;
+        return d;
+      }).catch(function () { return { ok: false, error: 'Lỗi phản hồi JSON (' + r.status + ')' }; });
     });
   }
 

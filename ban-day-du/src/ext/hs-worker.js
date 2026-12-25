@@ -6,7 +6,7 @@ import { handleR2Routes, handleR2StatusNoBinding, protectNoR2KhoSync, hasR2, b64
 import { kpiEnsureSchema, kpiFetch } from './kpi-worker.js';
 import { tramEnsureSchema, tramPinFetch } from './tram-pin.js';
 
-export const EXT_REV = 8;
+export const EXT_REV = 9;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }
@@ -175,6 +175,12 @@ export async function extEnsureSchema(db) {
     await tramEnsureSchema(db);
     try {
       await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '6') ON CONFLICT(k) DO UPDATE SET v = '6'").run();
+    } catch { }
+  }
+  if (sv < 7) {
+    await kpiEnsureSchema(db);
+    try {
+      await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '7') ON CONFLICT(k) DO UPDATE SET v = '7'").run();
     } catch { }
   }
 }
