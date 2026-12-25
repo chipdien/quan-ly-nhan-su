@@ -6,7 +6,7 @@ import { handleR2Routes, handleR2StatusNoBinding, protectNoR2KhoSync, hasR2, b64
 import { kpiEnsureSchema, kpiFetch } from './kpi-worker.js';
 import { tramEnsureSchema, tramPinFetch } from './tram-pin.js';
 
-export const EXT_REV = 12;
+export const EXT_REV = 13;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }

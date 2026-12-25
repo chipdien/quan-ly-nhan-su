@@ -933,7 +933,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
         '<span style="width:62px">ĐVT</span>' +
         '<span style="width:90px">Trọng số %</span>' +
         '<span style="width:110px">Trần riêng %</span>' +
-        '<span style="width:125px">Chỉ tiêu mặc định</span>' +
+        '<span style="width:125px">Mục tiêu mặc định</span>' +
       '</div>';
       var itemsHtml = (e.tieu_chi || []).map(function (tc, idx) {
         sumW += Number(tc.trong_so || 0);
@@ -1329,7 +1329,8 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
         '</div>' +
         tplSwitchHtml +
         (gp.nhan_xet_nv ? '<p style="font-size:13px;margin:6px 0"><b>Nhân viên tự nhận xét:</b> ' + esc(gp.nhan_xet_nv) + '</p>' : '') +
-        '<table class="ext-tbl"><thead><tr><th>Tiêu chí</th><th>Trọng số</th><th>Chỉ tiêu NV</th><th>NV tự chấm</th><th>Quản lý chấm</th><th>Đóng góp</th></tr></thead><tbody>' + itemRows + '</tbody></table>' +
+        '<div style="font-size:12px;color:var(--muted);margin:4px 0 6px">Nhập <b>Mục tiêu giao</b> và <b>Thực đạt</b> theo đơn vị; hệ thống tự tính <b>Tỉ lệ % = (Thực đạt ÷ Mục tiêu) × 100</b>. Để trống Mục tiêu nếu chấm trực tiếp %.</div>' +
+        '<div class="ext-kpi-tbl-wrap"><table class="ext-tbl"><thead><tr><th>Tiêu chí</th><th>Trọng số</th><th>Mục tiêu giao</th><th>NV thực đạt / Tự chấm</th><th>QL xác nhận thực đạt</th><th>Đóng góp</th></tr></thead><tbody>' + itemRows + '</tbody></table></div>' +
         '<div class="ext-kpi-grid" style="margin-top:10px">' +
           '<div><label class="ext-kpi-lbl">Lương HS mục tiêu (HĐ/CCNS)</label><div class="ext-kpi-inp" style="background:var(--paper,#f8fafc)"><b>' + esc(fmtVnd(gpHsDef)) + '</b>' + (gpCong !== 1 ? (' · Hệ số công: <b>' + esc(Math.round(gpCong * 10000) / 100) + '%</b>') : '') + '</div></div>' +
           '<div><label class="ext-kpi-lbl">Nhập đè Lương HS mục tiêu (để trống = theo HĐ)</label><input id="gp-hs-ovr" type="number" step="100000" min="0" class="ext-kpi-inp" style="width:100%" value="' + esc(gpHsOvr) + '" placeholder="Theo HĐ: ' + esc(gpHsDef) + '"' + (gp.trang_thai === 'da_chot' || !canCham ? ' disabled' : '') + '></div>' +
@@ -1632,6 +1633,13 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
         var pct = Math.max(0, (Number(inp.value) / tgt) * 100);
         if (capRaw !== '' && Number(capRaw) > 0) pct = Math.min(pct, Number(capRaw));
         out.innerHTML = '→ <b>' + (Math.round(pct * 100) / 100) + '%</b>';
+      };
+    });
+    bd.querySelectorAll('.gp-tgt').forEach(function (tEl) {
+      tEl.oninput = function () {
+        var kid = tEl.getAttribute('data-kho');
+        var actEl = bd.querySelector('.gp-act[data-kho="' + kid + '"]');
+        if (actEl && actEl.oninput) actEl.oninput();
       };
     });
 
