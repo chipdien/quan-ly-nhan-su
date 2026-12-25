@@ -1169,18 +1169,37 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     if (gp) {
       var itemRows = (gp.chi_tiet || []).map(function (it) {
         var isA = it.loai === 'auto';
+        var dv = it.don_vi ? (' ' + esc(it.don_vi)) : '';
         var nvCell = isA
-          ? (it.gia_tri_tho == null ? '–' : esc(it.gia_tri_tho))
+          ? (it.gia_tri_tho == null ? '–' : (esc(it.gia_tri_tho) + dv))
           : (it.chi_tieu != null
-            ? ((it.thuc_dat_nv == null ? '–' : esc(it.thuc_dat_nv) + ' ' + esc(it.don_vi || '')) + ' → <b>' + (it.diem_tu_cham == null ? '–' : esc(it.diem_tu_cham) + '%') + '</b>')
+            ? ((it.thuc_dat_nv == null ? '–' : esc(it.thuc_dat_nv) + dv) + ' → <b>' + (it.diem_tu_cham == null ? '–' : esc(it.diem_tu_cham) + '%') + '</b>')
             : (it.diem_tu_cham == null ? '–' : esc(it.diem_tu_cham) + '%'));
         var disAttr = (gp.trang_thai === 'da_chot' || !canCham) ? ' disabled' : '';
+        var hasTgt = !isA && it.chi_tieu != null && Number(it.chi_tieu) > 0;
+        var tgtCell = isA
+          ? '–'
+          : '<div style="display:flex;align-items:center;gap:4px"><input type="number" step="0.01" class="ext-kpi-inp gp-tgt" data-kho="' + esc(it.kho_id) + '" style="width:90px" placeholder="Trống=%" value="' + esc(it.chi_tieu == null ? '' : it.chi_tieu) + '"' + disAttr + '>' + (it.don_vi ? '<span style="font-size:12px;color:var(--muted)">' + esc(it.don_vi) + '</span>' : '') + '</div>';
+        var qlCell = '';
+        if (isA) {
+          qlCell = '<b>' + esc(it.diem_auto == null ? 0 : it.diem_auto) + '%</b>';
+        } else if (hasTgt) {
+          var qlActVal = it.thuc_dat_ql != null ? it.thuc_dat_ql : (it.thuc_dat_nv != null ? it.thuc_dat_nv : '');
+          var qlPctShow = it.diem_ql != null ? it.diem_ql : (it.diem_tu_cham != null ? it.diem_tu_cham : '');
+          qlCell = '<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">' +
+            '<input type="number" step="0.01" class="ext-kpi-inp gp-act" data-kho="' + esc(it.kho_id) + '" data-tgt="' + esc(it.chi_tieu) + '" data-cap="' + esc(it.tran_vuot == null ? '' : it.tran_vuot) + '" style="width:90px" placeholder="' + esc(it.don_vi || 'Thực đạt') + '" value="' + esc(qlActVal) + '"' + disAttr + '>' +
+            (it.don_vi ? '<span style="font-size:12px;color:var(--muted)">' + esc(it.don_vi) + '</span>' : '') +
+            '<span class="gp-act-pct" data-kho="' + esc(it.kho_id) + '" style="font-size:12.5px">→ <b>' + (qlPctShow === '' ? '–' : esc(qlPctShow) + '%') + '</b></span>' +
+          '</div>';
+        } else {
+          qlCell = '<input type="number" step="0.5" class="ext-kpi-inp gp-inp" data-kho="' + esc(it.kho_id) + '" style="width:90px" value="' + esc(it.diem_ql == null ? (it.diem_tu_cham == null ? '' : it.diem_tu_cham) : it.diem_ql) + '"' + disAttr + '>';
+        }
         return '<tr>' +
           '<td><b>' + esc(it.ten) + '</b><div class="ext-req-meta">' + (isA ? 'Hệ thống tự tính (' + esc(it.nguon || '') + ')' : 'Tự nhập') + (it.don_vi ? ' · ĐVT: ' + esc(it.don_vi) : '') + (it.tran_vuot ? ' · Trần ' + it.tran_vuot + '%' : '') + '</div></td>' +
           '<td>' + esc(it.trong_so) + '%</td>' +
-          '<td>' + (isA ? '–' : '<input type="number" step="0.01" class="ext-kpi-inp gp-tgt" data-kho="' + esc(it.kho_id) + '" style="width:95px" placeholder="Trống=%" value="' + esc(it.chi_tieu == null ? '' : it.chi_tieu) + '"' + disAttr + '>') + '</td>' +
+          '<td>' + tgtCell + '</td>' +
           '<td>' + nvCell + '</td>' +
-          '<td>' + (isA ? '<b>' + esc(it.diem_auto == null ? 0 : it.diem_auto) + '%</b>' : '<input type="number" step="0.5" class="ext-kpi-inp gp-inp" data-kho="' + esc(it.kho_id) + '" style="width:95px" value="' + esc(it.diem_ql == null ? (it.diem_tu_cham == null ? '' : it.diem_tu_cham) : it.diem_ql) + '"' + disAttr + '>') + '</td>' +
+          '<td>' + qlCell + '</td>' +
           '<td><b>' + esc(it.diem_dong_gop == null ? 0 : it.diem_dong_gop) + '</b></td>' +
         '</tr>';
       }).join('');
@@ -1201,6 +1220,17 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
             '<button type="button" id="gp-tpl-apply" class="btn btn-soft">Đổi template</button>' +
           '</div>'
         : '<div style="font-size:12.5px;color:var(--muted);margin:4px 0 8px">Template: <b>' + esc(tplNameById(gp.template_id) || gp.template_id) + '</b></div>';
+      var adjList = (gp.dieu_chinh_list && gp.dieu_chinh_list.length)
+        ? gp.dieu_chinh_list
+        : ((gp.diem_dieu_chinh || gp.ly_do_dieu_chinh) ? [{ diem: gp.diem_dieu_chinh || 0, ly_do: gp.ly_do_dieu_chinh || '' }] : [{ diem: 0, ly_do: '' }]);
+      var adjDis = (gp.trang_thai === 'da_chot' || !canCham) ? ' disabled' : '';
+      var adjRowsHtml = adjList.map(function (a, ai) {
+        return '<div class="ext-kpi-row gp-adj-row" style="margin-bottom:6px">' +
+          '<input type="number" step="0.5" class="ext-kpi-inp gp-adj-diem" style="width:100px" placeholder="+/- %" value="' + esc(a.diem == null ? 0 : a.diem) + '"' + adjDis + '>' +
+          '<input class="ext-kpi-inp gp-adj-lydo" style="flex:1;min-width:200px" placeholder="Lý do (Thưởng sáng kiến / Vi phạm...)" value="' + esc(a.ly_do || '') + '"' + adjDis + '>' +
+          (!adjDis ? '<button type="button" class="btn btn-soft gp-adj-del" data-idx="' + ai + '">Xóa</button>' : '') +
+        '</div>';
+      }).join('');
       gradeBox = '<div class="ext-kpi-box" style="border-color:var(--pri,#2F7D4F)">' +
         '<div class="ext-kpi-row" style="justify-content:space-between">' +
           '<h3 style="margin:0;font-size:15px">Phiếu KPI: ' + esc(gp.ten_nv) + ' (' + esc(gp.ma_nv) + ') — ' + esc(gp.pb) + '</h3>' +
@@ -1208,15 +1238,18 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
         '</div>' +
         tplSwitchHtml +
         (gp.nhan_xet_nv ? '<p style="font-size:13px;margin:6px 0"><b>Nhân viên tự nhận xét:</b> ' + esc(gp.nhan_xet_nv) + '</p>' : '') +
-        '<table class="ext-tbl"><thead><tr><th>Tiêu chí</th><th>Trọng số</th><th>Chỉ tiêu NV</th><th>NV tự chấm</th><th>Quản lý chấm (%)</th><th>Đóng góp</th></tr></thead><tbody>' + itemRows + '</tbody></table>' +
+        '<table class="ext-tbl"><thead><tr><th>Tiêu chí</th><th>Trọng số</th><th>Chỉ tiêu NV</th><th>NV tự chấm</th><th>Quản lý chấm</th><th>Đóng góp</th></tr></thead><tbody>' + itemRows + '</tbody></table>' +
         '<div class="ext-kpi-grid" style="margin-top:10px">' +
           '<div><label class="ext-kpi-lbl">Lương HS mục tiêu (HĐ/CCNS)</label><div class="ext-kpi-inp" style="background:var(--paper,#f8fafc)"><b>' + esc(fmtVnd(gpHsDef)) + '</b>' + (gpCong !== 1 ? (' · Hệ số công: <b>' + esc(Math.round(gpCong * 10000) / 100) + '%</b>') : '') + '</div></div>' +
           '<div><label class="ext-kpi-lbl">Nhập đè Lương HS mục tiêu (để trống = theo HĐ)</label><input id="gp-hs-ovr" type="number" step="100000" min="0" class="ext-kpi-inp" style="width:100%" value="' + esc(gpHsOvr) + '" placeholder="Theo HĐ: ' + esc(gpHsDef) + '"' + (gp.trang_thai === 'da_chot' || !canCham ? ' disabled' : '') + '></div>' +
           '<div><label class="ext-kpi-lbl">Tiền thưởng KPI tính được</label><div class="ext-kpi-inp" style="background:var(--paper,#f8fafc)"><b>' + esc(fmtVnd(gp.tien_thuong || 0)) + '</b> <span style="font-size:12px;color:var(--muted)">(Áp dụng: ' + esc(fmtVnd(gpHsEff)) + ')</span></div></div>' +
         '</div>' +
-        '<div class="ext-kpi-grid" style="margin-top:10px">' +
-          '<div><label class="ext-kpi-lbl">Cộng / Trừ điểm % trên tổng (VD: 5 hoặc -3)</label><input id="gp-adj" type="number" step="0.5" class="ext-kpi-inp" style="width:100%" value="' + esc(gp.diem_dieu_chinh == null ? 0 : gp.diem_dieu_chinh) + '"' + (gp.trang_thai === 'da_chot' || !canCham ? ' disabled' : '') + '></div>' +
-          '<div><label class="ext-kpi-lbl">Lý do cộng / trừ điểm</label><input id="gp-adj-reason" class="ext-kpi-inp" style="width:100%" value="' + esc(gp.ly_do_dieu_chinh || '') + '" placeholder="Thưởng đột xuất / Vi phạm..."' + (gp.trang_thai === 'da_chot' || !canCham ? ' disabled' : '') + '></div>' +
+        '<div style="margin-top:10px">' +
+          '<div class="ext-kpi-row" style="justify-content:space-between;margin-bottom:4px">' +
+            '<label class="ext-kpi-lbl" style="margin:0">Cộng / Trừ điểm % trên tổng (có thể thêm nhiều dòng) · Tổng: <b id="gp-adj-sum">' + esc(adjStr) + '%</b></label>' +
+            (!adjDis ? '<button type="button" id="gp-adj-add" class="btn btn-soft">+ Thêm dòng điều chỉnh</button>' : '') +
+          '</div>' +
+          '<div id="gp-adj-rows">' + adjRowsHtml + '</div>' +
         '</div>' +
         '<div style="margin-top:10px"><label class="ext-kpi-lbl">Nhận xét của quản lý</label>' +
         '<input id="gp-nx" class="ext-kpi-inp" style="width:100%" value="' + esc(gp.nhan_xet_ql || '') + '"' + (gp.trang_thai === 'da_chot' || !canCham ? ' disabled' : '') + '></div>' +
@@ -1464,18 +1497,75 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     var gpDel = document.getElementById('gp-del');
     if (gpDel && gp) gpDel.onclick = function () { runDelPhieu([gp.id]); };
 
+    bd.querySelectorAll('.gp-act').forEach(function (inp) {
+      inp.oninput = function () {
+        var kid = inp.getAttribute('data-kho');
+        var tgtEl = bd.querySelector('.gp-tgt[data-kho="' + kid + '"]');
+        var tgt = tgtEl ? Number(tgtEl.value || 0) : Number(inp.getAttribute('data-tgt') || 0);
+        var capRaw = inp.getAttribute('data-cap');
+        var out = bd.querySelector('.gp-act-pct[data-kho="' + kid + '"]');
+        if (!out) return;
+        if (inp.value === '' || !tgt) { out.innerHTML = '→ <b>–</b>'; return; }
+        var pct = Math.max(0, (Number(inp.value) / tgt) * 100);
+        if (capRaw !== '' && Number(capRaw) > 0) pct = Math.min(pct, Number(capRaw));
+        out.innerHTML = '→ <b>' + (Math.round(pct * 100) / 100) + '%</b>';
+      };
+    });
+
+    function refreshAdjSum() {
+      var s = 0;
+      bd.querySelectorAll('.gp-adj-diem').forEach(function (el) { s += Number(el.value || 0); });
+      s = Math.round(s * 100) / 100;
+      var sumEl = document.getElementById('gp-adj-sum');
+      if (sumEl) sumEl.textContent = (s > 0 ? ('+' + s) : String(s)) + '%';
+    }
+    function bindAdjRowEvents() {
+      bd.querySelectorAll('.gp-adj-diem').forEach(function (el) { el.oninput = refreshAdjSum; });
+      bd.querySelectorAll('.gp-adj-del').forEach(function (btn) {
+        btn.onclick = function () {
+          var row = btn.parentNode;
+          if (row && row.parentNode) row.parentNode.removeChild(row);
+          refreshAdjSum();
+        };
+      });
+    }
+    bindAdjRowEvents();
+    var adjAddBtn = document.getElementById('gp-adj-add');
+    if (adjAddBtn) adjAddBtn.onclick = function () {
+      var wrap = document.getElementById('gp-adj-rows');
+      if (!wrap) return;
+      var div = document.createElement('div');
+      div.className = 'ext-kpi-row gp-adj-row';
+      div.style.marginBottom = '6px';
+      div.innerHTML = '<input type="number" step="0.5" class="ext-kpi-inp gp-adj-diem" style="width:100px" placeholder="+/- %" value="0">' +
+        '<input class="ext-kpi-inp gp-adj-lydo" style="flex:1;min-width:200px" placeholder="Lý do (Thưởng sáng kiến / Vi phạm...)" value="">' +
+        '<button type="button" class="btn btn-soft gp-adj-del">Xóa</button>';
+      wrap.appendChild(div);
+      bindAdjRowEvents();
+    };
+
     function submitGrade(approve) {
       var scores = {};
       bd.querySelectorAll('.gp-inp').forEach(function (inp) {
         scores[inp.getAttribute('data-kho')] = inp.value;
       });
+      var actualsQl = {};
+      bd.querySelectorAll('.gp-act').forEach(function (inp) {
+        actualsQl[inp.getAttribute('data-kho')] = inp.value;
+      });
       var targets = {};
       bd.querySelectorAll('.gp-tgt').forEach(function (inp) {
         targets[inp.getAttribute('data-kho')] = inp.value;
       });
+      var adjList = [];
+      bd.querySelectorAll('.gp-adj-row').forEach(function (row) {
+        var dEl = row.querySelector('.gp-adj-diem');
+        var rEl = row.querySelector('.gp-adj-lydo');
+        var d = dEl ? Number(dEl.value || 0) : 0;
+        var r = rEl ? rEl.value.trim() : '';
+        if (d || r) adjList.push({ diem: d, ly_do: r });
+      });
       var nx = document.getElementById('gp-nx');
-      var adjEl = document.getElementById('gp-adj');
-      var adjReasonEl = document.getElementById('gp-adj-reason');
       var hsOvrEl = document.getElementById('gp-hs-ovr');
       var hsOvrRaw = hsOvrEl ? hsOvrEl.value.trim() : '';
       api('/api/ext/kpi/phieu/grade', {
@@ -1484,10 +1574,10 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
           uid: st.uid,
           id: gp.id,
           scores: scores,
+          actuals_ql: actualsQl,
           targets: targets,
           luong_hs_override: hsOvrRaw === '' ? null : Number(hsOvrRaw),
-          diem_dieu_chinh: adjEl ? Number(adjEl.value || 0) : 0,
-          ly_do_dieu_chinh: adjReasonEl ? adjReasonEl.value : '',
+          dieu_chinh_list: adjList,
           nhan_xet_ql: nx ? nx.value : '',
           approve: approve
         }

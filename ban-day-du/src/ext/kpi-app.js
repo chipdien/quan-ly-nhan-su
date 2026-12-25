@@ -113,7 +113,8 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
         } else if (canSelf) {
           if (hasTgt) {
             right = '<div style="display:flex;align-items:center;gap:6px">' +
-              '<input type="number" step="0.01" class="ext-km-inp km-act-inp" data-kho="' + esc(it.kho_id) + '" data-tgt="' + esc(it.chi_tieu) + '" data-cap="' + esc(it.tran_vuot == null ? '' : it.tran_vuot) + '" value="' + esc(it.thuc_dat_nv == null ? '' : it.thuc_dat_nv) + '" placeholder="Số lượng">' +
+              '<input type="number" step="0.01" class="ext-km-inp km-act-inp" data-kho="' + esc(it.kho_id) + '" data-tgt="' + esc(it.chi_tieu) + '" data-cap="' + esc(it.tran_vuot == null ? '' : it.tran_vuot) + '" value="' + esc(it.thuc_dat_nv == null ? '' : it.thuc_dat_nv) + '" placeholder="' + esc(it.don_vi || 'Số lượng') + '">' +
+              (it.don_vi ? '<span style="font-size:12.5px;opacity:.8">' + esc(it.don_vi) + '</span>' : '') +
               '<span style="font-size:12.5px;min-width:60px" id="km-pct-' + esc(it.kho_id) + '">' + (it.diem_tu_cham == null ? '–' : '<b>' + esc(it.diem_tu_cham) + '%</b>') + '</span>' +
             '</div>';
           } else {
@@ -129,7 +130,7 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
           '<div class="ext-km-row">' +
             '<div style="flex:1;min-width:180px"><b>' + esc(it.ten) + '</b> <small style="opacity:.75">(' + esc(it.trong_so) + '%)</small>' +
             (hasTgt ? '<div style="font-size:12px;opacity:.8">Chỉ tiêu giao: <b>' + esc(it.chi_tieu) + (it.don_vi ? ' ' + esc(it.don_vi) : '') + '</b></div>' : '') +
-            (isA && it.gia_tri_tho != null ? '<div style="font-size:12px;opacity:.75">Giá trị ghi nhận: ' + esc(it.gia_tri_tho) + '</div>' : '') +
+            (isA && it.gia_tri_tho != null ? '<div style="font-size:12px;opacity:.75">Giá trị ghi nhận: ' + esc(it.gia_tri_tho) + (it.don_vi ? ' ' + esc(it.don_vi) : '') + '</div>' : '') +
             '</div>' +
             right +
           '</div>' +

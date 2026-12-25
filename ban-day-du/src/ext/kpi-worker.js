@@ -98,6 +98,7 @@ export const KPI_SCHEMA = [
     diem_ql REAL DEFAULT 0,
     diem_dieu_chinh REAL DEFAULT 0,
     ly_do_dieu_chinh TEXT DEFAULT '',
+    dieu_chinh_json TEXT DEFAULT '[]',
     diem_chot REAL DEFAULT 0,
     xep_loai TEXT DEFAULT '',
     ti_le_thuong REAL DEFAULT 0,
@@ -157,9 +158,13 @@ const KPI_MIGRATE_V5 = [
   "ALTER TABLE ext_kpi_phieu ADD COLUMN tien_thuong REAL DEFAULT 0"
 ];
 
+const KPI_MIGRATE_V6 = [
+  "ALTER TABLE ext_kpi_phieu ADD COLUMN dieu_chinh_json TEXT DEFAULT '[]'"
+];
+
 export async function kpiEnsureSchema(db) {
   await db.batch(KPI_SCHEMA.map(s => db.prepare(s)));
-  for (const sql of KPI_MIGRATE_V4.concat(KPI_MIGRATE_V5)) {
+  for (const sql of KPI_MIGRATE_V4.concat(KPI_MIGRATE_V5, KPI_MIGRATE_V6)) {
     try {
       await db.prepare(sql).run();
     } catch (e) {
@@ -187,6 +192,19 @@ function parseJsonSafe(raw, fallback) {
   } catch {
     return fallback;
   }
+}
+
+function kpiParseDieuChinhList(ph) {
+  if (!ph) return [];
+  const list = parseJsonSafe(ph.dieu_chinh_json, []);
+  if (Array.isArray(list) && list.length) {
+    return list
+      .filter(x => x && (Number(x.diem) || cleanStr(x.ly_do || '', 300)))
+      .map(x => ({ diem: round2(Number(x.diem) || 0), ly_do: cleanStr(x.ly_do || '', 300) }));
+  }
+  const d = Number(ph.diem_dieu_chinh) || 0;
+  const r = cleanStr(ph.ly_do_dieu_chinh || '', 300);
+  return (d || r) ? [{ diem: round2(d), ly_do: r }] : [];
 }
 
 function makeId(prefix) {
@@ -745,6 +763,7 @@ export async function kpiFetch(req, env, url, helpers) {
         diem_ql: phieu.diem_ql,
         diem_dieu_chinh: Number(phieu.diem_dieu_chinh) || 0,
         ly_do_dieu_chinh: phieu.ly_do_dieu_chinh || '',
+        dieu_chinh_list: kpiParseDieuChinhList(phieu),
         diem_chot: phieu.diem_chot,
         xep_loai: phieu.xep_loai,
         ti_le_thuong: phieu.ti_le_thuong,
@@ -1560,6 +1579,7 @@ export async function kpiFetch(req, env, url, helpers) {
         diem_ql: r.diem_ql,
         diem_dieu_chinh: Number(r.diem_dieu_chinh) || 0,
         ly_do_dieu_chinh: r.ly_do_dieu_chinh || '',
+        dieu_chinh_list: kpiParseDieuChinhList(r),
         diem_chot: r.diem_chot,
         xep_loai: r.xep_loai,
         ti_le_thuong: r.ti_le_thuong,
@@ -1596,6 +1616,7 @@ export async function kpiFetch(req, env, url, helpers) {
 
     const curItems = parseJsonSafe(ph.chi_tiet_json, []);
     const qlScores = body.scores && typeof body.scores === 'object' ? body.scores : {};
+    const qlActuals = body.actuals_ql && typeof body.actuals_ql === 'object' ? body.actuals_ql : {};
     const targets = body.targets && typeof body.targets === 'object' ? body.targets : {};
     let tuChamTotal = 0;
     const nextItems = curItems.map(it => {
@@ -1615,16 +1636,46 @@ export async function kpiFetch(req, env, url, helpers) {
       }
       tuChamTotal += round2(((Number(nextTuCham) || 0) * (Number(it.trong_so) || 0)) / 100);
 
-      const val = qlScores[it.kho_id];
-      const nextQl = val === '' || val == null ? it.diem_ql : clampCap(val, it.tran_vuot);
-      return Object.assign({}, it, { chi_tieu: nextTarget, diem_tu_cham: nextTuCham, diem_ql: nextQl });
+      let nextThucDatQl = it.thuc_dat_ql != null ? it.thuc_dat_ql : null;
+      let nextQl = it.diem_ql;
+      if (nextTarget !== null && Object.prototype.hasOwnProperty.call(qlActuals, it.kho_id)) {
+        const aRaw = qlActuals[it.kho_id];
+        if (aRaw === '' || aRaw === null || aRaw === undefined) {
+          nextThucDatQl = null;
+          const val = qlScores[it.kho_id];
+          nextQl = (val === '' || val == null) ? null : clampCap(val, it.tran_vuot);
+        } else if (Number.isFinite(Number(aRaw))) {
+          nextThucDatQl = Math.max(0, Number(aRaw));
+          nextQl = clampCap((nextThucDatQl / nextTarget) * 100, it.tran_vuot);
+        }
+      } else {
+        const val = qlScores[it.kho_id];
+        nextQl = val === '' || val == null ? it.diem_ql : clampCap(val, it.tran_vuot);
+        if (nextTarget !== null && nextThucDatQl != null && (val === '' || val == null)) {
+          nextQl = clampCap((Number(nextThucDatQl) / nextTarget) * 100, it.tran_vuot);
+        }
+      }
+      return Object.assign({}, it, { chi_tieu: nextTarget, diem_tu_cham: nextTuCham, thuc_dat_ql: nextThucDatQl, diem_ql: nextQl });
     });
 
     const calc = kpiCalcTicketTotal(nextItems);
-    const adj = body.diem_dieu_chinh !== undefined
-      ? (Number.isFinite(Number(body.diem_dieu_chinh)) ? round2(Number(body.diem_dieu_chinh)) : 0)
-      : (Number(ph.diem_dieu_chinh) || 0);
-    const lyDoAdj = body.ly_do_dieu_chinh !== undefined ? cleanStr(body.ly_do_dieu_chinh, 300) : (ph.ly_do_dieu_chinh || '');
+    let adjList = kpiParseDieuChinhList(ph);
+    if (Array.isArray(body.dieu_chinh_list)) {
+      adjList = body.dieu_chinh_list
+        .filter(x => x && (Number(x.diem) || cleanStr(x.ly_do || '', 300)))
+        .map(x => ({
+          diem: Number.isFinite(Number(x.diem)) ? round2(Number(x.diem)) : 0,
+          ly_do: cleanStr(x.ly_do || '', 300)
+        }));
+    } else if (body.diem_dieu_chinh !== undefined || body.ly_do_dieu_chinh !== undefined) {
+      const d = body.diem_dieu_chinh !== undefined
+        ? (Number.isFinite(Number(body.diem_dieu_chinh)) ? round2(Number(body.diem_dieu_chinh)) : 0)
+        : (Number(ph.diem_dieu_chinh) || 0);
+      const r = body.ly_do_dieu_chinh !== undefined ? cleanStr(body.ly_do_dieu_chinh, 300) : (ph.ly_do_dieu_chinh || '');
+      adjList = (d || r) ? [{ diem: d, ly_do: r }] : [];
+    }
+    const adj = round2(adjList.reduce((s, x) => s + (Number(x.diem) || 0), 0));
+    const lyDoAdj = cleanStr(adjList.map(x => `${x.diem > 0 ? '+' : ''}${x.diem}%${x.ly_do ? ': ' + x.ly_do : ''}`).join('; '), 300);
     const finalScore = Math.max(0, round2(calc.tong_diem + adj));
 
     const qt = await db.prepare('SELECT * FROM ext_kpi_quytac WHERE id = ?').bind(ph.quytac_id).first();
@@ -1666,12 +1717,12 @@ export async function kpiFetch(req, env, url, helpers) {
 
     await db.prepare(
       `UPDATE ext_kpi_phieu
-       SET chi_tiet_json = ?, diem_tu_cham = ?, diem_ql = ?, diem_dieu_chinh = ?, ly_do_dieu_chinh = ?, diem_chot = ?, xep_loai = ?, ti_le_thuong = ?,
+       SET chi_tiet_json = ?, diem_tu_cham = ?, diem_ql = ?, diem_dieu_chinh = ?, ly_do_dieu_chinh = ?, dieu_chinh_json = ?, diem_chot = ?, xep_loai = ?, ti_le_thuong = ?,
            luong_hs_muc_tieu = ?, luong_hs_override = ?, he_so_cong = ?, tien_thuong = ?,
            nhan_xet_ql = ?, trang_thai = ?, nguoi_duyet = ?, cap_nhat = ?
        WHERE id = ?`
     ).bind(
-      JSON.stringify(calc.items), round2(tuChamTotal), calc.tong_diem, adj, lyDoAdj, finalScore, grade.hang, bonus,
+      JSON.stringify(calc.items), round2(tuChamTotal), calc.tong_diem, adj, lyDoAdj, JSON.stringify(adjList), finalScore, grade.hang, bonus,
       luongHsMucTieu, luongHsOverride, heSoCong, tienThuong,
       nxQl, nextSt, approve ? actor : (ph.nguoi_duyet || ''), now, ph.id
     ).run();
@@ -1682,6 +1733,7 @@ export async function kpiFetch(req, env, url, helpers) {
       trang_thai: nextSt,
       diem_ql: calc.tong_diem,
       diem_dieu_chinh: adj,
+      dieu_chinh_list: adjList,
       diem_chot: finalScore,
       xep_loai: grade.hang,
       ti_le_thuong: bonus,
@@ -1900,6 +1952,7 @@ export async function kpiFetch(req, env, url, helpers) {
         gia_tri_tho: null,
         diem_tu_cham: isManual && prev ? prev.diem_tu_cham : null,
         diem_auto: null,
+        thuc_dat_ql: isManual && prev && prev.thuc_dat_ql != null ? prev.thuc_dat_ql : null,
         diem_ql: isManual && prev ? prev.diem_ql : null
       };
     });
@@ -2070,6 +2123,7 @@ export async function kpiFetch(req, env, url, helpers) {
           gia_tri_tho: null,
           diem_tu_cham: isManual && prev ? prev.diem_tu_cham : null,
           diem_auto: null,
+          thuc_dat_ql: isManual && prev && prev.thuc_dat_ql != null ? prev.thuc_dat_ql : null,
           diem_ql: isManual && prev ? prev.diem_ql : null
         };
       });
