@@ -379,9 +379,11 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.id = 'ext-kpi-menu-btn';
-    btn.className = hsBtn.className || '';
-    btn.style.marginTop = '8px';
-    btn.innerHTML = '<div class="tx" style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%"><div><b>KPI của tôi</b><small>Xem điểm KPI hàng tháng & tự đánh giá</small></div><span id="ext-kpi-menu-badge"></span></div>';
+    btn.className = hsBtn.className || 'it';
+    btn.innerHTML =
+      '<span class="ic c3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg></span>' +
+      '<span class="tx"><b>KPI của tôi <span id="ext-kpi-menu-badge" style="margin-left:4px;vertical-align:middle"></span></b><small>Xem điểm KPI hàng tháng &amp; tự đánh giá</small></span>' +
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
     btn.onclick = function () {
       st.err = ''; st.msg = '';
       drawModal();

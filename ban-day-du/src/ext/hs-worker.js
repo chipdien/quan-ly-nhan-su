@@ -6,7 +6,7 @@ import { handleR2Routes, handleR2StatusNoBinding, protectNoR2KhoSync, hasR2, b64
 import { kpiEnsureSchema, kpiFetch } from './kpi-worker.js';
 import { tramEnsureSchema, tramPinFetch } from './tram-pin.js';
 
-export const EXT_REV = 13;
+export const EXT_REV = 14;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }
@@ -186,8 +186,9 @@ export async function extEnsureSchema(db) {
 }
 
 export function extInjectBodyEnd(html, tag) {
+  const stamped = String(tag || '').replace(/(\/ext\/(?:admin|app)\.js)(?=["'])/g, `$1?v=${EXT_REV}`);
   const i = html.lastIndexOf('</body>');
-  return i >= 0 ? html.slice(0, i) + tag + html.slice(i) : html + tag;
+  return i >= 0 ? html.slice(0, i) + stamped + html.slice(i) : html + stamped;
 }
 
 function hsMask(v) {
