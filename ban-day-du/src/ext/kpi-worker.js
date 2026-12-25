@@ -2012,6 +2012,32 @@ export async function kpiFetch(req, env, url, helpers) {
     return json({ ok: true, template_id: tpl.id, quytac_id: tpl.quytac_id, tien_thuong: tienThuong });
   }
 
+  if (p === '/api/ext/kpi/phieu/approve-bulk' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, 'kpi_cham');
+    if (chk.err) return chk.err;
+    const ids = Array.isArray(body.ids) ? body.ids.map(x => cleanStr(x, 60)).filter(Boolean) : [];
+    if (!ids.length) return bad('Chưa chọn phiếu cần duyệt.');
+
+    const allowPb = (!QS.sys && QS.pb && QS.pb.length) ? new Set(QS.pb.map(x => cleanStr(x, 100).toLowerCase())) : null;
+    const now = Date.now();
+    let approved = 0;
+    let skipped = 0;
+    for (const id of ids) {
+      const ph = await db.prepare('SELECT id, pb, trang_thai FROM ext_kpi_phieu WHERE id = ? AND uid = ?').bind(id, uid).first();
+      if (!ph) continue;
+      if (allowPb && !allowPb.has(cleanStr(ph.pb, 100).toLowerCase())) { skipped++; continue; }
+      if (ph.trang_thai === 'da_chot') { skipped++; continue; }
+      await db.prepare("UPDATE ext_kpi_phieu SET trang_thai = 'da_duyet', nguoi_duyet = ?, cap_nhat = ? WHERE id = ? AND uid = ?")
+        .bind(actor, now, id, uid).run();
+      approved++;
+    }
+    await kpiWriteLog(db, uid, 'duyệt hàng loạt phiếu KPI', `Đã duyệt ${approved} phiếu (bỏ qua ${skipped})`, actor);
+    return json({ ok: true, approved, skipped });
+  }
+
   if (p === '/api/ext/kpi/phieu/delete' && req.method === 'POST') {
     const body = await req.json().catch(() => null);
     if (!body) return bad('Dữ liệu JSON không hợp lệ.');
