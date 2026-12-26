@@ -353,7 +353,8 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
     var br = document.getElementById('brName');
     document.title = 'Cài đặt mở rộng · ' + ((br && br.textContent) || 'Quản lý nhân sự');
 
-    pg.innerHTML = '<div class="page-head"><div><h1>Cài đặt mở rộng</h1><p>Các thiết lập bổ sung của hệ thống (lưu trữ Cloudflare R2, phân quyền KPI và mã PIN kích hoạt máy trạm).</p></div></div>' +
+    pg.innerHTML = '<div class="page-head"><div><h1>Cài đặt mở rộng</h1><p>Các thiết lập bổ sung của hệ thống (khóa thiết bị chấm công, lưu trữ Cloudflare R2, phân quyền KPI và mã PIN kích hoạt máy trạm).</p></div></div>' +
+      '<div class="card card-pad ext-sec"><h2 style="margin:0 0 8px;font-size:18px">Bảo mật chấm công: Khóa thiết bị & Sinh trắc học (WebAuthn)</h2><div id="ext-dev-sec"></div></div>' +
       '<div class="card card-pad ext-sec"><h2 style="margin:0 0 8px;font-size:18px">Lưu trữ file trên Cloudflare R2</h2><div id="ext-r2-sec"></div></div>' +
       '<div class="card card-pad ext-sec"><h2 style="margin:0 0 8px;font-size:18px">Mã PIN kích hoạt máy trạm (/tram)</h2><div id="ext-tram-pin-sec"></div></div>' +
       '<div class="card card-pad ext-sec"><h2 style="margin:0 0 8px;font-size:18px">Phân quyền quản lý KPI</h2><div id="ext-kpi-perm-sec"></div></div>';
