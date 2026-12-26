@@ -727,9 +727,31 @@ export async function kpiFetch(req, env, url, helpers) {
     const uid = found.uid;
 
     const reqThang = cleanStr(url.searchParams.get('thang') || '', 7);
-    const histRows = (await db.prepare(
-      'SELECT id, thang, trang_thai, diem_tu_cham, diem_ql, diem_chot, xep_loai, ti_le_thuong, luong_hs_muc_tieu, luong_hs_override, he_so_cong, tien_thuong, cap_nhat, chot_at FROM ext_kpi_phieu WHERE uid = ? AND UPPER(ma_nv) = ? ORDER BY thang DESC LIMIT 18'
+    const histRowsRaw = (await db.prepare(
+      'SELECT id, thang, trang_thai, diem_tu_cham, diem_ql, diem_dieu_chinh, ly_do_dieu_chinh, dieu_chinh_json, diem_chot, xep_loai, ti_le_thuong, luong_hs_muc_tieu, luong_hs_override, he_so_cong, tien_thuong, nhan_xet_nv, nhan_xet_ql, nguoi_duyet, cap_nhat, chot_at FROM ext_kpi_phieu WHERE uid = ? AND UPPER(ma_nv) = ? ORDER BY thang DESC LIMIT 18'
     ).bind(uid, ma).all()).results;
+    const histRows = histRowsRaw.map((h) => ({
+      id: h.id,
+      thang: h.thang,
+      trang_thai: h.trang_thai,
+      diem_tu_cham: h.diem_tu_cham,
+      diem_ql: h.diem_ql,
+      diem_dieu_chinh: Number(h.diem_dieu_chinh) || 0,
+      ly_do_dieu_chinh: h.ly_do_dieu_chinh || '',
+      dieu_chinh_list: kpiParseDieuChinhList(h),
+      diem_chot: h.diem_chot,
+      xep_loai: h.xep_loai,
+      ti_le_thuong: h.ti_le_thuong,
+      luong_hs_muc_tieu: Number(h.luong_hs_muc_tieu) || 0,
+      luong_hs_override: h.luong_hs_override != null ? Number(h.luong_hs_override) : null,
+      he_so_cong: h.he_so_cong != null ? Number(h.he_so_cong) : 1,
+      tien_thuong: Number(h.tien_thuong) || 0,
+      nhan_xet_nv: h.nhan_xet_nv || '',
+      nhan_xet_ql: h.nhan_xet_ql || '',
+      nguoi_duyet: h.nguoi_duyet || '',
+      cap_nhat: h.cap_nhat,
+      chot_at: h.chot_at
+    }));
 
     const targetThang = /^\d{4}-\d{2}$/.test(reqThang)
       ? reqThang
@@ -775,6 +797,7 @@ export async function kpiFetch(req, env, url, helpers) {
         lam_tron: qt && qt.lam_tron != null ? Number(qt.lam_tron) : 1000,
         nhan_xet_nv: phieu.nhan_xet_nv || '',
         nhan_xet_ql: phieu.nhan_xet_ql || '',
+        nguoi_duyet: phieu.nguoi_duyet || '',
         quytac_ten: qt ? qt.ten : '',
         cap_nhat: phieu.cap_nhat,
         chot_at: phieu.chot_at

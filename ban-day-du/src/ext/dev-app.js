@@ -416,7 +416,7 @@ export const EXT_DEV_APP_JS = String.raw`;(function () {
         var t = m.target;
         return t && t.nodeType === 1 && t.closest && (
           t.closest('#ext-hs-box') || t.closest('#ext-hs-hist-box') ||
-          t.closest('#ext-kpi-menu-btn') || t.closest('#ext-tram-pin-box') ||
+          t.closest('#ext-kpi-page') || t.closest('#ext-kpi-menu-btn') || t.closest('#ext-tram-pin-box') ||
           t.closest('#ext-dev-menu-btn') || t.closest('#ext-dev-ov') || t.closest('#sheet')
         );
       });

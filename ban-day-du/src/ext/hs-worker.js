@@ -9,7 +9,7 @@ import { kpiEnsureSchema, kpiFetch } from './kpi-worker.js';
 import { tramEnsureSchema, tramPinFetch } from './tram-pin.js';
 import { devEnsureSchema, devFetch } from './dev-worker.js';
 
-export const EXT_REV = 15;
+export const EXT_REV = 16;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }

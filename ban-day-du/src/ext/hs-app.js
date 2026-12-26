@@ -998,7 +998,7 @@ export const EXT_APP_JS = String.raw`;(function () {
     var mo = new MutationObserver(function (mutations) {
       var internalOnly = mutations && mutations.length && mutations.every(function (m) {
         var t = m.target;
-        return t && t.nodeType === 1 && t.closest && (t.closest('#ext-hs-box') || t.closest('#ext-hs-hist-box') || t.closest('#ext-kpi-menu-btn') || t.closest('#ext-tram-pin-box') || t.closest('#ext-dev-menu-btn') || t.closest('#ext-dev-ov') || t.closest('#sheet'));
+        return t && t.nodeType === 1 && t.closest && (t.closest('#ext-hs-box') || t.closest('#ext-hs-hist-box') || t.closest('#ext-kpi-page') || t.closest('#ext-kpi-menu-btn') || t.closest('#ext-tram-pin-box') || t.closest('#ext-dev-menu-btn') || t.closest('#ext-dev-ov') || t.closest('#sheet'));
       });
       if (internalOnly) return;
       clearTimeout(state.timer);
