@@ -228,11 +228,12 @@ export const EXT_KPI_MGR_APP_JS = String.raw`;(function () {
     var empListHtml = viewEmps.map(function (e) {
       var isL = e.tuan_trang_thai === 'da_chot';
       var violCnt = (e.items || []).reduce(function (s, it) { return s + (it.viols ? it.viols.length : 0); }, 0);
+      var eU = e.phuong_phap_thuong === 'theo_moc_tien' ? ' điểm' : '%';
       return '<div class="ext-kmg-emp' + (e.ma_nv === mst.selMa ? ' on' : '') + '" data-kmg-emp="' + esc(e.ma_nv) + '">' +
         '<div class="ext-km-row"><div><b>' + esc(e.ten_nv) + '</b> <small style="opacity:.7">(' + esc(e.ma_nv) + ')</small></div>' +
         '<span class="ext-km-badge ' + (isL ? 'ext-km-b-ok' : 'ext-km-b-warn') + '">' + (isL ? 'Đã chốt tuần' : 'Chờ chốt') + '</span></div>' +
         '<div class="ext-km-row" style="margin-top:5px;font-size:12.5px">' +
-          '<span>Tự chấm: <b>' + esc(e.diem_tu_cham) + '%</b> · QL/Chốt: <b style="color:var(--m,#2F7D4F)">' + esc(e.diem_chot) + '%</b></span>' +
+          '<span>Tự chấm: <b>' + esc(e.diem_tu_cham) + eU + '</b> · QL/Chốt: <b style="color:var(--m,#2F7D4F)">' + esc(e.diem_chot) + eU + '</b></span>' +
           (violCnt ? ('<span class="ext-km-badge" style="background:#FEE2E2;color:#991B1B">' + violCnt + ' vi phạm</span>') : '') +
         '</div>' +
       '</div>';
@@ -319,10 +320,11 @@ export const EXT_KPI_MGR_APP_JS = String.raw`;(function () {
         '</div>';
       }).join('');
 
+      var curU = cur.phuong_phap_thuong === 'theo_moc_tien' ? ' điểm' : '%';
       detailHtml =
         '<div class="ext-km-card">' +
           '<div class="ext-km-row">' +
-            '<div><b style="font-size:15px">' + esc(cur.ten_nv) + ' (' + esc(cur.ma_nv) + ')</b><div style="font-size:12px;opacity:.7">' + esc(cur.pb) + ' · Điểm KPI: <b style="color:var(--m,#2F7D4F)">' + esc(cur.diem_chot) + '%</b></div></div>' +
+            '<div><b style="font-size:15px">' + esc(cur.ten_nv) + ' (' + esc(cur.ma_nv) + ')</b><div style="font-size:12px;opacity:.7">' + esc(cur.pb) + ' · Điểm KPI: <b style="color:var(--m,#2F7D4F)">' + esc(cur.diem_chot) + curU + '</b></div></div>' +
             '<span class="ext-km-badge ' + (isL ? 'ext-km-b-ok' : 'ext-km-b-warn') + '">' + (isL ? 'Đã khóa tuần' : 'Đang mở') + '</span>' +
           '</div>' +
         '</div>' +

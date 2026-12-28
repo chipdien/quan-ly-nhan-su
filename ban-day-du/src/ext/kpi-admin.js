@@ -19,7 +19,19 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     '.ext-kb-on{background:#DCFCE7;color:#166534}',
     '.ext-kb-off{background:#FEE2E2;color:#991B1B}',
     '.ext-kpi-tbl-wrap{overflow-x:auto;width:100%}',
-    '.ext-kpi-colhd{font-size:11.5px;font-weight:700;color:var(--muted,#64748b)}'
+    '.ext-kpi-colhd{font-size:11.5px;font-weight:700;color:var(--muted,#64748b)}',
+    '.ext-kpi-tip{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:999px;background:#e2e8f0;color:#475569;font-size:10.5px;font-weight:700;cursor:help;margin-left:4px;vertical-align:middle}',
+    '.ext-kpi-setup{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:linear-gradient(90deg,#f0fdf4,#f8fafc);border:1px solid #bbf7d0;margin-bottom:12px}',
+    '.ext-kpi-step{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:8px;font-size:12.5px;font-weight:600;background:#fff;border:1px solid #e2e8f0;cursor:pointer;color:#334155}',
+    '.ext-kpi-step.done{border-color:#86efac;background:#f0fdf4;color:#166534}',
+    '.ext-kpi-step.cur{border-color:var(--pri,#2F7D4F);box-shadow:0 0 0 1px var(--pri,#2F7D4F)}',
+    '.ext-kpi-tabgrp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}',
+    '.ext-kpi-tabsep{width:1px;height:22px;background:var(--line,#cbd5e1);margin:0 4px}',
+    '.ext-kpi-tablbl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted,#64748b);margin-right:2px}',
+    '.ext-kpi-empty{text-align:center;padding:24px 16px;border:1px dashed var(--line,#cbd5e1);border-radius:12px;background:var(--paper,#fbfcf9);color:var(--muted,#64748b)}',
+    '.ext-kpi-warn{padding:8px 12px;border-radius:8px;background:#fef3c7;border:1px solid #fcd34d;color:#92400e;font-size:12.5px;margin-bottom:8px}',
+    '.ext-kpi-modal-bg{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px}',
+    '.ext-kpi-modal{background:var(--card,#fff);color:inherit;border-radius:14px;max-width:740px;width:100%;max-height:85vh;overflow:auto;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.2)}'
   ].join('\n');
   document.head.appendChild(style);
 
@@ -59,9 +71,41 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     editKho: null,
     editQt: null,
     editTpl: null,
+    showGuide: false,
+    showSetup: true,
+    setupMetaUid: '',
     msg: '',
     err: ''
   };
+
+  function tip(txt) {
+    return '<span class="ext-kpi-tip" title="' + esc(txt) + '" tabindex="0">?</span>';
+  }
+
+  function validateRanges(list, fromKey, toKey) {
+    var arr = (list || []).map(function (it, idx) {
+      var tu = it[fromKey] != null && it[fromKey] !== '' ? Number(it[fromKey]) : -Infinity;
+      var den = it[toKey] != null && it[toKey] !== '' ? Number(it[toKey]) : Infinity;
+      return { idx: idx + 1, tu: tu, den: den };
+    }).sort(function (a, b) { return a.tu - b.tu; });
+    var warns = [];
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i].tu > arr[i].den) {
+        warns.push('Dòng #' + arr[i].idx + ': "Từ" (' + arr[i].tu + ') đang lớn hơn "Đến" (' + arr[i].den + ').');
+      }
+      if (i > 0) {
+        var prev = arr[i - 1];
+        if (prev.den === Infinity) {
+          warns.push('Có mốc phía trên đã mở đến vô cực (trống), các mốc sau sẽ không được xét.');
+        } else if (arr[i].tu > prev.den) {
+          warns.push('Bị hở khoảng từ ' + prev.den + ' đến ' + arr[i].tu + ' (điểm rơi vào khoảng này sẽ nhận 0).');
+        } else if (arr[i].tu < prev.den) {
+          warns.push('Bị chồng khoảng tại ' + arr[i].tu + ' – ' + prev.den + ' (hệ thống lấy dòng khớp đầu tiên).');
+        }
+      }
+    }
+    return warns;
+  }
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -273,6 +317,23 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     return Promise.resolve();
   }
 
+  function ensureSetupMeta() {
+    if (!st.uid || st.setupMetaUid === st.uid) return Promise.resolve();
+    var uid = encodeURIComponent(st.uid);
+    return Promise.all([
+      canPerm('kpi_kho') || canPerm('kpi_template') ? api('/api/ext/kpi/kho?uid=' + uid) : Promise.resolve(null),
+      canPerm('kpi_template') ? api('/api/ext/kpi/quytac?uid=' + uid) : Promise.resolve(null),
+      canPerm('kpi_template') || canPerm('kpi_ky') ? api('/api/ext/kpi/template?uid=' + uid) : Promise.resolve(null),
+      canPerm('kpi_ky') || canPerm('kpi_cham') ? api('/api/ext/kpi/ky?uid=' + uid) : Promise.resolve(null)
+    ]).then(function (rs) {
+      st.setupMetaUid = st.uid;
+      if (rs[0] && rs[0].ok) st.kho = rs[0].items || [];
+      if (rs[1] && rs[1].ok) st.quytac = rs[1].items || [];
+      if (rs[2] && rs[2].ok) st.templates = rs[2].items || [];
+      if (rs[3] && rs[3].ok) st.kys = rs[3].items || [];
+    });
+  }
+
   function renderKpiPage() {
     if (location.hash !== '#ext-kpi') return;
     var pg = document.getElementById('page');
@@ -288,11 +349,11 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       pg.innerHTML = '<div class="card card-pad">Đang tải cấu hình KPI...</div>';
       loadContext(gUid).then(function () {
         ensureKpiNav();
-        loadTabData().then(drawKpiWorkspace);
+        Promise.all([ensureSetupMeta(), loadTabData()]).then(drawKpiWorkspace);
       });
       return;
     }
-    loadTabData().then(drawKpiWorkspace);
+    Promise.all([ensureSetupMeta(), loadTabData()]).then(drawKpiWorkspace);
   }
 
   function drawKpiWorkspace() {
@@ -309,43 +370,120 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       ? '<div class="ext-req-meta" style="margin-bottom:10px">Đang thao tác KPI cho đơn vị: <b>' + esc(uCur.ten) + '</b> (chọn từng công ty ở thanh trên để chuyển đổi).</div>'
       : '';
 
-    var tabs = [];
-    if (canPerm('kpi_cham') || canPerm('kpi_ky')) {
-      tabs.push({ id: 'cham', label: 'Chấm điểm tháng' });
-    }
-    if (canPerm('kpi_bang_ke')) {
-      tabs.push({ id: 'bangke', label: 'Bảng kê dữ liệu' });
-    }
-    if (canPerm('kpi_kho') || canPerm('kpi_template')) {
-      tabs.push({ id: 'kho', label: 'Kho tiêu chí' });
-    }
+    var opTabs = [];
+    var cfgTabs = [];
+    if (canPerm('kpi_cham') || canPerm('kpi_ky')) opTabs.push({ id: 'cham', label: 'Chấm điểm tháng' });
+    if (canPerm('kpi_bang_ke')) opTabs.push({ id: 'bangke', label: 'Bảng kê dữ liệu' });
+    if (canPerm('kpi_baocao')) opTabs.push({ id: 'baocao', label: 'Báo cáo & Xuất CSV' });
+    if (canPerm('kpi_kho') || canPerm('kpi_template')) cfgTabs.push({ id: 'kho', label: 'Kho tiêu chí' });
     if (canPerm('kpi_template')) {
-      tabs.push({ id: 'quytac', label: 'Quy tắc xếp loại & thưởng' });
-      tabs.push({ id: 'template', label: 'Template KPI' });
+      cfgTabs.push({ id: 'quytac', label: 'Quy tắc thưởng' });
+      cfgTabs.push({ id: 'template', label: 'Template KPI' });
     }
-    if (canPerm('kpi_baocao')) {
-      tabs.push({ id: 'baocao', label: 'Báo cáo & Xuất CSV' });
-    }
+    var tabs = opTabs.concat(cfgTabs);
     if (tabs.length && !tabs.some(function (t) { return t.id === st.tab; })) {
       st.tab = tabs[0].id;
     }
 
-    var tabHtml = tabs.map(function (t) {
+    function mkTabBtn(t) {
       return '<button type="button" class="ext-tab' + (st.tab === t.id ? ' on' : '') + '" data-ktab="' + esc(t.id) + '">' + esc(t.label) + '</button>';
-    }).join('');
+    }
+    var tabHtml = '<div class="ext-kpi-tabgrp">' +
+      (opTabs.length ? '<span class="ext-kpi-tablbl">Vận hành:</span>' + opTabs.map(mkTabBtn).join('') : '') +
+      (opTabs.length && cfgTabs.length ? '<span class="ext-kpi-tabsep"></span>' : '') +
+      (cfgTabs.length ? '<span class="ext-kpi-tablbl">Thiết lập:</span>' + cfgTabs.map(mkTabBtn).join('') : '') +
+    '</div>';
+
+    var hasKyCur = (st.kys || []).some(function (k) { return k.thang === st.thang; });
+    var setupBar = '';
+    if (st.showSetup && (canPerm('kpi_kho') || canPerm('kpi_template') || canPerm('kpi_ky'))) {
+      var s1Done = (st.kho || []).length > 0;
+      var s2Done = (st.quytac || []).length > 0;
+      var s3Done = (st.templates || []).length > 0;
+      var s4Done = hasKyCur;
+      setupBar = '<div class="ext-kpi-setup">' +
+        '<span style="font-size:12.5px;font-weight:700;color:#166534">Lộ trình thiết lập:</span>' +
+        (canPerm('kpi_kho') || canPerm('kpi_template') ? '<button type="button" class="ext-kpi-step' + (s1Done ? ' done' : '') + (st.tab === 'kho' ? ' cur' : '') + '" data-kstep="kho">' + (s1Done ? '✓' : '1.') + ' Kho tiêu chí (' + (st.kho || []).length + ')</button>' : '') +
+        (canPerm('kpi_template') ? '<button type="button" class="ext-kpi-step' + (s2Done ? ' done' : '') + (st.tab === 'quytac' ? ' cur' : '') + '" data-kstep="quytac">' + (s2Done ? '✓' : '2.') + ' Quy tắc thưởng (' + (st.quytac || []).length + ')</button>' : '') +
+        (canPerm('kpi_template') ? '<button type="button" class="ext-kpi-step' + (s3Done ? ' done' : '') + (st.tab === 'template' ? ' cur' : '') + '" data-kstep="template">' + (s3Done ? '✓' : '3.') + ' Template KPI (' + (st.templates || []).length + ')</button>' : '') +
+        (canPerm('kpi_ky') || canPerm('kpi_cham') ? '<button type="button" class="ext-kpi-step' + (s4Done ? ' done' : '') + (st.tab === 'cham' ? ' cur' : '') + '" data-kstep="cham">' + (s4Done ? '✓' : '4.') + ' Mở kỳ ' + esc(st.thang) + '</button>' : '') +
+        '<button type="button" id="kpi-hide-setup" class="btn btn-soft" style="margin-left:auto;padding:3px 9px;font-size:12px">Ẩn lộ trình</button>' +
+      '</div>';
+    }
+
+    var guideModal = '';
+    if (st.showGuide) {
+      guideModal = '<div class="ext-kpi-modal-bg" id="kpi-guide-bg"><div class="ext-kpi-modal">' +
+        '<div class="ext-kpi-row" style="justify-content:space-between;margin-bottom:10px">' +
+          '<h3 style="margin:0;font-size:17px">Hướng dẫn thiết lập &amp; vận hành KPI</h3>' +
+          '<button type="button" id="kpi-guide-close" class="btn btn-soft">Đóng</button>' +
+        '</div>' +
+        '<div class="ext-kpi-box">' +
+          '<b style="color:var(--pri,#2F7D4F)">Kịch bản A — KPI theo % hoàn thành (Sales, Vận hành, Văn phòng)</b>' +
+          '<ol style="margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.6">' +
+            '<li><b>Kho tiêu chí</b>: Tạo tiêu chí (nhập tay hoặc tự động từ Bảng kê/Form), đặt <i>Mức chuẩn = 100%</i> (VD: 5 sao = 100%).</li>' +
+            '<li><b>Quy tắc thưởng</b>: Chọn <i>Theo hạng xếp loại</i> hoặc <i>Tuyến tính theo đoạn</i> (thưởng % × Lương hiệu suất mục tiêu).</li>' +
+            '<li><b>Template KPI</b>: Gắn các tiêu chí sao cho tổng trọng số tính lương = <b>100%</b>.</li>' +
+            '<li><b>Chấm điểm tháng</b>: Bấm <i>Mở kỳ / Sinh phiếu</i> để tạo phiếu hàng loạt, duyệt và chốt kỳ.</li>' +
+          '</ol>' +
+        '</div>' +
+        '<div class="ext-kpi-box" style="background:#f0fdf4;border-color:#bbf7d0">' +
+          '<b style="color:#166534">Kịch bản B — KPI theo điểm đóng góp &amp; mốc thưởng VNĐ (Đội Giáo viên)</b>' +
+          '<ol style="margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.6">' +
+            '<li><b>Kho tiêu chí</b>: Tạo tiêu chí nguồn <i>Form báo cáo</i> hoặc <i>Bảng kê</i>, chọn hàm <b>Tổng (SUM)</b> và <b>để trống Mức chuẩn</b> để giữ nguyên số điểm cộng dồn. Có thể bấm nút <i>+ Mẫu Giáo viên</i>.</li>' +
+            '<li><b>Quy tắc thưởng</b>: Chọn phương pháp <b>Theo mốc điểm → Thưởng tiền VNĐ</b> (VD: 0–500 điểm thưởng X đ, 500–2000 điểm thưởng Y đ). Không cần Lương HS mục tiêu.</li>' +
+            '<li><b>Template KPI</b>: Chọn quy tắc vừa tạo, đặt trọng số mỗi tiêu chí = <b>100</b> (hệ số ×1 điểm, không bắt buộc tổng = 100%).</li>' +
+            '<li><b>Chấm điểm tháng</b>: Mở kỳ KPI, tổng điểm các buổi dạy tự động quy đổi ra tiền thưởng theo mốc.</li>' +
+          '</ol>' +
+        '</div>' +
+        '<div class="ext-kpi-box" style="margin-bottom:0">' +
+          '<b>Phân biệt nhanh các nút ở tab Chấm điểm tháng:</b>' +
+          '<ul style="margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.6">' +
+            '<li><b>Tính lại điểm tự động</b>: Chỉ cập nhật lại số liệu mới từ Form / Bảng kê / Chấm công; <i>giữ nguyên</i> điểm quản lý đã nhập tay.</li>' +
+            '<li><b>Regenerate cả kỳ</b>: Đồng bộ lại cấu trúc tiêu chí mới từ Template vào các phiếu chưa chốt (dùng khi vừa sửa Template).</li>' +
+          '</ul>' +
+        '</div>' +
+      '</div></div>';
+    }
 
     var notice = '';
     if (st.err) notice += '<div class="ext-err" style="margin-bottom:10px">' + esc(st.err) + '</div>';
     if (st.msg) notice += '<div class="ext-ok" style="margin-bottom:10px">' + esc(st.msg) + '</div>';
 
     pg.innerHTML =
-      '<div class="page-head"><div><h1>Quản lý & Tính điểm KPI</h1><p>Thiết lập kho tiêu chí, bộ quy tắc xếp loại/thưởng vượt 100%, template theo phòng ban và phân quyền.</p></div></div>' +
+      '<div class="page-head" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">' +
+        '<div><h1>Quản lý &amp; Tính điểm KPI</h1><p>Thiết lập tiêu chí, quy tắc thưởng (% hoặc mốc điểm VNĐ), template theo phòng ban và chấm điểm hàng tháng.</p></div>' +
+        '<div class="ext-kpi-row" style="margin:0">' +
+          (!st.showSetup ? '<button type="button" id="kpi-show-setup" class="btn btn-soft">Hiện lộ trình</button>' : '') +
+          '<button type="button" id="kpi-open-guide" class="btn btn-soft">? Hướng dẫn nhanh</button>' +
+        '</div>' +
+      '</div>' +
       '<div class="card card-pad">' +
         allWarn +
+        setupBar +
         '<div class="ext-kpi-tabs">' + tabHtml + '</div>' +
         notice +
         '<div id="ext-kpi-body"></div>' +
-      '</div>';
+      '</div>' +
+      guideModal;
+
+    var openGuideBtn = document.getElementById('kpi-open-guide');
+    if (openGuideBtn) openGuideBtn.onclick = function () { st.showGuide = true; drawKpiWorkspace(); };
+    var closeGuideBtn = document.getElementById('kpi-guide-close');
+    if (closeGuideBtn) closeGuideBtn.onclick = function () { st.showGuide = false; drawKpiWorkspace(); };
+    var guideBg = document.getElementById('kpi-guide-bg');
+    if (guideBg) guideBg.onclick = function (ev) { if (ev.target === guideBg) { st.showGuide = false; drawKpiWorkspace(); } };
+    var hideSetupBtn = document.getElementById('kpi-hide-setup');
+    if (hideSetupBtn) hideSetupBtn.onclick = function () { st.showSetup = false; drawKpiWorkspace(); };
+    var showSetupBtn = document.getElementById('kpi-show-setup');
+    if (showSetupBtn) showSetupBtn.onclick = function () { st.showSetup = true; drawKpiWorkspace(); };
+    pg.querySelectorAll('[data-kstep]').forEach(function (b) {
+      b.onclick = function () {
+        st.tab = b.getAttribute('data-kstep');
+        st.err = ''; st.msg = '';
+        loadTabData().then(drawKpiWorkspace);
+      };
+    });
 
     pg.querySelectorAll('[data-ktab]').forEach(function (b) {
       b.onclick = function () {
@@ -381,9 +519,9 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
             '<div><label class="ext-kpi-lbl">Mã tiêu chí *</label><input id="kk-ma" class="ext-kpi-inp" style="width:100%" value="' + esc(e.ma || '') + '" placeholder="VD: KPI_HAI_LONG"></div>' +
             '<div><label class="ext-kpi-lbl">Tên tiêu chí *</label><input id="kk-ten" class="ext-kpi-inp" style="width:100%" value="' + esc(e.ten || '') + '" placeholder="VD: Chỉ số hài lòng khách hàng"></div>' +
             '<div><label class="ext-kpi-lbl">Nhóm</label><input id="kk-nhom" class="ext-kpi-inp" style="width:100%" value="' + esc(e.nhom || '') + '" placeholder="Chuyên môn / Kỷ luật..."></div>' +
-            '<div><label class="ext-kpi-lbl">Đơn vị tính (trống = chấm %)</label><input id="kk-donvi" class="ext-kpi-inp" style="width:100%" value="' + esc(e.don_vi || '') + '" placeholder="VD: lead, đơn, triệu"></div>' +
-            '<div><label class="ext-kpi-lbl">Trần vượt % (để trống = không giới hạn)</label><input id="kk-tran" type="number" class="ext-kpi-inp" style="width:100%" value="' + esc(e.tran_vuot == null ? '' : e.tran_vuot) + '" placeholder="VD: 150"></div>' +
-            '<div><label class="ext-kpi-lbl">Phân loại tác động lương</label><select id="kk-tdl" class="ext-kpi-inp" style="width:100%">' +
+            '<div><label class="ext-kpi-lbl">Đơn vị tính (trống = chấm %)' + tip('VD: điểm, buổi, lead, triệu. Để trống nếu chấm trực tiếp theo %.') + '</label><input id="kk-donvi" class="ext-kpi-inp" style="width:100%" value="' + esc(e.don_vi || '') + '" placeholder="VD: điểm, buổi, lead"></div>' +
+            '<div><label class="ext-kpi-lbl">Trần vượt (để trống = không giới hạn)' + tip('Giới hạn tối đa điểm/% đạt của tiêu chí này. Để trống nếu muốn cộng không giới hạn (khuyên dùng cho điểm giáo viên).') + '</label><input id="kk-tran" type="number" class="ext-kpi-inp" style="width:100%" value="' + esc(e.tran_vuot == null ? '' : e.tran_vuot) + '" placeholder="VD: 150 (trống = không chặn)"></div>' +
+            '<div><label class="ext-kpi-lbl">Phân loại tác động lương' + tip('Tính lương: cộng vào tổng điểm KPI để tính thưởng. Chỉ đo đếm: chỉ hiện ở báo cáo tham khảo, không cộng tổng.') + '</label><select id="kk-tdl" class="ext-kpi-inp" style="width:100%">' +
               '<option value="1"' + (e.tac_dong_luong !== 0 ? ' selected' : '') + '>Tác động bảng tính lương</option>' +
               '<option value="0"' + (e.tac_dong_luong === 0 ? ' selected' : '') + '>Không tính lương (Chỉ đo đếm / Tham khảo)</option>' +
             '</select></div>' +
@@ -412,7 +550,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
               '<option value="count"' + (cf.che_do_tinh === 'count' ? ' selected' : '') + '>Đếm lượt (COUNT)</option>' +
               '<option value="pct_target"' + (cf.che_do_tinh === 'pct_target' ? ' selected' : '') + '>% so với Mục tiêu</option>' +
             '</select></div>' +
-            '<div><label class="ext-kpi-lbl">Mức chuẩn (=100%, trống = giữ nguyên)</label><input id="kk-fchuan" type="number" step="0.01" class="ext-kpi-inp" style="width:100%" value="' + esc(cf.muc_chuan == null ? '' : cf.muc_chuan) + '" placeholder="VD: 5 (nếu 5 sao = 100%)"></div>' +
+            '<div><label class="ext-kpi-lbl">Mức chuẩn (=100%, trống = giữ nguyên)' + tip('Nhập số để quy đổi ra % (VD: 5 sao = 100%). Để trống nếu muốn giữ nguyên số điểm cộng dồn.') + '</label><input id="kk-fchuan" type="number" step="0.01" class="ext-kpi-inp" style="width:100%" value="' + esc(cf.muc_chuan == null ? '' : cf.muc_chuan) + '" placeholder="VD: 5 (trống = giữ nguyên điểm)"></div>' +
           '</div>' +
           '<div id="kk-bk-cfg" class="ext-kpi-grid" style="margin-top:10px;' + (isAuto && isBk ? '' : 'display:none') + '">' +
             '<div><label class="ext-kpi-lbl">Mã chỉ số bảng kê *</label><input id="kk-mcs" class="ext-kpi-inp" style="width:100%" value="' + esc(cf.ma_chi_so || '') + '" placeholder="VD: rating_kh"></div>' +
@@ -422,7 +560,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
               '<option value="count"' + (cf.ham === 'count' ? ' selected' : '') + '>Đếm lượt (COUNT)</option>' +
               '<option value="pct_ge"' + (cf.ham === 'pct_ge' ? ' selected' : '') + '>Tỉ lệ % đạt ngưỡng (>=)</option>' +
             '</select></div>' +
-            '<div><label class="ext-kpi-lbl">Mức chuẩn (=100%)</label><input id="kk-chuan" type="number" step="0.01" class="ext-kpi-inp" style="width:100%" value="' + esc(cf.muc_chuan == null ? '4.5' : cf.muc_chuan) + '"></div>' +
+            '<div><label class="ext-kpi-lbl">Mức chuẩn (=100%, trống = giữ nguyên)' + tip('Nhập số để quy đổi ra % (VD: 4.5 = 100%). Để trống nếu muốn giữ nguyên tổng điểm từ bảng kê.') + '</label><input id="kk-chuan" type="number" step="0.01" class="ext-kpi-inp" style="width:100%" value="' + esc(cf.muc_chuan == null ? '' : cf.muc_chuan) + '" placeholder="VD: 4.5 (trống = giữ nguyên điểm)"></div>' +
             '<div><label class="ext-kpi-lbl">Ngưỡng đạt (cho pct_ge)</label><input id="kk-ngdat" type="number" step="0.01" class="ext-kpi-inp" style="width:100%" value="' + esc(cf.nguong_dat == null ? '4' : cf.nguong_dat) + '"></div>' +
           '</div>' +
           '<div id="kk-cc-cfg" class="ext-kpi-grid" style="margin-top:10px;' + (isAuto && !isBk ? '' : 'display:none') + '">' +
@@ -477,13 +615,15 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
           '<option value="auto"' + (st.khoLoai === 'auto' ? ' selected' : '') + '>Hệ thống tự tính</option>' +
         '</select>' +
       '</div>' +
-      (canEdit && !e ? '<button type="button" id="kk-add" class="btn btn-pri">+ Thêm tiêu chí KPI</button>' : '') +
+      (canEdit && !e ? '<div class="ext-kpi-row" style="margin:0"><button type="button" id="kk-add-gv" class="btn btn-soft">+ Mẫu Giáo viên (Điểm dạy)</button><button type="button" id="kk-add" class="btn btn-pri">+ Thêm tiêu chí KPI</button></div>' : '') +
     '</div>';
 
-    bd.innerHTML =
-      khoBar +
-      formHtml +
-      '<div class="ext-kpi-tbl-wrap"><table class="ext-tbl"><thead><tr><th>Mã</th><th>Tên tiêu chí</th><th>Loại</th><th>Trần vượt</th><th>Trạng thái</th><th></th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>';
+    var khoBodyHtml = khoList.length
+      ? '<div class="ext-kpi-tbl-wrap"><table class="ext-tbl"><thead><tr><th>Mã</th><th>Tên tiêu chí</th><th>Loại</th><th>Trần vượt</th><th>Trạng thái</th><th></th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>'
+      : '<div class="ext-kpi-empty"><div><b>Chưa có tiêu chí KPI nào phù hợp</b></div><div style="font-size:13px;margin:4px 0 10px">Bước 1: Tạo các tiêu chí đánh giá (hoặc dùng nhanh mẫu Điểm giảng dạy cho đội giáo viên).</div>' +
+        (canEdit && !e ? '<button type="button" id="kk-empty-gv" class="btn btn-soft" style="margin-right:6px">+ Mẫu Giáo viên</button><button type="button" id="kk-empty-add" class="btn btn-pri">+ Thêm tiêu chí đầu tiên</button>' : '') + '</div>';
+
+    bd.innerHTML = khoBar + formHtml + khoBodyHtml;
 
     var kkFltQ = document.getElementById('kk-flt-q');
     if (kkFltQ) kkFltQ.oninput = function () {
@@ -496,8 +636,24 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     var kkFltLoai = document.getElementById('kk-flt-loai');
     if (kkFltLoai) kkFltLoai.onchange = function () { st.khoLoai = kkFltLoai.value; drawKpiWorkspace(); };
 
-    var addBtn = document.getElementById('kk-add');
+    var addBtn = document.getElementById('kk-add') || document.getElementById('kk-empty-add');
     if (addBtn) addBtn.onclick = function () { st.editKho = { loai: 'manual', nguon: 'bang_ke', cong_thuc: {} }; drawKpiWorkspace(); };
+    var addGvBtn = document.getElementById('kk-add-gv') || document.getElementById('kk-empty-gv');
+    if (addGvBtn) addGvBtn.onclick = function () {
+      st.editKho = {
+        ma: 'KPI_GIANG_DAY',
+        ten: 'Điểm đóng góp giảng dạy',
+        nhom: 'Giảng dạy',
+        don_vi: 'điểm',
+        loai: 'auto',
+        nguon: 'bang_ke',
+        tac_dong_luong: 1,
+        tran_vuot: null,
+        mo_ta: 'Tổng điểm các buổi dạy trong tháng (giữ nguyên số điểm, không quy đổi %)',
+        cong_thuc: { ma_chi_so: 'diem_giang_day', ham: 'sum', muc_chuan: null, nguong_dat: 0 }
+      };
+      drawKpiWorkspace();
+    };
 
     var loaiSel = document.getElementById('kk-loai');
     var nguonSel = document.getElementById('kk-nguon');
@@ -526,10 +682,11 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
         var nguon = nguonSel ? nguonSel.value : 'bang_ke';
         var congThuc = {};
         if (loai === 'auto' && nguon === 'bang_ke') {
+          var chEl = document.getElementById('kk-chuan');
           congThuc = {
             ma_chi_so: document.getElementById('kk-mcs').value,
             ham: document.getElementById('kk-ham').value,
-            muc_chuan: Number(document.getElementById('kk-chuan').value || 0),
+            muc_chuan: (chEl && chEl.value !== '') ? Number(chEl.value) : null,
             nguong_dat: Number(document.getElementById('kk-ngdat').value || 0)
           };
         } else if (loai === 'auto' && nguon === 'form') {
@@ -655,8 +812,41 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
               '<input type="number" class="ext-kpi-inp qt-bh" data-hang="' + esc(g.hang) + '" style="width:110px" value="' + esc(val) + '"></div>';
           }).join('') +
         '</div>';
+      } else if (pp === 'theo_moc_tien') {
+        var moc = th.moc || [];
+        var mocWarns = validateRanges(moc, 'tu', 'den');
+        var mocWarnHtml = mocWarns.length
+          ? '<div class="ext-kpi-warn"><b>Lưu ý khoảng mốc điểm:</b> ' + esc(mocWarns.join(' · ')) + '</div>'
+          : '';
+        var mocHead = '<div class="ext-kpi-row ext-kpi-colhd" style="margin-bottom:4px">' +
+          '<span style="width:110px">Từ điểm (>=)</span>' +
+          '<span style="width:120px">Đến điểm (<)</span>' +
+          '<span style="width:170px">Tiền thưởng (VNĐ)</span>' +
+          '<span>Diễn giải</span>' +
+        '</div>';
+        bonusCfgHtml =
+          '<div style="margin-bottom:8px"><label class="ext-kpi-lbl">Trần tiền thưởng tối đa VNĐ (để trống = không chặn trên)</label>' +
+          '<input id="qt-tran-tien" type="number" step="10000" class="ext-kpi-inp" style="width:180px" value="' + esc(th.tran_tien == null ? '' : th.tran_tien) + '" placeholder="Không giới hạn"></div>' +
+          mocWarnHtml +
+          (moc.length ? mocHead : '') +
+          moc.map(function (m, idx) {
+            var denTxt = (m.den == null || m.den === '') ? 'trở lên' : ('đến dưới ' + esc(m.den));
+            var previewTxt = 'Từ ' + esc(m.tu == null ? 0 : m.tu) + ' ' + denTxt + ' điểm → ' + esc(fmtVnd(m.so_tien || 0));
+            return '<div class="ext-kpi-row qt-moc-row">' +
+              '<input type="number" step="0.1" class="ext-kpi-inp qt-m-tu" style="width:110px" placeholder="Từ điểm" value="' + esc(m.tu) + '">' +
+              '<input type="number" step="0.1" class="ext-kpi-inp qt-m-den" style="width:120px" placeholder="Trống = ∞" value="' + esc(m.den == null ? '' : m.den) + '">' +
+              '<input type="number" step="10000" min="0" class="ext-kpi-inp qt-m-tien" style="width:170px" placeholder="Số tiền VNĐ" value="' + esc(m.so_tien == null ? 0 : m.so_tien) + '">' +
+              '<button type="button" class="btn btn-soft" data-qt-delm="' + idx + '">Xóa</button>' +
+              '<span style="font-size:12px;color:var(--muted)">' + previewTxt + '</span>' +
+            '</div>';
+          }).join('') +
+          '<button type="button" id="qt-add-moc" class="btn btn-soft">+ Thêm mốc thưởng</button>';
       } else {
         var doan = th.doan || [];
+        var doanWarns = validateRanges(doan, 'tu', 'den');
+        var doanWarnHtml = doanWarns.length
+          ? '<div class="ext-kpi-warn"><b>Lưu ý khoảng điểm:</b> ' + esc(doanWarns.join(' · ')) + '</div>'
+          : '';
         var doanHead = '<div class="ext-kpi-row ext-kpi-colhd" style="margin-bottom:4px">' +
           '<span style="width:75px">Từ điểm</span>' +
           '<span style="width:85px">Đến điểm</span>' +
@@ -668,6 +858,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
         bonusCfgHtml =
           '<div style="margin-bottom:8px"><label class="ext-kpi-lbl">Trần thưởng tối đa % (để trống = không chặn trên)</label>' +
           '<input id="qt-tran-thuong" type="number" class="ext-kpi-inp" style="width:140px" value="' + esc(th.tran_thuong == null ? '' : th.tran_thuong) + '"></div>' +
+          doanWarnHtml +
           (doan.length ? doanHead : '') +
           doan.map(function (d, idx) {
             var isVuot = d.kieu === 'vuot_nguong';
@@ -696,10 +887,11 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
           '<input id="qt-ten" class="ext-kpi-inp" style="width:min(420px,100%)" value="' + esc(e.ten || '') + '" placeholder="VD: Bộ quy tắc Sales 2026"></div>' +
           '<div style="margin-bottom:10px"><label class="ext-kpi-lbl">Ngưỡng xếp loại</label>' + gradesHtml +
           '<button type="button" id="qt-add-grade" class="btn btn-soft">+ Thêm hạng</button></div>' +
-          '<div style="margin-bottom:10px"><label class="ext-kpi-lbl">Phương pháp tính tỉ lệ thưởng</label>' +
+          '<div style="margin-bottom:10px"><label class="ext-kpi-lbl">Phương pháp tính thưởng</label>' +
           '<select id="qt-pp" class="ext-kpi-inp">' +
-            '<option value="theo_hang"' + (pp === 'theo_hang' ? ' selected' : '') + '>Theo hạng xếp loại (A/B/C/D)</option>' +
-            '<option value="tuyen_tinh"' + (pp === 'tuyen_tinh' ? ' selected' : '') + '>Theo đoạn tuyến tính có chặn trên/dưới</option>' +
+            '<option value="theo_hang"' + (pp === 'theo_hang' ? ' selected' : '') + '>Theo hạng xếp loại (A/B/C/D → % lương HS)</option>' +
+            '<option value="tuyen_tinh"' + (pp === 'tuyen_tinh' ? ' selected' : '') + '>Theo đoạn tuyến tính (% lương HS)</option>' +
+            '<option value="theo_moc_tien"' + (pp === 'theo_moc_tien' ? ' selected' : '') + '>Theo mốc điểm → Thưởng tiền VNĐ (Giáo viên / Đóng góp)</option>' +
           '</select></div>' +
           bonusCfgHtml +
           '<div class="ext-kpi-grid" style="margin-top:10px">' +
@@ -720,9 +912,8 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
             '<div class="ext-kpi-row">' +
               '<b style="font-size:13px">Thử tính nhanh:</b>' +
               '<span style="font-size:12.5px">Điểm:</span>' +
-              '<input id="qt-test-score" type="number" step="0.1" class="ext-kpi-inp" style="width:85px" value="105">' +
-              '<span style="font-size:12.5px">Lương HS:</span>' +
-              '<input id="qt-test-hs" type="number" step="100000" class="ext-kpi-inp" style="width:120px" value="5000000">' +
+              '<input id="qt-test-score" type="number" step="0.1" class="ext-kpi-inp" style="width:95px" value="' + (pp === 'theo_moc_tien' ? '750' : '105') + '">' +
+              (pp === 'theo_moc_tien' ? '' : '<span style="font-size:12.5px">Lương HS:</span><input id="qt-test-hs" type="number" step="100000" class="ext-kpi-inp" style="width:120px" value="5000000">') +
               '<button type="button" id="qt-test-btn" class="btn btn-soft">Tính thử</button>' +
               '<span id="qt-test-out" style="font-size:13px;font-weight:600"></span>' +
             '</div>' +
@@ -741,10 +932,13 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
         : '<span class="ext-kpi-badge ext-kb-off">Đã tắt</span>';
       var roundLbl = Number(q.lam_tron) > 1 ? ('Làm tròn ' + fmtVnd(q.lam_tron).replace(' đ', 'đ')) : 'Làm tròn 1đ';
       var extraInfo = (q.nhan_ty_le_cong ? 'Có nhân ngày công' : 'Không nhân công') + ' · ' + roundLbl;
+      var ppLbl = q.phuong_phap_thuong === 'tuyen_tinh'
+        ? 'Tuyến tính theo đoạn (%)'
+        : (q.phuong_phap_thuong === 'theo_moc_tien' ? 'Theo mốc điểm (VNĐ)' : 'Theo hạng (%)');
       return '<tr>' +
         '<td><b>' + esc(q.ten) + '</b></td>' +
         '<td>' + esc(gTxt) + '</td>' +
-        '<td>' + (q.phuong_phap_thuong === 'tuyen_tinh' ? 'Tuyến tính theo đoạn' : 'Theo hạng') + '<div class="ext-req-meta">' + esc(extraInfo) + '</div></td>' +
+        '<td>' + ppLbl + '<div class="ext-req-meta">' + esc(extraInfo) + '</div></td>' +
         '<td>' + stBadge + '</td>' +
         '<td>' + (canEdit ? '<button type="button" class="btn btn-soft" data-qtedit="' + esc(q.id) + '">Sửa</button> ' +
           '<button type="button" class="btn btn-soft" data-qttog="' + esc(q.id) + '" data-act="' + (q.active ? '0' : '1') + '">' + (q.active ? 'Tắt' : 'Bật') + '</button> ' +
@@ -752,10 +946,18 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       '</tr>';
     }).join('') || '<tr><td colspan="5" style="color:var(--muted)">Chưa có bộ quy tắc nào.</td></tr>';
 
-    bd.innerHTML =
-      (canEdit && !e ? '<div style="margin-bottom:10px"><button type="button" id="qt-add" class="btn btn-pri">+ Thêm bộ quy tắc</button></div>' : '') +
-      formHtml +
-      '<table class="ext-tbl"><thead><tr><th>Tên bộ quy tắc</th><th>Ngưỡng xếp loại</th><th>Cách tính thưởng</th><th>Trạng thái</th><th></th></tr></thead><tbody>' + listHtml + '</tbody></table>';
+    var qtBar = (canEdit && !e)
+      ? '<div class="ext-kpi-row" style="justify-content:flex-end;margin-bottom:10px">' +
+          '<button type="button" id="qt-add-gv" class="btn btn-soft">+ Mẫu Giáo viên (Mốc điểm VNĐ)</button>' +
+          '<button type="button" id="qt-add" class="btn btn-pri">+ Thêm bộ quy tắc</button>' +
+        '</div>'
+      : '';
+    var qtBody = (st.quytac || []).length
+      ? '<table class="ext-tbl"><thead><tr><th>Tên bộ quy tắc</th><th>Ngưỡng xếp loại</th><th>Cách tính thưởng</th><th>Trạng thái</th><th></th></tr></thead><tbody>' + listHtml + '</tbody></table>'
+      : '<div class="ext-kpi-empty"><div><b>Chưa có bộ quy tắc thưởng nào</b></div><div style="font-size:13px;margin:4px 0 10px">Bước 2: Tạo bộ quy tắc để quy đổi điểm KPI sang xếp loại &amp; tiền thưởng.</div>' +
+        (canEdit && !e ? '<button type="button" id="qt-empty-gv" class="btn btn-soft" style="margin-right:6px">+ Mẫu Giáo viên</button><button type="button" id="qt-empty-add" class="btn btn-pri">+ Thêm bộ quy tắc</button>' : '') + '</div>';
+
+    bd.innerHTML = qtBar + formHtml + qtBody;
 
     function syncFormToState() {
       if (!st.editQt) return;
@@ -781,6 +983,23 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
           map[inp.getAttribute('data-hang')] = Number(inp.value || 0);
         });
         st.editQt.thuong = map;
+      } else if (st.editQt.phuong_phap_thuong === 'theo_moc_tien') {
+        var ttTien = document.getElementById('qt-tran-tien');
+        var moc = [];
+        var mtus = bd.querySelectorAll('.qt-m-tu');
+        var mdens = bd.querySelectorAll('.qt-m-den');
+        var mtiens = bd.querySelectorAll('.qt-m-tien');
+        for (var mj = 0; mj < mtus.length; mj++) {
+          moc.push({
+            tu: Number(mtus[mj].value || 0),
+            den: mdens[mj].value === '' ? null : Number(mdens[mj].value),
+            so_tien: Number(mtiens[mj].value || 0)
+          });
+        }
+        st.editQt.thuong = {
+          tran_tien: (ttTien && ttTien.value !== '') ? Number(ttTien.value) : null,
+          moc: moc
+        };
       } else {
         var tt = document.getElementById('qt-tran-thuong');
         var doan = [];
@@ -812,14 +1031,46 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       }
     }
 
-    var addBtn = document.getElementById('qt-add');
+    var addBtn = document.getElementById('qt-add') || document.getElementById('qt-empty-add');
     if (addBtn) addBtn.onclick = function () { st.editQt = defaultQuyTac(); drawKpiWorkspace(); };
+    var addGvQt = document.getElementById('qt-add-gv') || document.getElementById('qt-empty-gv');
+    if (addGvQt) addGvQt.onclick = function () {
+      st.editQt = {
+        ten: 'Quy tắc thưởng Giáo viên (theo mốc điểm)',
+        xep_loai: [
+          { hang: 'A', ten: 'Xuất sắc', tu: 2000 },
+          { hang: 'B', ten: 'Tốt', tu: 500 },
+          { hang: 'C', ten: 'Cơ bản', tu: 0 }
+        ],
+        phuong_phap_thuong: 'theo_moc_tien',
+        nhan_ty_le_cong: false,
+        lam_tron: 1000,
+        thuong: {
+          tran_tien: null,
+          moc: [
+            { tu: 0, den: 500, so_tien: 500000 },
+            { tu: 500, den: 2000, so_tien: 2000000 },
+            { tu: 2000, den: null, so_tien: 5000000 }
+          ]
+        }
+      };
+      drawKpiWorkspace();
+    };
 
     var ppSel = document.getElementById('qt-pp');
     if (ppSel) ppSel.onchange = function () {
       syncFormToState();
       if (st.editQt.phuong_phap_thuong === 'tuyen_tinh' && !st.editQt.thuong.doan) {
         st.editQt.thuong = defaultQuyTac().thuong;
+      } else if (st.editQt.phuong_phap_thuong === 'theo_moc_tien' && !st.editQt.thuong.moc) {
+        st.editQt.thuong = {
+          tran_tien: null,
+          moc: [
+            { tu: 0, den: 500, so_tien: 0 },
+            { tu: 500, den: 2000, so_tien: 1000000 },
+            { tu: 2000, den: null, so_tien: 3000000 }
+          ]
+        };
       }
       drawKpiWorkspace();
     };
@@ -834,6 +1085,21 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       b.onclick = function () {
         syncFormToState();
         st.editQt.xep_loai.splice(Number(b.getAttribute('data-qt-delg')), 1);
+        drawKpiWorkspace();
+      };
+    });
+
+    var addM = document.getElementById('qt-add-moc');
+    if (addM) addM.onclick = function () {
+      syncFormToState();
+      if (!st.editQt.thuong.moc) st.editQt.thuong.moc = [];
+      st.editQt.thuong.moc.push({ tu: 0, den: null, so_tien: 0 });
+      drawKpiWorkspace();
+    };
+    bd.querySelectorAll('[data-qt-delm]').forEach(function (b) {
+      b.onclick = function () {
+        syncFormToState();
+        st.editQt.thuong.moc.splice(Number(b.getAttribute('data-qt-delm')), 1);
         drawKpiWorkspace();
       };
     });
@@ -882,7 +1148,13 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       }).then(function (r) {
         var out = document.getElementById('qt-test-out');
         if (!out) return;
-        if (r && r.ok) out.textContent = 'Hạng ' + r.grade.hang + ' (' + r.grade.ten + ') → Thưởng: ' + r.ti_le_thuong + '%' + (r.tien_thuong ? (' = ' + fmtVnd(r.tien_thuong)) : '');
+        if (r && r.ok) {
+          if (st.editQt.phuong_phap_thuong === 'theo_moc_tien') {
+            out.textContent = 'Hạng ' + r.grade.hang + ' (' + r.grade.ten + ') → Thưởng: ' + fmtVnd(r.tien_thuong || 0);
+          } else {
+            out.textContent = 'Hạng ' + r.grade.hang + ' (' + r.grade.ten + ') → Thưởng: ' + r.ti_le_thuong + '%' + (r.tien_thuong ? (' = ' + fmtVnd(r.tien_thuong)) : '');
+          }
+        }
         else out.textContent = (r && r.error) || 'Lỗi tính thử';
       });
     };
@@ -1002,7 +1274,17 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
           '<button type="button" class="btn btn-soft" data-tpl-del="' + idx + '">Xóa</button>' +
         '</div>';
       }).join('') + '</div>';
-      var sumColor = Math.round(sumW * 100) === 10000 ? '#166534' : '#b91c1c';
+      var isPointQt = false;
+      for (var qi = 0; qi < (st.quytac || []).length; qi++) {
+        if (st.quytac[qi].id === e.quytac_id && st.quytac[qi].phuong_phap_thuong === 'theo_moc_tien') {
+          isPointQt = true;
+          break;
+        }
+      }
+      var sumColor = isPointQt ? '#166534' : (Math.round(sumW * 100) === 10000 ? '#166534' : '#b91c1c');
+      var sumNote = isPointQt
+        ? ' — chế độ tính điểm: trọng số là hệ số nhân (100% = ×1 điểm), không bắt buộc tổng = 100%'
+        : ' — yêu cầu 100%';
 
       formHtml =
         '<div class="ext-kpi-box">' +
@@ -1013,7 +1295,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
             '<div><label class="ext-kpi-lbl">Chức vụ áp dụng</label><select id="tpl-cv" class="ext-kpi-inp" style="width:100%">' + cvOpts + '</select></div>' +
             '<div><label class="ext-kpi-lbl">Bộ quy tắc xếp loại & thưởng *</label><select id="tpl-qt" class="ext-kpi-inp" style="width:100%">' + qtOpts + '</select></div>' +
           '</div>' +
-          '<div style="margin-top:12px"><label class="ext-kpi-lbl">Danh sách tiêu chí (Tổng trọng số hiện tại: <b id="tpl-sum-w" style="color:' + sumColor + '">' + sumW + '%</b> — yêu cầu 100%)</label>' +
+          '<div style="margin-top:12px"><label class="ext-kpi-lbl">Danh sách tiêu chí (Tổng trọng số hiện tại: <b id="tpl-sum-w" style="color:' + sumColor + '">' + sumW + '%</b>' + sumNote + ')</label>' +
           ((e.tieu_chi || []).length ? itemsHead : '') +
           itemsHtml +
           '<button type="button" id="tpl-add-item" class="btn btn-soft">+ Thêm tiêu chí</button></div>' +
@@ -1040,10 +1322,15 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       '</tr>';
     }).join('') || '<tr><td colspan="6" style="color:var(--muted)">Chưa có template KPI nào.</td></tr>';
 
+    var tplBody = (st.templates || []).length
+      ? '<table class="ext-tbl"><thead><tr><th>Tên template</th><th>Phòng ban</th><th>Chức vụ</th><th>Số tiêu chí</th><th>Trạng thái</th><th></th></tr></thead><tbody>' + listHtml + '</tbody></table>'
+      : '<div class="ext-kpi-empty"><div><b>Chưa có Template KPI nào</b></div><div style="font-size:13px;margin:4px 0 10px">Bước 3: Tạo Template để gắn bộ tiêu chí &amp; quy tắc thưởng cho từng phòng ban/chức vụ.</div>' +
+        (canEdit && !e ? '<button type="button" id="tpl-empty-add" class="btn btn-pri">+ Tạo Template KPI đầu tiên</button>' : '') + '</div>';
+
     bd.innerHTML =
       (canEdit && !e ? '<div style="margin-bottom:10px"><button type="button" id="tpl-add" class="btn btn-pri">+ Tạo Template KPI</button></div>' : '') +
       formHtml +
-      '<table class="ext-tbl"><thead><tr><th>Tên template</th><th>Phòng ban</th><th>Chức vụ</th><th>Số tiêu chí</th><th>Trạng thái</th><th></th></tr></thead><tbody>' + listHtml + '</tbody></table>';
+      tplBody;
 
     function syncTplToState() {
       if (!st.editTpl) return;
@@ -1069,7 +1356,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       st.editTpl.tieu_chi = arr;
     }
 
-    var addBtn = document.getElementById('tpl-add');
+    var addBtn = document.getElementById('tpl-add') || document.getElementById('tpl-empty-add');
     if (addBtn) addBtn.onclick = function () {
       var defQt = st.quytac[0] ? st.quytac[0].id : '';
       var defK = st.kho[0] ? st.kho[0].id : '';
@@ -1124,6 +1411,9 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     }
     bd.querySelectorAll('.tpl-k-w').forEach(function (inp) { inp.oninput = refreshTplSumW; });
     bd.querySelectorAll('.tpl-k-tdl').forEach(function (sel) { sel.onchange = refreshTplSumW; });
+
+    var tplQtSel = document.getElementById('tpl-qt');
+    if (tplQtSel) tplQtSel.onchange = function () { syncTplToState(); drawKpiWorkspace(); };
 
     var dragFromIdx = -1;
     bd.querySelectorAll('.tpl-item-row').forEach(function (row) {
@@ -1310,24 +1600,32 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       return '<option value="' + x[0] + '"' + (st.fltSt === x[0] ? ' selected' : '') + '>' + x[1] + '</option>';
     }).join('');
 
-    var kyBar = '<div class="ext-kpi-box"><div class="ext-kpi-row" style="justify-content:space-between">' +
-      '<div class="ext-kpi-row" style="margin:0">' +
-        '<label style="font-size:13px;font-weight:600">Tháng:</label>' +
-        '<input id="kc-thang" type="month" class="ext-kpi-inp" value="' + esc(st.thang) + '">' +
-        '<input id="kc-q" class="ext-kpi-inp" style="width:165px" placeholder="Tìm tên, mã NV..." value="' + esc(st.fltQ || '') + '">' +
-        '<select id="kc-pb" class="ext-kpi-inp">' + pbOpts + '</select>' +
-        '<select id="kc-st" class="ext-kpi-inp">' + stOpts + '</select>' +
-        (kyCur ? (isLocked ? '<span class="ext-kpi-badge ext-kb-off">Kỳ đang khóa</span>' : '<span class="ext-kpi-badge ext-kb-on">Kỳ đang mở</span>') : '<span class="ext-kpi-badge ext-kb-man">Chưa mở kỳ</span>') +
+    var kyBar = '<div class="ext-kpi-box">' +
+      '<div class="ext-kpi-row" style="justify-content:space-between">' +
+        '<div class="ext-kpi-row" style="margin:0">' +
+          '<label style="font-size:13px;font-weight:600">Tháng:</label>' +
+          '<input id="kc-thang" type="month" class="ext-kpi-inp" value="' + esc(st.thang) + '">' +
+          '<input id="kc-q" class="ext-kpi-inp" style="width:165px" placeholder="Tìm tên, mã NV..." value="' + esc(st.fltQ || '') + '">' +
+          '<select id="kc-pb" class="ext-kpi-inp">' + pbOpts + '</select>' +
+          '<select id="kc-st" class="ext-kpi-inp">' + stOpts + '</select>' +
+          (kyCur ? (isLocked ? '<span class="ext-kpi-badge ext-kb-off">Kỳ đang khóa</span>' : '<span class="ext-kpi-badge ext-kb-on">Kỳ đang mở</span>') : '<span class="ext-kpi-badge ext-kb-man">Chưa mở kỳ</span>') +
+        '</div>' +
+        (canKy && !isLocked ? '<div class="ext-kpi-row" style="margin:0"><span style="font-size:12px;color:var(--muted)">Hạn tự chấm:</span><input id="kc-han" type="date" class="ext-kpi-inp" title="Hạn nhân viên tự chấm" value="' + esc(kyCur && kyCur.han_tu_cham ? kyCur.han_tu_cham : '') + '"><button type="button" id="kc-open" class="btn btn-pri">Mở kỳ / Sinh phiếu</button></div>' : '') +
       '</div>' +
-      '<div class="ext-kpi-row" style="margin:0">' +
-        (canKy && !isLocked ? '<span style="font-size:12px;color:var(--muted)">Hạn tự chấm:</span><input id="kc-han" type="date" class="ext-kpi-inp" title="Hạn nhân viên tự chấm" value="' + esc(kyCur && kyCur.han_tu_cham ? kyCur.han_tu_cham : '') + '"><button type="button" id="kc-open" class="btn btn-pri">Mở kỳ / Sinh phiếu</button>' : '') +
-        (canKy && !isLocked ? '<button type="button" id="kc-add-one" class="btn btn-soft">+ Lập phiếu cá nhân</button>' : '') +
-        (canKy && kyCur && !isLocked ? '<button type="button" id="kc-recalc" class="btn btn-soft">Tính lại điểm tự động</button>' : '') +
-        (canKy && kyCur && !isLocked ? '<button type="button" id="kc-regen-all" class="btn btn-soft">Regenerate cả kỳ</button>' : '') +
-        (canKy && kyCur && !isLocked ? '<button type="button" id="kc-lock" class="btn btn-soft">Chốt kỳ</button>' : '') +
-        (canKy && kyCur && isLocked ? '<button type="button" id="kc-unlock" class="btn btn-soft">Mở khóa kỳ</button>' : '') +
-      '</div>' +
-    '</div></div>';
+      ((canKy && (kyCur || !isLocked))
+        ? '<div class="ext-kpi-row" style="margin:8px 0 0;padding-top:8px;border-top:1px dashed var(--line,#e2e8f0);justify-content:space-between">' +
+            '<div class="ext-kpi-row" style="margin:0">' +
+              (canKy && !isLocked ? '<button type="button" id="kc-add-one" class="btn btn-soft">+ Lập phiếu cá nhân</button>' : '') +
+              (canKy && kyCur && !isLocked ? '<button type="button" id="kc-recalc" class="btn btn-soft" title="Cập nhật lại số liệu từ Form/Bảng kê/Chấm công, giữ nguyên điểm QL đã chấm">Tính lại điểm tự động</button>' : '') +
+              (canKy && kyCur && !isLocked ? '<button type="button" id="kc-regen-all" class="btn btn-soft" title="Đồng bộ lại cấu trúc tiêu chí mới từ Template vào các phiếu chưa chốt">Regenerate cả kỳ</button>' : '') +
+            '</div>' +
+            '<div class="ext-kpi-row" style="margin:0">' +
+              (canKy && kyCur && !isLocked ? '<button type="button" id="kc-lock" class="btn btn-soft" style="color:#991B1B;border-color:#fecaca">Chốt kỳ</button>' : '') +
+              (canKy && kyCur && isLocked ? '<button type="button" id="kc-unlock" class="btn btn-soft">Mở khóa kỳ</button>' : '') +
+            '</div>' +
+          '</div>'
+        : '') +
+    '</div>';
 
     var activeTpls = (st.templates || []).filter(function (t) { return t.active; });
     function tplNameById(tid) {
@@ -1366,25 +1664,36 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       '</div>';
     }
 
+    function isPointPh(ph) {
+      if (!ph) return false;
+      if (ph.phuong_phap_thuong === 'theo_moc_tien') return true;
+      for (var qi = 0; qi < (st.quytac || []).length; qi++) {
+        if (st.quytac[qi].id === ph.quytac_id) return st.quytac[qi].phuong_phap_thuong === 'theo_moc_tien';
+      }
+      return false;
+    }
+
     var gradeBox = '';
     var gp = st.gradePhieu;
     if (gp) {
+      var gpIsPt = isPointPh(gp);
+      var gpU = gpIsPt ? ' điểm' : '%';
       var itemRows = (gp.chi_tiet || []).map(function (it) {
         var isA = it.loai === 'auto';
         var dv = it.don_vi ? (' ' + esc(it.don_vi)) : '';
         var nvCell = isA
           ? (it.gia_tri_tho == null ? '–' : (esc(it.gia_tri_tho) + dv))
           : (it.chi_tieu != null
-            ? ((it.thuc_dat_nv == null ? '–' : esc(it.thuc_dat_nv) + dv) + ' → <b>' + (it.diem_tu_cham == null ? '–' : esc(it.diem_tu_cham) + '%') + '</b>')
-            : (it.diem_tu_cham == null ? '–' : esc(it.diem_tu_cham) + '%'));
+            ? ((it.thuc_dat_nv == null ? '–' : esc(it.thuc_dat_nv) + dv) + ' → <b>' + (it.diem_tu_cham == null ? '–' : esc(it.diem_tu_cham) + gpU) + '</b>')
+            : (it.diem_tu_cham == null ? '–' : esc(it.diem_tu_cham) + gpU));
         var disAttr = (gp.trang_thai === 'da_chot' || !canCham) ? ' disabled' : '';
         var hasTgt = !isA && it.chi_tieu != null && Number(it.chi_tieu) > 0;
         var tgtCell = isA
           ? '–'
-          : '<div style="display:flex;align-items:center;gap:4px"><input type="number" step="0.01" class="ext-kpi-inp gp-tgt" data-kho="' + esc(it.kho_id) + '" style="width:90px" placeholder="Trống=%" value="' + esc(it.chi_tieu == null ? '' : it.chi_tieu) + '"' + disAttr + '>' + (it.don_vi ? '<span style="font-size:12px;color:var(--muted)">' + esc(it.don_vi) + '</span>' : '') + '</div>';
+          : '<div style="display:flex;align-items:center;gap:4px"><input type="number" step="0.01" class="ext-kpi-inp gp-tgt" data-kho="' + esc(it.kho_id) + '" style="width:90px" placeholder="' + (gpIsPt ? 'Trống=điểm' : 'Trống=%') + '" value="' + esc(it.chi_tieu == null ? '' : it.chi_tieu) + '"' + disAttr + '>' + (it.don_vi ? '<span style="font-size:12px;color:var(--muted)">' + esc(it.don_vi) + '</span>' : '') + '</div>';
         var qlCell = '';
         if (isA) {
-          qlCell = '<b>' + esc(it.diem_auto == null ? 0 : it.diem_auto) + '%</b>';
+          qlCell = '<b>' + esc(it.diem_auto == null ? 0 : it.diem_auto) + gpU + '</b>';
         } else if (hasTgt) {
           var qlActVal = it.thuc_dat_ql != null ? it.thuc_dat_ql : (it.thuc_dat_nv != null ? it.thuc_dat_nv : '');
           var qlPctShow = it.diem_ql != null ? it.diem_ql : (it.diem_tu_cham != null ? it.diem_tu_cham : '');
@@ -1408,11 +1717,11 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
             if (!wkMap[lg.tuan]) wkKeys.push(lg.tuan);
             wkMap[lg.tuan] = lg;
           });
-          gpWkHtml = '<div class="ext-req-meta" style="margin-top:4px">Theo tuần: ' + wkKeys.map(function (wk) {
+          gpWkHtml = '<details class="ext-req-meta" style="margin-top:4px"><summary style="cursor:pointer;font-weight:600">Lịch sử theo tuần (' + wkKeys.length + ' tuần)</summary><div style="margin-top:3px">' + wkKeys.map(function (wk) {
             var r = wkMap[wk];
             var v = r.thuc_dat != null ? (esc(r.thuc_dat) + (it.don_vi ? ' ' + esc(it.don_vi) : '')) : (r.diem_pct != null ? (esc(r.diem_pct) + '%') : '–');
             return '<b>' + esc(wk) + '</b>: ' + v + ' (L' + esc(r.lan_thu) + ')';
-          }).join(' · ') + '</div>';
+          }).join(' · ') + '</div></details>';
         }
         var tdlSelHtml = '<select class="ext-kpi-inp gp-tdl" data-kho="' + esc(it.kho_id) + '" style="margin-top:4px;font-size:11.5px;padding:2px 6px;height:auto"' + disAttr + '>' +
           '<option value="1"' + (!isRef ? ' selected' : '') + '>Tính bảng lương</option>' +
@@ -1461,7 +1770,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       gradeBox = '<div id="gp-box" class="ext-kpi-box" style="border-color:var(--pri,#2F7D4F)">' +
         '<div class="ext-kpi-row" style="justify-content:space-between">' +
           '<h3 style="margin:0;font-size:15px">Phiếu KPI: ' + esc(gp.ten_nv) + ' (' + esc(gp.ma_nv) + ') — ' + esc(gp.pb) + '</h3>' +
-          '<div>Tiêu chí: <b>' + esc(gp.diem_ql) + '%</b>' + (adjVal ? ' (' + esc(adjStr) + '%)' : '') + ' → Tổng: <b>' + esc(gp.diem_chot) + '%</b> · Hạng <b>' + esc(gp.xep_loai || '–') + '</b> · Thưởng <b>' + esc(gp.ti_le_thuong) + '%</b> = <b>' + esc(fmtVnd(gp.tien_thuong || 0)) + '</b></div>' +
+          '<div>Tiêu chí: <b>' + esc(gp.diem_ql) + gpU + '</b>' + (adjVal ? ' (' + esc(adjStr) + gpU + ')' : '') + ' → Tổng: <b>' + esc(gp.diem_chot) + gpU + '</b> · Hạng <b>' + esc(gp.xep_loai || '–') + '</b> · ' + (gpIsPt ? ('Thưởng: <b>' + esc(fmtVnd(gp.tien_thuong || 0)) + '</b>') : ('Thưởng <b>' + esc(gp.ti_le_thuong) + '%</b> = <b>' + esc(fmtVnd(gp.tien_thuong || 0)) + '</b>')) + '</div>' +
         '</div>' +
         tplSwitchHtml +
         (gp.nhan_xet_nv ? '<p style="font-size:13px;margin:6px 0"><b>Nhân viên tự nhận xét:</b> ' + esc(gp.nhan_xet_nv) + '</p>' : '') +
@@ -1524,16 +1833,18 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       var hsCell = esc(fmtVnd(hsEff)) + (hasOvr ? '<div class="ext-req-meta" style="color:#b45309">Đã nhập đè (HĐ: ' + esc(fmtVnd(hsDef)) + ')</div>' : '');
       var tplNm = tplNameById(ph.template_id);
       var subMeta = (ph.chuc_vu || '') + (tplNm ? ((ph.chuc_vu ? ' · ' : '') + tplNm) : '');
+      var ptRow = isPointPh(ph);
+      var rU = ptRow ? ' điểm' : '%';
       return '<tr>' +
         '<td><input type="checkbox" class="kc-sel" data-id="' + esc(ph.id) + '"' + checked + disChk + '></td>' +
         '<td><b>' + esc(ph.ma_nv) + '</b></td>' +
         '<td>' + esc(ph.ten_nv) + '<div class="ext-req-meta">' + esc(subMeta) + '</div></td>' +
         '<td>' + esc(ph.pb || '') + '</td>' +
-        '<td>' + esc(ph.diem_tu_cham) + '%</td>' +
-        '<td><b>' + esc(ph.diem_chot) + '%</b></td>' +
+        '<td>' + esc(ph.diem_tu_cham) + rU + '</td>' +
+        '<td><b>' + esc(ph.diem_chot) + rU + '</b></td>' +
         '<td><b>' + esc(ph.xep_loai || '–') + '</b></td>' +
-        '<td>' + hsCell + '</td>' +
-        '<td>' + esc(ph.ti_le_thuong) + '%</td>' +
+        '<td>' + (ptRow ? '<span style="color:var(--muted);font-size:12px">Theo mốc điểm</span>' : hsCell) + '</td>' +
+        '<td>' + (ptRow ? '–' : (esc(ph.ti_le_thuong) + '%')) + '</td>' +
         '<td><b>' + esc(fmtVnd(money)) + '</b></td>' +
         '<td>' + statusBadge(ph.trang_thai) + '</td>' +
         '<td><button type="button" class="btn btn-soft" data-gp="' + esc(ph.id) + '">Chi tiết</button></td>' +
@@ -1544,8 +1855,12 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       ? '<div class="ext-kpi-row" style="justify-content:flex-end;margin-bottom:8px"><span style="font-size:13.5px">Tổng quỹ thưởng KPI (' + viewPhieus.length + ' phiếu): <b style="color:var(--pri,#2F7D4F)">' + esc(fmtVnd(sumBonusMoney)) + '</b></span></div>'
       : '';
 
-    bd.innerHTML = kyBar + createBox + gradeBox + bulkBar + totalBar +
-      '<div class="ext-kpi-tbl-wrap"><table class="ext-tbl"><thead><tr><th><input type="checkbox" id="kc-sel-all"></th><th>Mã NV</th><th>Họ tên</th><th>Phòng ban</th><th>Tự chấm</th><th>Điểm KPI</th><th>Xếp loại</th><th>Lương HS mục tiêu</th><th>Thưởng %</th><th>Tiền thưởng KPI</th><th>Trạng thái</th><th></th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>';
+    var phieuTableHtml = viewPhieus.length
+      ? '<div class="ext-kpi-tbl-wrap"><table class="ext-tbl"><thead><tr><th><input type="checkbox" id="kc-sel-all"></th><th>Mã NV</th><th>Họ tên</th><th>Phòng ban</th><th>Tự chấm</th><th>Điểm KPI</th><th>Xếp loại</th><th>Lương HS mục tiêu</th><th>Thưởng %</th><th>Tiền thưởng KPI</th><th>Trạng thái</th><th></th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>'
+      : '<div class="ext-kpi-empty"><div><b>' + (qNorm ? 'Không tìm thấy nhân viên phù hợp' : 'Chưa có phiếu KPI cho tháng ' + esc(st.thang)) + '</b></div>' +
+        '<div style="font-size:13px;margin:4px 0 0">' + (qNorm ? 'Thử xóa từ khóa tìm kiếm hoặc đổi bộ lọc Phòng ban / Trạng thái.' : 'Bấm nút <b>Mở kỳ / Sinh phiếu</b> ở trên để tự động tạo phiếu KPI cho nhân viên theo Template.') + '</div></div>';
+
+    bd.innerHTML = kyBar + createBox + gradeBox + bulkBar + totalBar + phieuTableHtml;
 
     var thInp = document.getElementById('kc-thang');
     if (thInp) thInp.onchange = function () { st.thang = thInp.value || curYm(); st.gradePhieu = null; st.createPhieu = null; st.selIds = {}; loadTabData().then(drawKpiWorkspace); };

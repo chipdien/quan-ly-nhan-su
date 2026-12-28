@@ -232,15 +232,19 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
         '<div style="margin-top:8px;font-size:13px;opacity:.9">Bạn vẫn có thể gửi Form báo cáo công việc nếu đơn vị đã cấu hình.</div>' +
       '</div>';
     }
+    var isPt = ph.phuong_phap_thuong === 'theo_moc_tien';
+    var uLbl = isPt ? ' điểm' : '%';
     var hsEff = ph.luong_hs_override != null ? Number(ph.luong_hs_override) : (Number(ph.luong_hs_muc_tieu) || 0);
     var selfScore = round2(ph.diem_tu_cham || 0);
-    var barPct = Math.max(0, Math.min(100, selfScore));
+    var barPct = isPt ? 100 : Math.max(0, Math.min(100, selfScore));
+    var bonusLbl = (isPt || hsEff > 0) ? 'Thưởng dự kiến' : 'Tỉ lệ thưởng';
+    var bonusVal = (isPt || hsEff > 0) ? esc(fmtVndShort(ph.tien_thuong || 0)) : (esc(ph.ti_le_thuong) + '%');
     return '<div class="ext-kfp-hero">' +
       '<div class="ext-kfp-hero-top"><span>Tiến độ KPI tháng ' + esc(fmtMonthVn(ph.thang)) + '</span><span class="ext-kfp-hero-badge">' + esc(stLabel(ph.trang_thai)) + '</span></div>' +
       '<div class="ext-kfp-hero-grid">' +
-        '<div><small>Tạm tính (Tự chấm)</small><b id="kfp-self-total">' + esc(selfScore) + '%</b></div>' +
-        '<div><small>Điểm KPI / Hạng</small><b>' + esc(ph.diem_chot) + '% · ' + esc(ph.xep_loai || '–') + '</b></div>' +
-        '<div><small>' + (hsEff > 0 ? 'Thưởng dự kiến' : 'Tỉ lệ thưởng') + '</small><b>' + (hsEff > 0 ? esc(fmtVndShort(ph.tien_thuong || 0)) : (esc(ph.ti_le_thuong) + '%')) + '</b></div>' +
+        '<div><small>Tạm tính (Tự chấm)</small><b id="kfp-self-total">' + esc(selfScore) + uLbl + '</b></div>' +
+        '<div><small>Điểm KPI / Hạng</small><b>' + esc(ph.diem_chot) + uLbl + ' · ' + esc(ph.xep_loai || '–') + '</b></div>' +
+        '<div><small>' + bonusLbl + '</small><b>' + bonusVal + '</b></div>' +
       '</div>' +
       '<div class="ext-kfp-pbar"><i id="kfp-hero-bar" style="width:' + barPct + '%"></i></div>' +
     '</div>';

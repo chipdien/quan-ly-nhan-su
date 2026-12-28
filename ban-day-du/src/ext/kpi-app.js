@@ -138,7 +138,8 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
     } else if (ph.trang_thai === 'da_gui') {
       bEl.innerHTML = '<span class="ext-km-badge ext-km-b-info">Đã gửi</span>';
     } else if (ph.trang_thai === 'da_duyet' || ph.trang_thai === 'da_chot') {
-      bEl.innerHTML = '<span class="ext-km-badge ext-km-b-ok">' + esc(ph.diem_chot) + '%</span>';
+      var bU = ph.phuong_phap_thuong === 'theo_moc_tien' ? ' điểm' : '%';
+      bEl.innerHTML = '<span class="ext-km-badge ext-km-b-ok">' + esc(ph.diem_chot) + bU + '</span>';
     } else {
       bEl.innerHTML = '';
     }
@@ -197,9 +198,10 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
 
   function renderDetailBody(d) {
     var histHtml = (d.history || []).map(function (h) {
+      var hU = h.phuong_phap_thuong === 'theo_moc_tien' ? ' điểm' : '%';
       var mTxt = Number(h.tien_thuong) > 0 ? (' · ' + fmtVnd(h.tien_thuong)) : '';
       return '<button type="button" class="ext-km-chip' + (h.thang === d.thang ? ' on' : '') + '" data-kmth="' + esc(h.thang) + '">' +
-        esc(h.thang) + ' · ' + esc(h.diem_chot) + '% (' + esc(h.xep_loai || '–') + ')' + esc(mTxt) +
+        esc(h.thang) + ' · ' + esc(h.diem_chot) + hU + ' (' + esc(h.xep_loai || '–') + ')' + esc(mTxt) +
       '</button>';
     }).join('');
 
@@ -222,15 +224,17 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
       hanTxt = ' <span class="ext-km-badge ' + (isLate ? 'ext-km-b-warn' : 'ext-km-b-info') + '">Hạn tự chấm: ' + esc(fmtDateVn(d.ky.han_tu_cham)) + '</span>';
     }
 
+    var isPointMode = ph.phuong_phap_thuong === 'theo_moc_tien';
+    var uLbl = isPointMode ? ' điểm' : '%';
     var adjList = Array.isArray(ph.dieu_chinh_list) && ph.dieu_chinh_list.length
       ? ph.dieu_chinh_list
       : ((ph.diem_dieu_chinh || ph.ly_do_dieu_chinh) ? [{ diem: ph.diem_dieu_chinh || 0, ly_do: ph.ly_do_dieu_chinh || '' }] : []);
     var adjVal = Number(ph.diem_dieu_chinh || 0);
-    var adjTxt = adjVal ? (' (' + (adjVal > 0 ? '+' : '') + esc(adjVal) + '% điều chỉnh)') : '';
+    var adjTxt = adjVal ? (' (' + (adjVal > 0 ? '+' : '') + esc(adjVal) + uLbl + ' điều chỉnh)') : '';
     var adjDetailHtml = adjList.length
       ? '<ul class="ext-km-adj-list">' + adjList.map(function (a) {
           var dNum = Number(a.diem) || 0;
-          return '<li><b>' + (dNum > 0 ? '+' : '') + esc(dNum) + '%</b>' + (a.ly_do ? ': ' + esc(a.ly_do) : '') + '</li>';
+          return '<li><b>' + (dNum > 0 ? '+' : '') + esc(dNum) + uLbl + '</b>' + (a.ly_do ? ': ' + esc(a.ly_do) : '') + '</li>';
         }).join('') + '</ul>'
       : '';
 
@@ -239,9 +243,11 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
     var bonusTitle = isFinal ? 'Tiền thưởng KPI' : 'Thưởng dự kiến';
     var congPct = ph.he_so_cong != null ? Math.round(Number(ph.he_so_cong) * 10000) / 100 : 100;
     var formulaTxt = fmtVnd(hsEff) + ' × ' + esc(ph.ti_le_thuong) + '%' + (ph.nhan_ty_le_cong ? (' × ' + congPct + '% công') : '');
-    var moneyTxt = hsEff > 0
-      ? ('<div style="margin-top:8px;font-size:13.5px">' + bonusTitle + ': <b style="color:var(--m,#2F7D4F)">' + esc(fmtVnd(ph.tien_thuong || 0)) + '</b> <small style="opacity:.75">(' + esc(formulaTxt) + ')</small></div>')
-      : '';
+    var moneyTxt = isPointMode
+      ? ('<div style="margin-top:8px;font-size:13.5px">' + bonusTitle + ': <b style="color:var(--m,#2F7D4F)">' + esc(fmtVnd(ph.tien_thuong || 0)) + '</b> <small style="opacity:.75">(Theo mốc điểm' + (ph.nhan_ty_le_cong ? (' × ' + congPct + '% công') : '') + ')</small></div>')
+      : (hsEff > 0
+        ? ('<div style="margin-top:8px;font-size:13.5px">' + bonusTitle + ': <b style="color:var(--m,#2F7D4F)">' + esc(fmtVnd(ph.tien_thuong || 0)) + '</b> <small style="opacity:.75">(' + esc(formulaTxt) + ')</small></div>')
+        : '');
 
     var qlBox = '';
     if (ph.nhan_xet_ql) {
@@ -257,12 +263,12 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
       '<div class="ext-km-card">' +
         '<div class="ext-km-row">' +
           '<div><b>' + esc(fmtMonthVn(ph.thang)) + '</b> · <span class="ext-km-badge ' + stBadgeClass(ph.trang_thai) + '">' + esc(stLabel(ph.trang_thai)) + '</span>' + hanTxt + '</div>' +
-          '<div>Hạng <b>' + esc(ph.xep_loai || '–') + '</b> · Thưởng <b>' + esc(ph.ti_le_thuong) + '%</b></div>' +
+          '<div>Hạng <b>' + esc(ph.xep_loai || '–') + '</b>' + (isPointMode ? (' · Thưởng <b>' + esc(fmtVnd(ph.tien_thuong || 0)) + '</b>') : (' · Thưởng <b>' + esc(ph.ti_le_thuong) + '%</b>')) + '</div>' +
         '</div>' +
         '<div class="ext-km-grid">' +
-          '<div class="ext-km-cell"><small>Tự chấm</small><b id="km-self-total">' + esc(ph.diem_tu_cham) + '%</b></div>' +
-          '<div class="ext-km-cell"><small>Quản lý chấm</small><b>' + (ph.diem_ql != null && (ph.diem_ql > 0 || isFinal) ? (esc(ph.diem_ql) + '%') : '–') + '</b></div>' +
-          '<div class="ext-km-cell"><small>Điểm KPI chốt</small><b>' + esc(ph.diem_chot) + '%' + adjTxt + '</b></div>' +
+          '<div class="ext-km-cell"><small>Tự chấm</small><b id="km-self-total">' + esc(ph.diem_tu_cham) + uLbl + '</b></div>' +
+          '<div class="ext-km-cell"><small>Quản lý chấm</small><b>' + (ph.diem_ql != null && (ph.diem_ql > 0 || isFinal) ? (esc(ph.diem_ql) + uLbl) : '–') + '</b></div>' +
+          '<div class="ext-km-cell"><small>Điểm KPI chốt</small><b>' + esc(ph.diem_chot) + uLbl + adjTxt + '</b></div>' +
         '</div>' +
         adjDetailHtml +
         moneyTxt +
@@ -407,9 +413,13 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
           }).join('') + '</ul>'
         : '';
 
-      var bonusCell = Number(h.tien_thuong) > 0
-        ? ('<b>' + esc(h.ti_le_thuong) + '%</b> <small style="display:block;color:var(--m,#2F7D4F);font-weight:700">' + esc(fmtVnd(h.tien_thuong)) + '</small>')
-        : ('<b>' + esc(h.ti_le_thuong || 0) + '%</b>');
+      var hIsPt = h.phuong_phap_thuong === 'theo_moc_tien';
+      var hU = hIsPt ? ' điểm' : '%';
+      var bonusCell = hIsPt
+        ? ('<b style="color:var(--m,#2F7D4F)">' + esc(fmtVnd(h.tien_thuong || 0)) + '</b>')
+        : (Number(h.tien_thuong) > 0
+          ? ('<b>' + esc(h.ti_le_thuong) + '%</b> <small style="display:block;color:var(--m,#2F7D4F);font-weight:700">' + esc(fmtVnd(h.tien_thuong)) + '</small>')
+          : ('<b>' + esc(h.ti_le_thuong || 0) + '%</b>'));
 
       var qlHtml = h.nhan_xet_ql
         ? '<div class="ext-km-ql-box"><b>Nhận xét quản lý' + (h.nguoi_duyet ? (' (' + esc(h.nguoi_duyet) + ')') : '') + ':</b> ' + esc(h.nhan_xet_ql) + '</div>'
@@ -425,9 +435,9 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
           '<div>' + (h.xep_loai ? '<span class="ext-km-badge ext-km-b-mut">Hạng ' + esc(h.xep_loai) + '</span>' : '') + '</div>' +
         '</div>' +
         '<div class="ext-km-grid">' +
-          '<div class="ext-km-cell"><small>Tự chấm</small><b>' + esc(h.diem_tu_cham) + '%</b></div>' +
-          '<div class="ext-km-cell"><small>Quản lý chấm</small><b>' + (h.diem_ql != null && (h.diem_ql > 0 || isFinal) ? (esc(h.diem_ql) + '%') : '–') + '</b></div>' +
-          '<div class="ext-km-cell"><small>Điểm KPI chốt</small><b>' + esc(h.diem_chot) + '%' + adjTxt + '</b></div>' +
+          '<div class="ext-km-cell"><small>Tự chấm</small><b>' + esc(h.diem_tu_cham) + hU + '</b></div>' +
+          '<div class="ext-km-cell"><small>Quản lý chấm</small><b>' + (h.diem_ql != null && (h.diem_ql > 0 || isFinal) ? (esc(h.diem_ql) + hU) : '–') + '</b></div>' +
+          '<div class="ext-km-cell"><small>Điểm KPI chốt</small><b>' + esc(h.diem_chot) + hU + adjTxt + '</b></div>' +
           '<div class="ext-km-cell"><small>Thưởng</small>' + bonusCell + '</div>' +
         '</div>' +
         adjHtml +

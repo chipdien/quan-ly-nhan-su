@@ -194,7 +194,7 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
         }).join('') || '<tr><td colspan="7" style="color:var(--muted)">Chưa có Form nào.</td></tr>';
 
         body =
-          (canForm && !fst.editForm ? '<div style="margin-bottom:10px"><button type="button" id="kf-add" class="btn btn-pri">+ Tạo Form báo cáo KPI</button></div>' : '') +
+          (canForm && !fst.editForm ? '<div class="ext-kpi-row" style="margin-bottom:10px"><button type="button" id="kf-add-gv" class="btn btn-soft">+ Mẫu Báo cáo buổi dạy (Giáo viên)</button><button type="button" id="kf-add" class="btn btn-pri">+ Tạo Form báo cáo KPI</button></div>' : '') +
           formEditor +
           '<div class="ext-kpi-tbl-wrap"><table class="ext-tbl"><thead><tr><th>Mã</th><th>Tên Form</th><th>Loại</th><th>Tổng hợp</th><th>Số trường</th><th>Trạng thái</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>';
       } else if (fst.subTab === 'tickets') {
@@ -339,6 +339,25 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
       var addF = document.getElementById('kf-add');
       if (addF) addF.onclick = function () {
         fst.editForm = { ma: '', ten: '', mo_ta: '', loai_form: 'nv_report', public_mode: 'open', kho_id: '', che_do_tinh: 'avg', fields: [{ key: 'diem', label: 'Kết quả / Điểm', type: 'number', required: true, options: [] }], score_cfg: { mode: 'direct', field_key: 'diem', formula: '' } };
+        render();
+      };
+      var addGvF = document.getElementById('kf-add-gv');
+      if (addGvF) addGvF.onclick = function () {
+        fst.editForm = {
+          ma: 'FORM_BUOI_DAY',
+          ten: 'Báo cáo buổi dạy giáo viên',
+          mo_ta: 'Giáo viên nhập sau mỗi buổi dạy để cộng điểm KPI tháng',
+          loai_form: 'nv_report',
+          public_mode: 'open',
+          kho_id: '',
+          che_do_tinh: 'sum',
+          fields: [
+            { key: 'ngay_day', label: 'Ngày dạy', type: 'date', required: true, options: [] },
+            { key: 'ten_lop', label: 'Tên lớp / Khóa học', type: 'text', required: true, options: [] },
+            { key: 'diem', label: 'Điểm đóng góp buổi dạy', type: 'number', required: true, options: [] }
+          ],
+          score_cfg: { mode: 'direct', field_key: 'diem', formula: '' }
+        };
         render();
       };
       var addFld = document.getElementById('kf-add-fld');

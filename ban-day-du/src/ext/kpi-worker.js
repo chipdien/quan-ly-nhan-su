@@ -270,25 +270,26 @@ export function kpiCalcBangKeValue(rows, formula, tranVuot) {
   }
   const ham = String(f.ham || 'avg');
   const mucChuan = Number(f.muc_chuan);
+  const hasChuan = f.muc_chuan != null && f.muc_chuan !== '' && Number.isFinite(mucChuan) && mucChuan > 0;
   let rawVal = 0;
   let pct = 0;
 
   if (ham === 'count') {
     rawVal = list.length;
-    pct = mucChuan > 0 ? (rawVal / mucChuan) * 100 : 0;
+    pct = hasChuan ? (rawVal / mucChuan) * 100 : rawVal;
   } else if (ham === 'sum') {
     rawVal = list.reduce((a, r) => a + (Number(r.gia_tri) || 0), 0);
-    pct = mucChuan > 0 ? (rawVal / mucChuan) * 100 : 0;
+    pct = hasChuan ? (rawVal / mucChuan) * 100 : rawVal;
   } else if (ham === 'pct_ge') {
     const nguong = Number(f.nguong_dat) || 0;
     const passCount = list.filter(r => (Number(r.gia_tri) || 0) >= nguong).length;
     rawVal = round2((passCount / list.length) * 100);
-    pct = mucChuan > 0 ? (rawVal / mucChuan) * 100 : rawVal;
+    pct = hasChuan ? (rawVal / mucChuan) * 100 : rawVal;
   } else {
     // 'avg'
     const sum = list.reduce((a, r) => a + (Number(r.gia_tri) || 0), 0);
     rawVal = round2(sum / list.length);
-    pct = mucChuan > 0 ? (rawVal / mucChuan) * 100 : 0;
+    pct = hasChuan ? (rawVal / mucChuan) * 100 : rawVal;
   }
 
   return {
@@ -440,6 +441,10 @@ export function kpiEvalBonus(score, grade, phuongPhap, thuongCfg) {
   const s = Number(score) || 0;
   const cfg = thuongCfg || {};
 
+  if (phuongPhap === 'theo_moc_tien') {
+    return 0;
+  }
+
   if (phuongPhap === 'theo_hang') {
     const map = cfg && typeof cfg === 'object' ? cfg : {};
     const h = grade && grade.hang ? grade.hang : '';
@@ -478,6 +483,32 @@ export function kpiEvalBonus(score, grade, phuongPhap, thuongCfg) {
   return round2(res);
 }
 
+/**
+ * Tinh so tien thuong VNĐ theo cac moc diem (vd: 0-500 -> X đ, 500-2000 -> Y đ).
+ */
+export function kpiEvalBonusMoneyByMilestones(score, thuongCfg) {
+  const s = Number(score) || 0;
+  const cfg = thuongCfg || {};
+  const moc = Array.isArray(cfg.moc) ? cfg.moc : [];
+  let res = 0;
+  for (const m of moc) {
+    const tu = m.tu != null && m.tu !== '' ? Number(m.tu) : -Infinity;
+    const den = m.den != null && m.den !== '' ? Number(m.den) : Infinity;
+    const exactMatch = tu === den && s === tu;
+    const rangeMatch = tu < den && s >= tu && s < den;
+    const openTopMatch = den === Infinity && s >= tu;
+    if (exactMatch || rangeMatch || openTopMatch) {
+      res = Number(m.so_tien) || 0;
+      break;
+    }
+  }
+  res = Math.max(0, res);
+  if (cfg.tran_tien != null && cfg.tran_tien !== '' && Number.isFinite(Number(cfg.tran_tien))) {
+    res = Math.min(res, Math.max(0, Number(cfg.tran_tien)));
+  }
+  return res;
+}
+
 export function kpiRoundMoney(amount, step) {
   const val = Number(amount);
   if (!Number.isFinite(val) || val <= 0) return 0;
@@ -486,12 +517,17 @@ export function kpiRoundMoney(amount, step) {
   return Math.round(val / s) * s;
 }
 
-export function kpiEvalBonusAmount({ luongHsMucTieu, luongHsOverride, tiLeThuong, heSoCong, nhanTyLeCong, lamTron }) {
+export function kpiEvalBonusAmount({ luongHsMucTieu, luongHsOverride, tiLeThuong, heSoCong, nhanTyLeCong, lamTron, score, phuongPhap, thuongCfg }) {
+  const att = nhanTyLeCong ? Math.max(0, Number(heSoCong != null ? heSoCong : 1)) : 1;
+  const roundStep = lamTron != null ? lamTron : 1000;
+  if (phuongPhap === 'theo_moc_tien') {
+    const baseMoney = kpiEvalBonusMoneyByMilestones(score, thuongCfg);
+    return kpiRoundMoney(baseMoney * att, roundStep);
+  }
   const ovrValid = luongHsOverride !== null && luongHsOverride !== undefined && luongHsOverride !== '' && Number.isFinite(Number(luongHsOverride));
   const baseHs = ovrValid ? Math.max(0, Number(luongHsOverride)) : Math.max(0, Number(luongHsMucTieu) || 0);
   const pct = Math.max(0, Number(tiLeThuong) || 0);
-  const att = nhanTyLeCong ? Math.max(0, Number(heSoCong != null ? heSoCong : 1)) : 1;
-  return kpiRoundMoney(baseHs * (pct / 100) * att, lamTron != null ? lamTron : 1000);
+  return kpiRoundMoney(baseHs * (pct / 100) * att, roundStep);
 }
 
 function kpiMonthLastIso(thang) {
@@ -905,7 +941,10 @@ async function syncTicketAutoByKho(db, uid, thang, maNv, khoId, helpers) {
     tiLeThuong: bonus,
     heSoCong: ph.he_so_cong != null ? Number(ph.he_so_cong) : 1,
     nhanTyLeCong: !!qt.nhan_ty_le_cong,
-    lamTron: qt.lam_tron != null ? Number(qt.lam_tron) : 1000
+    lamTron: qt.lam_tron != null ? Number(qt.lam_tron) : 1000,
+    score: finalScore,
+    phuongPhap: qt.phuong_phap_thuong,
+    thuongCfg
   }) : 0;
   await db.prepare(
     'UPDATE ext_kpi_phieu SET chi_tiet_json = ?, diem_ql = ?, diem_chot = ?, xep_loai = ?, ti_le_thuong = ?, tien_thuong = ?, cap_nhat = ? WHERE id = ?'
@@ -962,11 +1001,14 @@ export async function kpiFetch(req, env, url, helpers) {
 
     const reqThang = cleanStr(url.searchParams.get('thang') || '', 7);
     const histRowsRaw = (await db.prepare(
-      'SELECT id, thang, trang_thai, diem_tu_cham, diem_ql, diem_dieu_chinh, ly_do_dieu_chinh, dieu_chinh_json, diem_chot, xep_loai, ti_le_thuong, luong_hs_muc_tieu, luong_hs_override, he_so_cong, tien_thuong, nhan_xet_nv, nhan_xet_ql, nguoi_duyet, cap_nhat, chot_at FROM ext_kpi_phieu WHERE uid = ? AND UPPER(ma_nv) = ? ORDER BY thang DESC LIMIT 18'
+      'SELECT id, thang, quytac_id, trang_thai, diem_tu_cham, diem_ql, diem_dieu_chinh, ly_do_dieu_chinh, dieu_chinh_json, diem_chot, xep_loai, ti_le_thuong, luong_hs_muc_tieu, luong_hs_override, he_so_cong, tien_thuong, nhan_xet_nv, nhan_xet_ql, nguoi_duyet, cap_nhat, chot_at FROM ext_kpi_phieu WHERE uid = ? AND UPPER(ma_nv) = ? ORDER BY thang DESC LIMIT 18'
     ).bind(uid, ma).all()).results;
+    const qtRowsMe = (await db.prepare('SELECT id, phuong_phap_thuong FROM ext_kpi_quytac WHERE uid = ?').bind(uid).all()).results;
+    const qtPpMapMe = Object.fromEntries(qtRowsMe.map(q => [q.id, q.phuong_phap_thuong]));
     const histRows = histRowsRaw.map((h) => ({
       id: h.id,
       thang: h.thang,
+      phuong_phap_thuong: qtPpMapMe[h.quytac_id] || 'theo_hang',
       trang_thai: h.trang_thai,
       diem_tu_cham: h.diem_tu_cham,
       diem_ql: h.diem_ql,
@@ -1039,6 +1081,7 @@ export async function kpiFetch(req, env, url, helpers) {
         nhan_xet_ql: phieu.nhan_xet_ql || '',
         nguoi_duyet: phieu.nguoi_duyet || '',
         quytac_ten: qt ? qt.ten : '',
+        phuong_phap_thuong: qt ? qt.phuong_phap_thuong : 'theo_hang',
         cap_nhat: phieu.cap_nhat,
         chot_at: phieu.chot_at
       } : null,
@@ -1378,7 +1421,9 @@ export async function kpiFetch(req, env, url, helpers) {
 
     const ten = cleanStr(body.ten, 150);
     const xepLoai = Array.isArray(body.xep_loai) ? body.xep_loai : [];
-    const pp = body.phuong_phap_thuong === 'tuyen_tinh' ? 'tuyen_tinh' : 'theo_hang';
+    const pp = body.phuong_phap_thuong === 'tuyen_tinh'
+      ? 'tuyen_tinh'
+      : (body.phuong_phap_thuong === 'theo_moc_tien' ? 'theo_moc_tien' : 'theo_hang');
     const thuong = body.thuong && typeof body.thuong === 'object' ? body.thuong : {};
     const nhanTyLeCong = body.nhan_ty_le_cong ? 1 : 0;
     const lamTronRaw = Number(body.lam_tron);
@@ -1445,7 +1490,9 @@ export async function kpiFetch(req, env, url, helpers) {
     const score = Number(body.score);
     if (!Number.isFinite(score)) return bad('Điểm thử nghiệm không hợp lệ.');
     const xepLoai = Array.isArray(body.xep_loai) ? body.xep_loai : [];
-    const pp = body.phuong_phap_thuong === 'tuyen_tinh' ? 'tuyen_tinh' : 'theo_hang';
+    const pp = body.phuong_phap_thuong === 'tuyen_tinh'
+      ? 'tuyen_tinh'
+      : (body.phuong_phap_thuong === 'theo_moc_tien' ? 'theo_moc_tien' : 'theo_hang');
     const thuong = body.thuong && typeof body.thuong === 'object' ? body.thuong : {};
     const grade = kpiEvalGrade(score, xepLoai);
     const bonus = kpiEvalBonus(score, grade, pp, thuong);
@@ -1453,8 +1500,8 @@ export async function kpiFetch(req, env, url, helpers) {
     const heSoCong = body.he_so_cong != null && body.he_so_cong !== '' ? Number(body.he_so_cong) : 1;
     const nhanTyLeCong = !!body.nhan_ty_le_cong;
     const lamTron = body.lam_tron != null ? Number(body.lam_tron) : 1000;
-    const tienThuong = Number.isFinite(luongHs) && luongHs > 0
-      ? kpiEvalBonusAmount({ luongHsMucTieu: luongHs, tiLeThuong: bonus, heSoCong, nhanTyLeCong, lamTron })
+    const tienThuong = (pp === 'theo_moc_tien' || (Number.isFinite(luongHs) && luongHs > 0))
+      ? kpiEvalBonusAmount({ luongHsMucTieu: luongHs, tiLeThuong: bonus, heSoCong, nhanTyLeCong, lamTron, score, phuongPhap: pp, thuongCfg: thuong })
       : 0;
     return json({ ok: true, score: round2(score), grade, ti_le_thuong: bonus, tien_thuong: tienThuong });
   }
@@ -1524,7 +1571,9 @@ export async function kpiFetch(req, env, url, helpers) {
         chi_tieu_mac_dinh: (ct != null && Number.isFinite(ct) && ct > 0) ? ct : null
       });
     }
-    if (hasPayrollItems && Math.abs(sumWeight - 100) > 0.01) {
+    const qtForTpl = await db.prepare('SELECT phuong_phap_thuong FROM ext_kpi_quytac WHERE id = ? AND uid = ?').bind(quytacId, uid).first();
+    const isPointTpl = qtForTpl && qtForTpl.phuong_phap_thuong === 'theo_moc_tien';
+    if (!isPointTpl && hasPayrollItems && Math.abs(sumWeight - 100) > 0.01) {
       return bad(`Tổng trọng số các tiêu chí tác động bảng lương phải bằng 100% (hiện tại: ${round2(sumWeight)}%).`);
     }
 
@@ -1743,7 +1792,10 @@ export async function kpiFetch(req, env, url, helpers) {
         tiLeThuong: bonus,
         heSoCong,
         nhanTyLeCong: !!qt.nhan_ty_le_cong,
-        lamTron: qt.lam_tron != null ? Number(qt.lam_tron) : 1000
+        lamTron: qt.lam_tron != null ? Number(qt.lam_tron) : 1000,
+        score: ticketRes.tong_diem,
+        phuongPhap: qt.phuong_phap_thuong,
+        thuongCfg
       }) : 0;
 
       await db.prepare(
@@ -1800,7 +1852,10 @@ export async function kpiFetch(req, env, url, helpers) {
         tiLeThuong: bonus,
         heSoCong,
         nhanTyLeCong: !!qt.nhan_ty_le_cong,
-        lamTron: qt.lam_tron != null ? Number(qt.lam_tron) : 1000
+        lamTron: qt.lam_tron != null ? Number(qt.lam_tron) : 1000,
+        score: finalScore,
+        phuongPhap: qt.phuong_phap_thuong,
+        thuongCfg
       }) : 0;
 
       await db.prepare(
@@ -1861,6 +1916,8 @@ export async function kpiFetch(req, env, url, helpers) {
     const kqLogs = (await db.prepare(
       'SELECT id, ma_nv, kho_id, ten_chi_so, don_vi, tac_dong_luong, tuan, lan_thu, thuc_dat, diem_pct, nguoi_nhap, vai_tro, ghi_chu, tao FROM ext_kpi_kq_log WHERE uid = ? AND thang = ? ORDER BY tuan ASC, lan_thu ASC, tao ASC'
     ).bind(uid, thang).all()).results;
+    const qtRowsPh = (await db.prepare('SELECT id, phuong_phap_thuong FROM ext_kpi_quytac WHERE uid = ?').bind(uid).all()).results;
+    const qtPpMapPh = Object.fromEntries(qtRowsPh.map(q => [q.id, q.phuong_phap_thuong]));
 
     return json({
       ok: true,
@@ -1876,6 +1933,7 @@ export async function kpiFetch(req, env, url, helpers) {
         chuc_vu: r.chuc_vu,
         template_id: r.template_id,
         quytac_id: r.quytac_id,
+        phuong_phap_thuong: qtPpMapPh[r.quytac_id] || 'theo_hang',
         trang_thai: r.trang_thai,
         chi_tiet: parseJsonSafe(r.chi_tiet_json, []),
         diem_tu_cham: r.diem_tu_cham,
@@ -1980,11 +2038,11 @@ export async function kpiFetch(req, env, url, helpers) {
       const r = body.ly_do_dieu_chinh !== undefined ? cleanStr(body.ly_do_dieu_chinh, 300) : (ph.ly_do_dieu_chinh || '');
       adjList = (d || r) ? [{ diem: d, ly_do: r }] : [];
     }
-    const adj = round2(adjList.reduce((s, x) => s + (Number(x.diem) || 0), 0));
-    const lyDoAdj = cleanStr(adjList.map(x => `${x.diem > 0 ? '+' : ''}${x.diem}%${x.ly_do ? ': ' + x.ly_do : ''}`).join('; '), 300);
-    const finalScore = Math.max(0, round2(calc.tong_diem + adj));
-
     const qt = await db.prepare('SELECT * FROM ext_kpi_quytac WHERE id = ?').bind(ph.quytac_id).first();
+    const adjUnit = (qt && qt.phuong_phap_thuong === 'theo_moc_tien') ? ' điểm' : '%';
+    const adj = round2(adjList.reduce((s, x) => s + (Number(x.diem) || 0), 0));
+    const lyDoAdj = cleanStr(adjList.map(x => `${x.diem > 0 ? '+' : ''}${x.diem}${adjUnit}${x.ly_do ? ': ' + x.ly_do : ''}`).join('; '), 300);
+    const finalScore = Math.max(0, round2(calc.tong_diem + adj));
     const xlRules = qt ? parseJsonSafe(qt.xep_loai_json, []) : [];
     const thuongCfg = qt ? parseJsonSafe(qt.thuong_json, {}) : {};
     const grade = kpiEvalGrade(finalScore, xlRules);
@@ -2013,7 +2071,10 @@ export async function kpiFetch(req, env, url, helpers) {
       tiLeThuong: bonus,
       heSoCong,
       nhanTyLeCong: !!qt.nhan_ty_le_cong,
-      lamTron: qt.lam_tron != null ? Number(qt.lam_tron) : 1000
+      lamTron: qt.lam_tron != null ? Number(qt.lam_tron) : 1000,
+      score: finalScore,
+      phuongPhap: qt.phuong_phap_thuong,
+      thuongCfg
     }) : 0;
 
     const approve = !!body.approve;
@@ -2188,7 +2249,10 @@ export async function kpiFetch(req, env, url, helpers) {
       tiLeThuong: bonus,
       heSoCong,
       nhanTyLeCong: !!qt.nhan_ty_le_cong,
-      lamTron: qt.lam_tron != null ? Number(qt.lam_tron) : 1000
+      lamTron: qt.lam_tron != null ? Number(qt.lam_tron) : 1000,
+      score: ticketRes.tong_diem,
+      phuongPhap: qt.phuong_phap_thuong,
+      thuongCfg
     }) : 0;
 
     const newId = makeId('kph');
@@ -2296,7 +2360,10 @@ export async function kpiFetch(req, env, url, helpers) {
       tiLeThuong: bonus,
       heSoCong,
       nhanTyLeCong: !!qt.nhan_ty_le_cong,
-      lamTron: qt.lam_tron != null ? Number(qt.lam_tron) : 1000
+      lamTron: qt.lam_tron != null ? Number(qt.lam_tron) : 1000,
+      score: finalScore,
+      phuongPhap: qt.phuong_phap_thuong,
+      thuongCfg
     }) : 0;
 
     const now = Date.now();
@@ -2487,7 +2554,10 @@ export async function kpiFetch(req, env, url, helpers) {
         tiLeThuong: bonus,
         heSoCong,
         nhanTyLeCong: !!qt.nhan_ty_le_cong,
-        lamTron: qt.lam_tron != null ? Number(qt.lam_tron) : 1000
+        lamTron: qt.lam_tron != null ? Number(qt.lam_tron) : 1000,
+        score: finalScore,
+        phuongPhap: qt.phuong_phap_thuong,
+        thuongCfg
       }) : 0;
 
       await db.prepare(

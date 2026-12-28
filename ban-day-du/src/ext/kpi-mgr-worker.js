@@ -163,6 +163,10 @@ export async function kpiMgrFetch(req, env, url, helpers) {
       'SELECT * FROM ext_kpi_form_adj WHERE uid = ? AND thang = ? ORDER BY tao DESC'
     ).bind(uid, thang).all()).results || [];
 
+    const qtRows = (await db.prepare('SELECT id, phuong_phap_thuong FROM ext_kpi_quytac WHERE uid = ?').bind(uid).all()).results || [];
+    const qtPpMap = {};
+    for (const q of qtRows) qtPpMap[q.id] = q.phuong_phap_thuong;
+
     const employees = subs.map(ma => {
       const info = by[ma] || {};
       const ph = phByMa[ma] || null;
@@ -199,6 +203,7 @@ export async function kpiMgrFetch(req, env, url, helpers) {
         pb: (ph && ph.pb) || info.pb || '',
         chuc_vu: (ph && ph.chuc_vu) || info.cd || '',
         phieu_id: ph ? ph.id : '',
+        phuong_phap_thuong: ph ? (qtPpMap[ph.quytac_id] || 'theo_hang') : 'theo_hang',
         phieu_trang_thai: ph ? ph.trang_thai : '',
         diem_tu_cham: ph ? ph.diem_tu_cham : 0,
         diem_ql: ph ? ph.diem_ql : 0,
@@ -282,7 +287,10 @@ export async function kpiMgrFetch(req, env, url, helpers) {
         tiLeThuong: bonus,
         heSoCong: ph.he_so_cong != null ? Number(ph.he_so_cong) : 1,
         nhanTyLeCong: !!qt.nhan_ty_le_cong,
-        lamTron: qt.lam_tron != null ? Number(qt.lam_tron) : 1000
+        lamTron: qt.lam_tron != null ? Number(qt.lam_tron) : 1000,
+        score: finalScore,
+        phuongPhap: qt.phuong_phap_thuong,
+        thuongCfg
       }) : 0;
 
       await db.prepare(
@@ -436,7 +444,10 @@ export async function kpiMgrFetch(req, env, url, helpers) {
         tiLeThuong: bonus,
         heSoCong: ph.he_so_cong != null ? Number(ph.he_so_cong) : 1,
         nhanTyLeCong: !!qt.nhan_ty_le_cong,
-        lamTron: qt.lam_tron != null ? Number(qt.lam_tron) : 1000
+        lamTron: qt.lam_tron != null ? Number(qt.lam_tron) : 1000,
+        score: finalScore,
+        phuongPhap: qt.phuong_phap_thuong,
+        thuongCfg
       }) : 0;
       await db.prepare(
         'UPDATE ext_kpi_phieu SET chi_tiet_json = ?, diem_ql = ?, diem_chot = ?, xep_loai = ?, ti_le_thuong = ?, tien_thuong = ?, cap_nhat = ? WHERE id = ?'
