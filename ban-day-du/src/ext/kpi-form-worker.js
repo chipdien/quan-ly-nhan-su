@@ -478,31 +478,37 @@ function publicFormHtml(form, ticket, emps) {
 
   CFG.fields.forEach(function(f){
     var req = f.required ? ' *' : '';
+    var ph = f.placeholder ? (' placeholder="'+esc(f.placeholder)+'"') : '';
+    var dv = f.default_value != null ? String(f.default_value) : '';
+    if (f.type === 'date' && dv.toLowerCase() === 'today') {
+      dv = new Date(Date.now() + 7*3600000).toISOString().slice(0,10);
+    }
     h += '<div class="fld" data-fkey="'+esc(f.key)+'" data-ftype="'+esc(f.type)+'">';
     h += '<label class="lbl">'+esc(f.label)+req+'</label>';
     if (f.type === 'text') {
-      h += '<input type="text" class="f-in" id="fi-'+esc(f.key)+'">';
+      h += '<input type="text" class="f-in" id="fi-'+esc(f.key)+'" value="'+esc(dv)+'"'+ph+'>';
     } else if (f.type === 'textarea') {
-      h += '<textarea rows="3" class="f-in" id="fi-'+esc(f.key)+'"></textarea>';
+      h += '<textarea rows="3" class="f-in" id="fi-'+esc(f.key)+'"'+ph+'>'+esc(dv)+'</textarea>';
     } else if (f.type === 'number') {
-      h += '<input type="number" step="0.01" class="f-in" id="fi-'+esc(f.key)+'">';
+      h += '<input type="number" step="0.01" class="f-in" id="fi-'+esc(f.key)+'" value="'+esc(dv)+'"'+ph+'>';
     } else if (f.type === 'date') {
-      h += '<input type="date" class="f-in" id="fi-'+esc(f.key)+'">';
+      h += '<input type="date" class="f-in" id="fi-'+esc(f.key)+'" value="'+esc(dv)+'">';
     } else if (f.type === 'rating_5') {
       h += '<div class="stars" data-star="'+esc(f.key)+'">' +
-        [1,2,3,4,5].map(function(n){return '<button type="button" class="star-btn" data-val="'+n+'">'+n+' ★</button>';}).join('') +
-        '</div><input type="hidden" class="f-in" id="fi-'+esc(f.key)+'" value="">';
+        [1,2,3,4,5].map(function(n){return '<button type="button" class="star-btn'+(String(n)===dv?' on':'')+'" data-val="'+n+'">'+n+' ★</button>';}).join('') +
+        '</div><input type="hidden" class="f-in" id="fi-'+esc(f.key)+'" value="'+esc(dv)+'">';
     } else if (f.type === 'select') {
       h += '<select class="f-in" id="fi-'+esc(f.key)+'"><option value="">-- Chọn --</option>' +
-        (f.options||[]).map(function(o){return '<option value="'+esc(o.value!=null?o.value:o.label)+'">'+esc(o.label)+'</option>';}).join('') +
+        (f.options||[]).map(function(o){var v=o.value!=null?o.value:o.label;return '<option value="'+esc(v)+'"'+(String(v)===dv?' selected':'')+'>'+esc(o.label)+'</option>';}).join('') +
         '</select>';
     } else if (f.type === 'radio') {
       h += '<div class="opt-list">' + (f.options||[]).map(function(o){
         var v = o.value!=null?o.value:o.label;
-        return '<label class="opt-item"><input type="radio" name="fr-'+esc(f.key)+'" value="'+esc(v)+'"> '+esc(o.label)+'</label>';
+        return '<label class="opt-item"><input type="radio" name="fr-'+esc(f.key)+'" value="'+esc(v)+'"'+(String(v)===dv?' checked':'')+'> '+esc(o.label)+'</label>';
       }).join('') + '</div>';
     } else if (f.type === 'checkbox') {
-      h += '<label class="opt-item"><input type="checkbox" id="fi-'+esc(f.key)+'"> Có / Đạt</label>';
+      var chk = (dv === '1' || dv.toLowerCase() === 'true');
+      h += '<label class="opt-item"><input type="checkbox" id="fi-'+esc(f.key)+'"'+(chk?' checked':'')+'> Có / Đạt</label>';
     } else if (f.type === 'checkbox_group') {
       h += '<div class="opt-list">' + (f.options||[]).map(function(o){
         var v = o.value!=null?o.value:o.label;
@@ -977,6 +983,8 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
       label: cleanStr(f.label || `Trường ${idx + 1}`, 120),
       type: ['text', 'textarea', 'number', 'date', 'checkbox', 'checkbox_group', 'radio', 'select', 'rating_5', 'photo', 'files'].includes(f.type) ? f.type : 'text',
       required: !!f.required,
+      placeholder: cleanStr(f.placeholder || '', 160),
+      default_value: f.default_value != null ? cleanStr(String(f.default_value), 160) : '',
       options: Array.isArray(f.options) ? f.options.map(o => ({
         label: cleanStr(o.label, 120),
         value: cleanStr(o.value != null ? o.value : o.label, 80),

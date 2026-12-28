@@ -127,6 +127,10 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
                 '<label style="display:inline-flex;align-items:center;gap:4px;font-size:12.5px"><input type="checkbox" class="kf-freq"' + (f.required ? ' checked' : '') + '> Bắt buộc</label>' +
                 '<button type="button" class="btn btn-soft" data-kfdel="' + idx + '">Xóa</button>' +
               '</div>' +
+              '<div class="ext-kpi-row" style="margin-top:6px;margin-bottom:0">' +
+                '<input class="ext-kpi-inp kf-fph" style="flex:1;min-width:160px" placeholder="Placeholder gợi ý (tùy chọn)" value="' + esc(f.placeholder || '') + '">' +
+                '<input class="ext-kpi-inp kf-fdef" style="flex:1;min-width:160px" placeholder="Giá trị mặc định (VD: 1, today)" value="' + esc(f.default_value == null ? '' : f.default_value) + '">' +
+              '</div>' +
               (needOpts ? ('<div style="margin-top:6px"><label class="ext-kpi-lbl">Các lựa chọn (mỗi dòng: <code>Nhãn</code> hoặc <code>Nhãn|điểm</code>)</label><textarea class="ext-kpi-inp kf-fopts" rows="3" style="width:100%">' + esc(optStr) + '</textarea></div>') : '<textarea class="kf-fopts" style="display:none"></textarea>') +
             '</div>';
           }).join('');
@@ -310,6 +314,8 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
         var flbls = bd.querySelectorAll('.kf-flbl');
         var ftypes = bd.querySelectorAll('.kf-ftype');
         var freqs = bd.querySelectorAll('.kf-freq');
+        var fphs = bd.querySelectorAll('.kf-fph');
+        var fdefs = bd.querySelectorAll('.kf-fdef');
         var fopts = bd.querySelectorAll('.kf-fopts');
         var arr = [];
         for (var i = 0; i < fkeys.length; i++) {
@@ -323,6 +329,8 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
             label: flbls[i].value,
             type: ftypes[i].value,
             required: !!(freqs[i] && freqs[i].checked),
+            placeholder: fphs[i] ? fphs[i].value : '',
+            default_value: fdefs[i] ? fdefs[i].value : '',
             options: opts
           });
         }

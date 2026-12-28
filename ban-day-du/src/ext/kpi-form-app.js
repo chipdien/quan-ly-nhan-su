@@ -437,14 +437,18 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
 
     var fieldsHtml = (curForm.fields || []).map(function (f) {
       var req = f.required ? ' *' : '';
-      var curV = editData[f.key];
+      var curV = editS ? editData[f.key] : (f.default_value != null && f.default_value !== '' ? f.default_value : undefined);
+      if (!editS && f.type === 'date' && typeof curV === 'string' && curV.toLowerCase() === 'today') {
+        curV = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+      }
+      var phAttr = f.placeholder ? (' placeholder="' + esc(f.placeholder) + '"') : '';
       var ctrl = '';
       if (f.type === 'text') {
-        ctrl = '<input type="text" class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '" value="' + esc(curV == null ? '' : curV) + '">';
+        ctrl = '<input type="text" class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '" value="' + esc(curV == null ? '' : curV) + '"' + phAttr + '>';
       } else if (f.type === 'textarea') {
-        ctrl = '<textarea rows="2" class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '">' + esc(curV == null ? '' : curV) + '</textarea>';
+        ctrl = '<textarea rows="2" class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '"' + phAttr + '>' + esc(curV == null ? '' : curV) + '</textarea>';
       } else if (f.type === 'number') {
-        ctrl = '<input type="number" inputmode="decimal" step="0.01" class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '" value="' + esc(curV == null ? '' : curV) + '">';
+        ctrl = '<input type="number" inputmode="decimal" step="0.01" class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '" value="' + esc(curV == null ? '' : curV) + '"' + phAttr + '>';
       } else if (f.type === 'date') {
         ctrl = '<input type="date" class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '" value="' + esc(curV == null ? '' : curV) + '">';
       } else if (f.type === 'rating_5') {
