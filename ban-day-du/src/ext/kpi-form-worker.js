@@ -152,6 +152,20 @@ export function kpiEvalFormula(formula, vars) {
       i++;
       continue;
     }
+    if ('><=!'.includes(ch)) {
+      const two = src.slice(i, i + 2);
+      if (two === '>=' || two === '<=' || two === '==' || two === '!=') {
+        tokens.push({ t: 'cmp', v: two });
+        i += 2;
+        continue;
+      }
+      if (ch === '>' || ch === '<') {
+        tokens.push({ t: 'cmp', v: ch });
+        i++;
+        continue;
+      }
+      return 0;
+    }
     if ((ch >= '0' && ch <= '9') || (ch === '.' && i + 1 < src.length && src[i + 1] >= '0' && src[i + 1] <= '9')) {
       let j = i;
       let dot = false;
@@ -178,6 +192,27 @@ export function kpiEvalFormula(formula, vars) {
   const take = () => tokens[pos++] || null;
 
   function parseExpr(depth) {
+    if (depth > 20) return 0;
+    return parseCmp(depth + 1);
+  }
+
+  function parseCmp(depth) {
+    if (depth > 20) return 0;
+    const lhs = parseAdd(depth + 1);
+    if (peek() && peek().t === 'cmp') {
+      const op = take().v;
+      const rhs = parseAdd(depth + 1);
+      if (op === '>=') return lhs >= rhs ? 1 : 0;
+      if (op === '<=') return lhs <= rhs ? 1 : 0;
+      if (op === '>') return lhs > rhs ? 1 : 0;
+      if (op === '<') return lhs < rhs ? 1 : 0;
+      if (op === '==') return lhs === rhs ? 1 : 0;
+      if (op === '!=') return lhs !== rhs ? 1 : 0;
+    }
+    return lhs;
+  }
+
+  function parseAdd(depth) {
     if (depth > 20) return 0;
     let val = parseTerm(depth + 1);
     while (peek() && (peek().t === '+' || peek().t === '-')) {
@@ -236,6 +271,7 @@ export function kpiEvalFormula(formula, vars) {
         if (peek() && peek().t === ')') take();
         const fn = name.toLowerCase();
         if (!args.length) return 0;
+        if (fn === 'if') return args[0] ? (args[1] != null ? args[1] : 0) : (args[2] != null ? args[2] : 0);
         if (fn === 'sum') return args.reduce((a, b) => a + b, 0);
         if (fn === 'avg') return args.reduce((a, b) => a + b, 0) / args.length;
         if (fn === 'min') return Math.min(...args);
@@ -258,12 +294,15 @@ export function kpiEvalFormula(formula, vars) {
   return Number.isFinite(out) ? round2(out) : 0;
 }
 
-export function kpiComputeFormRecordScore(form, dataObj) {
+export function kpiComputeFormRecordScore(form, dataObj, filesArr) {
   const fields = Array.isArray(form.fields) ? form.fields : parseJsonSafe(form.fields_json, []);
   const cfg = form.score_cfg && typeof form.score_cfg === 'object' ? form.score_cfg : parseJsonSafe(form.score_cfg_json, { mode: 'direct' });
   const data = dataObj && typeof dataObj === 'object' ? dataObj : {};
 
   const vars = {};
+  const totalFiles = Array.isArray(filesArr) ? filesArr.length : 0;
+  vars.so_file = totalFiles;
+  vars.files_count = totalFiles;
   let checklistChecked = 0;
   let checklistTotal = 0;
 
@@ -271,6 +310,11 @@ export function kpiComputeFormRecordScore(form, dataObj) {
     const val = data[f.key];
     if (f.type === 'number' || f.type === 'rating_5') {
       vars[f.key] = Number.isFinite(Number(val)) ? Number(val) : 0;
+    } else if (f.type === 'photo') {
+      vars[f.key] = val ? 1 : 0;
+    } else if (f.type === 'files') {
+      const fArr = Array.isArray(val) ? val : (val ? [val] : []);
+      vars[f.key] = fArr.length;
     } else if (f.type === 'checkbox') {
       vars[f.key] = val ? 1 : 0;
       checklistTotal += 1;
@@ -633,7 +677,7 @@ export async function kpiPublicPageFetch(req, env, url, helpers) {
     }
 
     const dataObj = body.data && typeof body.data === 'object' ? body.data : {};
-    const diemGoc = kpiComputeFormRecordScore(form, dataObj);
+    const diemGoc = kpiComputeFormRecordScore(form, dataObj, filesArr);
     const thang = monthNowVn(now);
     const tuan = isoWeekNow(now);
     const subId = makeId('kfsub');
@@ -788,7 +832,7 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     const dataObj = body.data && typeof body.data === 'object' ? body.data : {};
     const filesArr = Array.isArray(body.files) ? body.files.slice(0, 8) : [];
 
-    const diemGoc = kpiComputeFormRecordScore(form, dataObj);
+    const diemGoc = kpiComputeFormRecordScore(form, dataObj, filesArr);
     const subId = makeId('kfsub');
 
     await db.prepare(
@@ -834,7 +878,7 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     const nextTuan = /^\d{4}-W\d{2}$/.test(cleanStr(body.tuan, 10)) ? cleanStr(body.tuan, 10) : sub.tuan;
     const dataObj = body.data && typeof body.data === 'object' ? body.data : {};
     const filesArr = Array.isArray(body.files) ? body.files.slice(0, 8) : parseJsonSafe(sub.files_json, []);
-    const diemGoc = kpiComputeFormRecordScore(form, dataObj);
+    const diemGoc = kpiComputeFormRecordScore(form, dataObj, filesArr);
     const diemCuoi = round2(diemGoc + (Number(sub.diem_dieu_chinh) || 0));
 
     await db.prepare(

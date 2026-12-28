@@ -122,6 +122,7 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
                   '<option value="radio"' + (f.type === 'radio' ? ' selected' : '') + '>Chọn 1 (Radio)</option>' +
                   '<option value="select"' + (f.type === 'select' ? ' selected' : '') + '>Danh sách (Select)</option>' +
                   '<option value="photo"' + (f.type === 'photo' ? ' selected' : '') + '>Chụp / Tải ảnh (R2)</option>' +
+                  '<option value="files"' + (f.type === 'files' ? ' selected' : '') + '>Đính kèm nhiều file (R2)</option>' +
                 '</select>' +
                 '<label style="display:inline-flex;align-items:center;gap:4px;font-size:12.5px"><input type="checkbox" class="kf-freq"' + (f.required ? ' checked' : '') + '> Bắt buộc</label>' +
                 '<button type="button" class="btn btn-soft" data-kfdel="' + idx + '">Xóa</button>' +
@@ -166,7 +167,7 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
                     '<option value="formula"' + (sc.mode === 'formula' ? ' selected' : '') + '>Công thức tùy chỉnh (VD: so_hs * so_gio)</option>' +
                   '</select></div>' +
                   '<div><label class="ext-kpi-lbl">Tên biến trường (nếu lấy trực tiếp)</label><input id="kf-scfk" class="ext-kpi-inp" style="width:100%" value="' + esc(sc.field_key || '') + '" placeholder="VD: so_bai"></div>' +
-                  '<div><label class="ext-kpi-lbl">Công thức (VD: avg(tc1,tc2,tc3)*20 hoặc so_hs*so_gio)</label><input id="kf-scfm" class="ext-kpi-inp" style="width:100%" value="' + esc(sc.formula || '') + '" placeholder="so_hs * so_gio"></div>' +
+                  '<div><label class="ext-kpi-lbl">Công thức (hỗ trợ +, -, *, /, &gt;=, &lt;, ==, if(đk, đúng, sai), so_file)</label><input id="kf-scfm" class="ext-kpi-inp" style="width:100%" value="' + esc(sc.formula || '') + '" placeholder="VD: if(file_kich_ban >= so_kich_ban, so_hs * thoi_luong, so_hs * thoi_luong * 0.5)"></div>' +
                 '</div>' +
               '</div>' +
               '<div class="ext-acts">' +
@@ -354,9 +355,12 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
           fields: [
             { key: 'ngay_day', label: 'Ngày dạy', type: 'date', required: true, options: [] },
             { key: 'ten_lop', label: 'Tên lớp / Khóa học', type: 'text', required: true, options: [] },
-            { key: 'diem', label: 'Điểm đóng góp buổi dạy', type: 'number', required: true, options: [] }
+            { key: 'so_hs', label: 'Số lượng học sinh', type: 'number', required: true, options: [] },
+            { key: 'thoi_luong', label: 'Thời lượng buổi dạy (giờ)', type: 'number', required: true, options: [] },
+            { key: 'so_kich_ban', label: 'Số lượng phiếu kịch bản giảng dạy', type: 'number', required: true, options: [] },
+            { key: 'file_kich_ban', label: 'File kịch bản giảng dạy đính kèm', type: 'files', required: false, options: [] }
           ],
-          score_cfg: { mode: 'direct', field_key: 'diem', formula: '' }
+          score_cfg: { mode: 'formula', field_key: '', formula: 'if(file_kich_ban >= so_kich_ban, so_hs * thoi_luong, so_hs * thoi_luong * 0.5)' }
         };
         render();
       };

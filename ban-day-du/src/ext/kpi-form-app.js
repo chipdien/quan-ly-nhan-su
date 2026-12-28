@@ -474,6 +474,10 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
       } else if (f.type === 'photo') {
         ctrl = '<input type="file" accept="image/*" capture="environment" class="ext-km-ta kfa-photo" id="kfa-' + esc(f.key) + '">' +
           (curV ? '<div style="font-size:11.5px;opacity:.7;margin-top:3px">Ảnh hiện tại: ' + esc(curV) + ' (chọn ảnh mới nếu muốn thay)</div>' : '');
+      } else if (f.type === 'files') {
+        var curFiles = Array.isArray(curV) ? curV : (curV ? [curV] : []);
+        ctrl = '<input type="file" multiple class="ext-km-ta kfa-files" id="kfa-' + esc(f.key) + '">' +
+          (curFiles.length ? '<div style="font-size:11.5px;opacity:.75;margin-top:3px">Đã đính kèm <b>' + curFiles.length + '</b> file: ' + esc(curFiles.join(', ')) + ' (chọn thêm nếu muốn bổ sung)</div>' : '<div style="font-size:11.5px;opacity:.65;margin-top:3px">Có thể chọn nhiều file cùng lúc (Ctrl/Cmd + click).</div>');
       }
       return '<div style="margin-bottom:10px"><label style="display:block;font-size:13px;font-weight:600;margin-bottom:4px">' + esc(f.label) + req + '</label>' + ctrl + '</div>';
     }).join('');
@@ -758,13 +762,27 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
       if (!curForm) return;
       var editS = fst.editSub && fst.editSub.form_id === curForm.id ? fst.editSub : null;
       var data = editS && editS.data ? JSON.parse(JSON.stringify(editS.data)) : {};
-      var photoFiles = [];
+      var uploadJobs = [];
       for (var i = 0; i < (curForm.fields || []).length; i++) {
         var f = curForm.fields[i];
         if (f.type === 'photo') {
           var pEl = document.getElementById('kfa-' + f.key);
-          if (pEl && pEl.files && pEl.files[0]) photoFiles.push({ key: f.key, file: pEl.files[0] });
+          if (pEl && pEl.files && pEl.files[0]) uploadJobs.push({ key: f.key, multi: false, file: pEl.files[0] });
           else if (f.required && !(editS && data[f.key])) { fst.err = 'Vui lòng đính kèm ảnh: ' + f.label; renderPage(); return; }
+          continue;
+        }
+        if (f.type === 'files') {
+          var fEl = document.getElementById('kfa-' + f.key);
+          var prevList = Array.isArray(data[f.key]) ? data[f.key] : [];
+          if (fEl && fEl.files && fEl.files.length) {
+            for (var fi = 0; fi < Math.min(fEl.files.length, 10); fi++) {
+              uploadJobs.push({ key: f.key, multi: true, file: fEl.files[fi] });
+            }
+          } else if (f.required && !prevList.length) {
+            fst.err = 'Vui lòng đính kèm file: ' + f.label;
+            renderPage();
+            return;
+          }
           continue;
         }
         var v = '';
@@ -793,14 +811,19 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
       fst.err = ''; fst.msg = '';
       renderPage();
 
-      var uploadAll = Promise.all(photoFiles.map(function (pf) {
+      var uploadAll = Promise.all(uploadJobs.map(function (pf) {
         var fd = new FormData();
         fd.append('file', pf.file);
         return fetch('/api/ext/kpi/form/upload', { method: 'POST', credentials: 'same-origin', body: fd })
           .then(function (r) { return r.json(); })
           .then(function (ur) {
-            if (!ur || !ur.ok) throw new Error((ur && ur.error) || 'Upload ảnh thất bại');
-            data[pf.key] = ur.ten;
+            if (!ur || !ur.ok) throw new Error((ur && ur.error) || 'Upload file thất bại');
+            if (pf.multi) {
+              if (!Array.isArray(data[pf.key])) data[pf.key] = [];
+              data[pf.key].push(ur.ten);
+            } else {
+              data[pf.key] = ur.ten;
+            }
             return { key: ur.key, ten: ur.ten, mime: ur.mime, size: ur.size };
           });
       }));
