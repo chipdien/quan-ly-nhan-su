@@ -814,6 +814,7 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
       var uploadAll = Promise.all(uploadJobs.map(function (pf) {
         var fd = new FormData();
         fd.append('file', pf.file);
+        fd.append('form_code', curForm.ma || curForm.id || 'general');
         return fetch('/api/ext/kpi/form/upload', { method: 'POST', credentials: 'same-origin', body: fd })
           .then(function (r) { return r.json(); })
           .then(function (ur) {

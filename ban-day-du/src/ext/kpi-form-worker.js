@@ -722,9 +722,9 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     return new Response(obj.body, { headers: { 'content-type': ct, 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=3600' } });
   }
 
-  // R2 Photo upload (NV or Admin/QA)
+  // R2 Photo & Document upload (NV or Admin/QA)
   if (p === '/api/ext/kpi/form/upload' && req.method === 'POST') {
-    if (!hasR2(env)) return bad('Chưa cấu hình R2 lưu trữ ảnh.', 503);
+    if (!hasR2(env)) return bad('Chưa cấu hình R2 lưu trữ tệp.', 503);
     const nvS = await helpers.session(db, req, 'nv').catch(() => null);
     const qtU = await helpers.qtUser(db, req).catch(() => null);
     if (!nvS && !qtU) return bad('Phiên đăng nhập đã hết.', 401);
@@ -732,15 +732,44 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     const fd = await req.formData().catch(() => null);
     if (!fd) return bad('Dữ liệu form không hợp lệ.');
     const file = fd.get('file');
-    if (!file || typeof file === 'string') return bad('Thiếu tệp ảnh.');
-    if (file.size > 5 * 1024 * 1024) return bad('Ảnh tối đa 5MB.');
-    const ct = String(file.type || '');
-    if (!/^image\/(jpeg|png|webp|gif)$/.test(ct)) return bad('Chỉ hỗ trợ ảnh JPG, PNG, WEBP.');
+    if (!file || typeof file === 'string') return bad('Thiếu tệp tải lên.');
+    if (file.size > 10 * 1024 * 1024) return bad('Tệp tối đa 10MB.');
 
-    const ext = ct.split('/')[1] === 'jpeg' ? 'jpg' : ct.split('/')[1];
-    const key = `kpi-form/${monthNowVn(Date.now())}/${makeId('img')}.${ext}`;
+    const ctRaw = String(file.type || '').toLowerCase();
+    const nameRaw = String(file.name || '');
+    const extMatch = /\.([a-z0-9]{2,5})$/i.exec(nameRaw);
+    const nameExt = extMatch ? extMatch[1].toLowerCase() : '';
+    const mimeToExt = {
+      'image/jpeg': 'jpg',
+      'image/png': 'png',
+      'image/webp': 'webp',
+      'image/gif': 'gif',
+      'application/pdf': 'pdf',
+      'application/msword': 'doc',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+      'application/vnd.ms-excel': 'xls',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx'
+    };
+    const extToMime = {
+      jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
+      pdf: 'application/pdf', doc: 'application/msword',
+      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      xls: 'application/vnd.ms-excel',
+      xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    };
+    let ext = mimeToExt[ctRaw] || '';
+    let ct = ctRaw;
+    if (!ext && extToMime[nameExt]) {
+      ext = nameExt === 'jpeg' ? 'jpg' : nameExt;
+      ct = extToMime[nameExt];
+    }
+    if (!ext) return bad('Chỉ hỗ trợ ảnh (JPG, PNG, WEBP, GIF) và tài liệu (PDF, DOC, DOCX, XLS, XLSX).');
+
+    const formCode = String(fd.get('form_code') || '').trim().replace(/[^a-zA-Z0-9_-]/g, '') || 'general';
+    const prefix = ct.startsWith('image/') ? 'img' : 'file';
+    const key = `kpi-form/${formCode}/${monthNowVn(Date.now())}/${makeId(prefix)}.${ext}`;
     await env.R2.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: ct } });
-    return json({ ok: true, key, ten: cleanStr(file.name || 'anh.' + ext, 100), mime: ct, size: file.size });
+    return json({ ok: true, key, ten: cleanStr(file.name || ('tep.' + ext), 100), mime: ct, size: file.size });
   }
 
   // Employee: list available nv_report forms + my submissions
