@@ -975,7 +975,7 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     const cleanFields = fields.map((f, idx) => ({
       key: cleanStr(f.key || `f_${idx + 1}`, 40).replace(/[^a-zA-Z0-9_]/g, '_') || `f_${idx + 1}`,
       label: cleanStr(f.label || `Trường ${idx + 1}`, 120),
-      type: ['text', 'textarea', 'number', 'date', 'checkbox', 'checkbox_group', 'radio', 'select', 'rating_5', 'photo'].includes(f.type) ? f.type : 'text',
+      type: ['text', 'textarea', 'number', 'date', 'checkbox', 'checkbox_group', 'radio', 'select', 'rating_5', 'photo', 'files'].includes(f.type) ? f.type : 'text',
       required: !!f.required,
       options: Array.isArray(f.options) ? f.options.map(o => ({
         label: cleanStr(o.label, 120),
