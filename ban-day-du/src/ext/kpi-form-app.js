@@ -265,12 +265,15 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
       logsByKho[lg.kho_id].push(lg);
     });
 
+    var isPtPh = ph.phuong_phap_thuong === 'theo_moc_tien';
     return (ph.chi_tiet || []).map(function (it) {
       var isA = it.loai === 'auto';
       var isRef = it.tac_dong_luong === 0;
       var dv = it.don_vi ? (' ' + esc(it.don_vi)) : '';
+      var itPt = isPtPh || String(it.don_vi || '').toLowerCase() === 'điểm';
+      var itU = itPt ? ' điểm' : '%';
       var pct = isA ? Number(it.diem_auto || 0) : Number(it.diem_tu_cham != null ? it.diem_tu_cham : (it.diem_ql || 0));
-      var barW = Math.max(0, Math.min(100, pct));
+      var barW = itPt ? (pct > 0 ? 100 : 0) : Math.max(0, Math.min(100, pct));
       var formObj = formsByKho[it.kho_id];
       var itemLogs = logsByKho[it.kho_id] || [];
 
@@ -284,7 +287,7 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
         });
         wkSummary = '<div style="font-size:12px;opacity:.8;margin-top:6px">' + wkKeys.map(function (wk) {
           var r = wkRep[wk];
-          var v = r.thuc_dat != null ? (esc(r.thuc_dat) + dv) : (esc(r.diem_pct) + '%');
+          var v = r.thuc_dat != null ? (esc(r.thuc_dat) + dv) : (esc(r.diem_pct) + itU);
           return '<span>' + esc(fmtWeekShort(wk, '')) + ': <b>' + v + '</b></span>';
         }).join(' · ') + '</div>';
       } else if (formObj) {
@@ -298,7 +301,7 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
       return '<div class="ext-km-card" data-ov-go="' + esc(formObj ? ('form:' + formObj.id) : 'week') + '" style="cursor:pointer">' +
         '<div class="ext-km-row">' +
           '<div style="flex:1;min-width:170px"><b>' + esc(it.ten) + '</b><div style="font-size:12px;opacity:.72;margin-top:2px">' + subLine + '</div></div>' +
-          '<span class="ext-km-pct-pill" style="' + (isRef ? 'background:rgba(148,163,184,.18);color:inherit' : '') + '">' + esc(round2(pct)) + '%</span>' +
+          '<span class="ext-km-pct-pill" style="' + (isRef ? 'background:rgba(148,163,184,.18);color:inherit' : '') + '">' + esc(round2(pct)) + itU + '</span>' +
         '</div>' +
         '<div class="ext-kfp-mbar"><i style="width:' + barW + '%;' + (isRef ? 'background:#64748b' : '') + '"></i></div>' +
         wkSummary +
@@ -336,18 +339,22 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
     var formsByKho = getFormsByKho();
     var subsByForm = getSubsByForm();
 
+    var isPtPhW = ph.phuong_phap_thuong === 'theo_moc_tien';
+    var phU = isPtPhW ? ' điểm' : '%';
     var itemsHtml = (ph.chi_tiet || []).map(function (it) {
       var isA = it.loai === 'auto';
       var isRef = it.tac_dong_luong === 0;
       var hasTgt = !isA && it.chi_tieu != null && Number(it.chi_tieu) > 0;
       var dv = it.don_vi ? (' ' + esc(it.don_vi)) : '';
+      var itPt = isPtPhW || String(it.don_vi || '').toLowerCase() === 'điểm';
+      var itU = itPt ? ' điểm' : '%';
       var formObj = formsByKho[it.kho_id];
       var subLine = (isRef ? 'Chỉ đo đếm (Không tính lương)' : ('Trọng số ' + esc(it.trong_so) + '%')) +
         (hasTgt ? (' · Mục tiêu: ' + esc(it.chi_tieu) + dv) : '');
 
       var pctShow = isA
-        ? (esc(it.diem_auto == null ? 0 : it.diem_auto) + '%')
-        : (it.diem_tu_cham == null ? '–' : (esc(it.diem_tu_cham) + '%'));
+        ? (esc(it.diem_auto == null ? 0 : it.diem_auto) + itU)
+        : (it.diem_tu_cham == null ? '–' : (esc(it.diem_tu_cham) + itU));
 
       var actionRow = '';
       if (isA && formObj) {
@@ -372,10 +379,10 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
           '</div>';
         } else {
           actionRow = '<div class="ext-kfp-inp-row">' +
-            '<span style="font-size:12.5px;opacity:.8">Tự chấm % (' + esc(fmtWeekShort(fst.tuan, '')) + ')</span>' +
+            '<span style="font-size:12.5px;opacity:.8">Tự chấm ' + (itPt ? 'điểm' : '%') + ' (' + esc(fmtWeekShort(fst.tuan, '')) + ')</span>' +
             '<div style="display:flex;align-items:center;gap:6px">' +
-              '<input type="number" inputmode="decimal" step="0.5" class="ext-kfp-inp kfp-sc-inp" data-kho="' + esc(it.kho_id) + '" data-cap="' + esc(it.tran_vuot == null ? '' : it.tran_vuot) + '" data-w="' + esc(it.trong_so) + '" value="' + esc(it.diem_tu_cham == null ? '' : it.diem_tu_cham) + '" placeholder="%">' +
-              '<span style="font-size:12.5px;opacity:.8">%</span>' +
+              '<input type="number" inputmode="decimal" step="0.5" class="ext-kfp-inp kfp-sc-inp" data-kho="' + esc(it.kho_id) + '" data-u="' + esc(itU) + '" data-cap="' + esc(it.tran_vuot == null ? '' : it.tran_vuot) + '" data-w="' + esc(it.trong_so) + '" value="' + esc(it.diem_tu_cham == null ? '' : it.diem_tu_cham) + '" placeholder="' + (itPt ? 'Điểm' : '%') + '">' +
+              '<span style="font-size:12.5px;opacity:.8">' + (itPt ? 'điểm' : '%') + '</span>' +
             '</div>' +
           '</div>';
         }
@@ -397,7 +404,7 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
 
     var stickyHtml = canSelf
       ? '<div class="ext-kfp-sticky">' +
-          '<div><small style="display:block;font-size:11px;opacity:.7">Tạm tính</small><b id="kfp-sticky-total" style="font-size:16px;color:var(--m,#2F7D4F)">' + esc(round2(ph.diem_tu_cham || 0)) + '%</b></div>' +
+          '<div><small style="display:block;font-size:11px;opacity:.7">Tạm tính</small><b id="kfp-sticky-total" style="font-size:16px;color:var(--m,#2F7D4F)">' + esc(round2(ph.diem_tu_cham || 0)) + phU + '</b></div>' +
           '<div style="display:flex;gap:8px">' +
             '<button type="button" id="kfp-save" class="ext-km-btn sm">Lưu nháp</button>' +
             '<button type="button" id="kfp-submit" class="ext-km-btn sm pri">Gửi chấm</button>' +
@@ -656,9 +663,10 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
         sum += round2((sc * w) / 100);
       });
       var rSum = round2(sum);
-      if (outTotal) outTotal.textContent = rSum + '%';
-      if (stickyTotal) stickyTotal.textContent = rSum + '%';
-      if (heroBar) heroBar.style.width = Math.max(0, Math.min(100, rSum)) + '%';
+      var totU = (ph.phuong_phap_thuong === 'theo_moc_tien') ? ' điểm' : '%';
+      if (outTotal) outTotal.textContent = rSum + totU;
+      if (stickyTotal) stickyTotal.textContent = rSum + totU;
+      if (heroBar && ph.phuong_phap_thuong !== 'theo_moc_tien') heroBar.style.width = Math.max(0, Math.min(100, rSum)) + '%';
     }
 
     pg.querySelectorAll('.kfp-act-inp').forEach(function (inp) {
@@ -684,8 +692,9 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
       inp.oninput = function () {
         fst.dirty = true;
         var kid = inp.getAttribute('data-kho');
+        var uTxt = inp.getAttribute('data-u') || '%';
         var out = document.getElementById('kfp-pct-' + kid);
-        if (out) out.textContent = inp.value === '' ? '–' : (round2(inp.value) + '%');
+        if (out) out.textContent = inp.value === '' ? '–' : (round2(inp.value) + uTxt);
         recalcProvisionalTotal();
       };
     });
