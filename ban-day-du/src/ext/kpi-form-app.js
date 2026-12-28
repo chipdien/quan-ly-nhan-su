@@ -422,7 +422,7 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
 
     var forms = d.forms || [];
     if (!forms.length) {
-      return '<div class="ext-km-card">Đơn vị chưa cấu hình Form báo cáo công việc nào.</div>';
+      return '<div class="ext-km-card">Chưa có Form báo cáo nào gắn với KPI bạn được giao trong tháng này.</div>';
     }
 
     var curForm = forms.filter(function (f) { return f.id === fst.selectedFormId; })[0] || forms[0];

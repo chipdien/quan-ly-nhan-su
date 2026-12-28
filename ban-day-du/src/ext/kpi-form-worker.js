@@ -710,9 +710,30 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     const uid = found.uid;
     const thang = cleanStr(url.searchParams.get('thang') || '', 7) || monthNowVn(Date.now());
 
-    const forms = (await db.prepare(
-      "SELECT id, ma, ten, mo_ta, loai_form, kho_id, che_do_tinh, fields_json, score_cfg_json FROM ext_kpi_form WHERE uid = ? AND loai_form = 'nv_report' AND active = 1 ORDER BY ten"
-    ).bind(uid).all()).results;
+    const phieu = await db.prepare(
+      'SELECT chi_tiet_json FROM ext_kpi_phieu WHERE uid = ? AND thang = ? AND UPPER(ma_nv) = ?'
+    ).bind(uid, thang, ma).first();
+
+    let forms = [];
+    if (phieu) {
+      const chiTiet = parseJsonSafe(phieu.chi_tiet_json, []);
+      const assignedKhoIds = new Set(chiTiet.map(it => it && it.kho_id).filter(Boolean));
+      if (assignedKhoIds.size > 0) {
+        const khoRows = (await db.prepare(
+          "SELECT id, cong_thuc_json FROM ext_kpi_kho WHERE uid = ? AND nguon = 'form'"
+        ).bind(uid).all()).results;
+        const assignedFormIds = new Set();
+        for (const k of khoRows) {
+          if (!assignedKhoIds.has(k.id)) continue;
+          const cf = parseJsonSafe(k.cong_thuc_json, {});
+          if (cf && cf.form_id) assignedFormIds.add(String(cf.form_id));
+        }
+        const allForms = (await db.prepare(
+          "SELECT id, ma, ten, mo_ta, loai_form, kho_id, che_do_tinh, fields_json, score_cfg_json FROM ext_kpi_form WHERE uid = ? AND loai_form = 'nv_report' AND active = 1 ORDER BY ten"
+        ).bind(uid).all()).results;
+        forms = allForms.filter(f => assignedFormIds.has(f.id) || (f.kho_id && assignedKhoIds.has(f.kho_id)));
+      }
+    }
 
     const subs = (await db.prepare(
       "SELECT id, form_id, thang, tuan, kho_id, data_json, files_json, diem_goc, diem_dieu_chinh, diem_cuoi, trang_thai, khoa_at, nguoi_khoa, tao FROM ext_kpi_form_sub WHERE uid = ? AND thang = ? AND UPPER(ma_nv) = ? AND trang_thai = 'hop_le' ORDER BY tao DESC LIMIT 100"
