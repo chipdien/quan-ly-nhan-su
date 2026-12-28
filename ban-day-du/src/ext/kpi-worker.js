@@ -537,6 +537,7 @@ async function loadUnitsInScope(db, QS, helpers) {
     const L = await helpers.xcLoad(db, r.k);
     const u = !L.loi && L.u ? L.u : null;
     const name = (u && (u.ten || u.name)) || uid;
+    const allowPb = kpiExpandAllowedPb(QS, u);
     const pbs = new Set();
     const cvs = new Set();
     if (u && u.data && Array.isArray(u.data.NV)) {
@@ -544,7 +545,7 @@ async function loadUnitsInScope(db, QS, helpers) {
         if (!nv || typeof nv !== 'object') continue;
         const pb = cleanStr(nv['Phòng ban'] || '', 80);
         const cv = cleanStr(nv['Chức vụ'] || '', 80);
-        if (pb) pbs.add(pb);
+        if (pb && (!allowPb || allowPb.has(pb.toLowerCase()))) pbs.add(pb);
         if (cv) cvs.add(cv);
       }
     }
@@ -558,6 +559,48 @@ async function loadUnitsInScope(db, QS, helpers) {
   return out;
 }
 
+function kpiExpandAllowedPb(QS, uObj) {
+  if (!QS || QS.sys || !Array.isArray(QS.pb) || !QS.pb.length) return null;
+  const PB = (uObj && uObj.data && Array.isArray(uObj.data.PB)) ? uObj.data.PB : [];
+  const byCode = {};
+  const kids = {};
+  for (const p of PB) {
+    if (!p || p['Mã phòng ban'] == null || !p['Tên phòng ban']) continue;
+    byCode[cleanStr(p['Mã phòng ban'], 80).toUpperCase()] = cleanStr(p['Tên phòng ban'], 100);
+  }
+  for (const p of PB) {
+    if (!p) continue;
+    const n = cleanStr(p['Tên phòng ban'] || '', 100);
+    const cc = cleanStr(p['Thuộc phòng ban'] == null ? '' : p['Thuộc phòng ban'], 80).toUpperCase();
+    const pn = cc ? byCode[cc] : '';
+    if (n && pn && pn.toLowerCase() !== n.toLowerCase()) {
+      const key = pn.toLowerCase();
+      if (!kids[key]) kids[key] = [];
+      kids[key].push(n);
+    }
+  }
+  const q = QS.pb.map(x => cleanStr(x, 100)).filter(Boolean);
+  const seen = new Set();
+  for (let i = 0; i < q.length && i < 500; i++) {
+    const low = q[i].toLowerCase();
+    if (seen.has(low)) continue;
+    seen.add(low);
+    const sub = kids[low] || [];
+    for (const s of sub) q.push(s);
+  }
+  return seen;
+}
+
+async function kpiLoadAllowedPb(db, uid, QS, helpers, uObj) {
+  if (!QS || QS.sys || !Array.isArray(QS.pb) || !QS.pb.length) return null;
+  let u = uObj || null;
+  if (!u && helpers && typeof helpers.xcLoad === 'function') {
+    const L = await helpers.xcLoad(db, 'unit:' + uid);
+    if (!L.loi && L.u) u = L.u;
+  }
+  return kpiExpandAllowedPb(QS, u);
+}
+
 export async function kpiResolvePerms(db, uid, U, QS) {
   const full = {};
   KPI_PERM_KEYS.forEach(p => { full[p.key] = true; });
@@ -566,10 +609,27 @@ export async function kpiResolvePerms(db, uid, U, QS) {
   const none = {};
   KPI_PERM_KEYS.forEach(p => { none[p.key] = false; });
 
-  const userId = cleanStr(U.id || U.user || '', 80);
-  const roleId = cleanStr(QS.role || '', 80);
+  const userCandidates = [];
+  const pushCand = v => {
+    const s = cleanStr(v || '', 80);
+    if (s && !userCandidates.includes(s)) userCandidates.push(s);
+  };
+  pushCand(U && U.id);
+  pushCand(U && U.user);
+  const ma = cleanStr(U && U.ma || '', 80).toUpperCase();
+  if (ma) {
+    const pq = await loadSettingsPq(db);
+    const pqUsers = pq && Array.isArray(pq.users) ? pq.users : [];
+    const matched = pqUsers.find(x => x && !x.off && x.nv && cleanStr(x.nv, 80).toUpperCase() === ma);
+    if (matched) {
+      pushCand(matched.id);
+      pushCand(matched.user);
+      pushCand(matched.nv);
+    }
+    pushCand(ma);
+  }
 
-  if (userId) {
+  for (const userId of userCandidates) {
     const uRow = await db.prepare(
       "SELECT quyen_json FROM ext_kpi_perm WHERE uid = ? AND doi_tuong_loai = 'user' AND doi_tuong_id = ?"
     ).bind(uid, userId).first();
@@ -580,6 +640,7 @@ export async function kpiResolvePerms(db, uid, U, QS) {
     }
   }
 
+  const roleId = cleanStr(QS.role || '', 80);
   if (roleId) {
     const rRow = await db.prepare(
       "SELECT quyen_json FROM ext_kpi_perm WHERE uid = ? AND doi_tuong_loai = 'role' AND doi_tuong_id = ?"
@@ -1579,8 +1640,8 @@ export async function kpiFetch(req, env, url, helpers) {
     sql += ' ORDER BY pb, ma_nv';
 
     let rows = (await db.prepare(sql).bind(...args).all()).results;
-    if (!QS.sys && QS.pb && QS.pb.length) {
-      const allowPb = new Set(QS.pb.map(x => cleanStr(x, 100).toLowerCase()));
+    const allowPb = await kpiLoadAllowedPb(db, uid, QS, helpers);
+    if (allowPb) {
       rows = rows.filter(r => allowPb.has(cleanStr(r.pb, 100).toLowerCase()));
     }
 
@@ -1629,11 +1690,9 @@ export async function kpiFetch(req, env, url, helpers) {
     const id = cleanStr(body.id, 60);
     const ph = await db.prepare('SELECT * FROM ext_kpi_phieu WHERE id = ? AND uid = ?').bind(id, uid).first();
     if (!ph) return bad('Không tìm thấy phiếu KPI.', 404);
-    if (!QS.sys && QS.pb && QS.pb.length) {
-      const allowPb = new Set(QS.pb.map(x => cleanStr(x, 100).toLowerCase()));
-      if (!allowPb.has(cleanStr(ph.pb, 100).toLowerCase())) {
-        return bad('Nhân viên không thuộc phòng ban bạn quản lý.', 403);
-      }
+    const allowPb = await kpiLoadAllowedPb(db, uid, QS, helpers);
+    if (allowPb && !allowPb.has(cleanStr(ph.pb, 100).toLowerCase())) {
+      return bad('Nhân viên không thuộc phòng ban bạn quản lý.', 403);
     }
     if (ph.trang_thai === 'da_chot') return bad('Phiếu đã chốt, cần mở khóa kỳ trước khi sửa.', 403);
 
@@ -1769,11 +1828,8 @@ export async function kpiFetch(req, env, url, helpers) {
 
   if (p === '/api/ext/kpi/phieu/candidates' && req.method === 'GET') {
     const uid = cleanStr(url.searchParams.get('uid') || '', 80);
-    const chk = await requireScopePerm(uid, null);
+    const chk = await requireScopePerm(uid, 'kpi_ky');
     if (chk.err) return chk.err;
-    if (!chk.perms.kpi_ky && !chk.perms.kpi_cham) {
-      return bad('Không có quyền lập phiếu KPI.', 403);
-    }
     const thang = cleanStr(url.searchParams.get('thang') || '', 7);
     if (!/^\d{4}-\d{2}$/.test(thang)) return bad('Tháng không hợp lệ (YYYY-MM).');
 
@@ -1786,7 +1842,7 @@ export async function kpiFetch(req, env, url, helpers) {
     const tplRows = (await db.prepare('SELECT * FROM ext_kpi_template WHERE uid = ? AND active = 1').bind(uid).all()).results;
     const empTplRows = (await db.prepare('SELECT ma_nv, template_id FROM ext_kpi_emp_tpl WHERE uid = ?').bind(uid).all()).results;
     const empTplMap = Object.fromEntries(empTplRows.map(r => [cleanStr(r.ma_nv, 40).toUpperCase(), r.template_id]));
-    const allowPb = (!QS.sys && QS.pb && QS.pb.length) ? new Set(QS.pb.map(x => cleanStr(x, 100).toLowerCase())) : null;
+    const allowPb = kpiExpandAllowedPb(QS, L.u);
 
     const items = [];
     for (const emp of L.u.data.NV) {
@@ -1814,11 +1870,8 @@ export async function kpiFetch(req, env, url, helpers) {
     const body = await req.json().catch(() => null);
     if (!body) return bad('Dữ liệu JSON không hợp lệ.');
     const uid = cleanStr(body.uid, 80);
-    const chk = await requireScopePerm(uid, null);
+    const chk = await requireScopePerm(uid, 'kpi_ky');
     if (chk.err) return chk.err;
-    if (!chk.perms.kpi_ky && !chk.perms.kpi_cham) {
-      return bad('Không có quyền lập phiếu KPI.', 403);
-    }
     const thang = cleanStr(body.thang, 7);
     if (!/^\d{4}-\d{2}$/.test(thang)) return bad('Tháng không hợp lệ (YYYY-MM).');
     const maNv = cleanStr(body.ma_nv, 40).toUpperCase();
@@ -1842,9 +1895,9 @@ export async function kpiFetch(req, env, url, helpers) {
     if (!emp) return bad('Không tìm thấy nhân viên trong đơn vị.', 404);
 
     const pb = cleanStr(emp['Phòng ban'] || '', 100);
-    if (!QS.sys && QS.pb && QS.pb.length) {
-      const allowPb = new Set(QS.pb.map(x => cleanStr(x, 100).toLowerCase()));
-      if (!allowPb.has(pb.toLowerCase())) return bad('Nhân viên không thuộc phòng ban bạn quản lý.', 403);
+    const allowPb = kpiExpandAllowedPb(QS, L.u);
+    if (allowPb && !allowPb.has(pb.toLowerCase())) {
+      return bad('Nhân viên không thuộc phòng ban bạn quản lý.', 403);
     }
     const cv = cleanStr(emp['Chức vụ'] || '', 100);
     const tenNv = cleanStr(emp['Họ và tên'] || emp.ten || maNv, 120);
@@ -1926,11 +1979,8 @@ export async function kpiFetch(req, env, url, helpers) {
     const body = await req.json().catch(() => null);
     if (!body) return bad('Dữ liệu JSON không hợp lệ.');
     const uid = cleanStr(body.uid, 80);
-    const chk = await requireScopePerm(uid, null);
+    const chk = await requireScopePerm(uid, 'kpi_ky');
     if (chk.err) return chk.err;
-    if (!chk.perms.kpi_cham && !chk.perms.kpi_ky) {
-      return bad('Không có quyền đổi template phiếu KPI.', 403);
-    }
 
     const id = cleanStr(body.id, 60);
     const templateId = cleanStr(body.template_id, 60);
@@ -1938,11 +1988,9 @@ export async function kpiFetch(req, env, url, helpers) {
 
     const ph = await db.prepare('SELECT * FROM ext_kpi_phieu WHERE id = ? AND uid = ?').bind(id, uid).first();
     if (!ph) return bad('Không tìm thấy phiếu KPI.', 404);
-    if (!QS.sys && QS.pb && QS.pb.length) {
-      const allowPb = new Set(QS.pb.map(x => cleanStr(x, 100).toLowerCase()));
-      if (!allowPb.has(cleanStr(ph.pb, 100).toLowerCase())) {
-        return bad('Nhân viên không thuộc phòng ban bạn quản lý.', 403);
-      }
+    const allowPb = await kpiLoadAllowedPb(db, uid, QS, helpers);
+    if (allowPb && !allowPb.has(cleanStr(ph.pb, 100).toLowerCase())) {
+      return bad('Nhân viên không thuộc phòng ban bạn quản lý.', 403);
     }
     if (ph.trang_thai === 'da_chot') return bad('Phiếu đã chốt, cần mở khóa kỳ trước khi đổi template.', 403);
 
@@ -2044,7 +2092,7 @@ export async function kpiFetch(req, env, url, helpers) {
     const ids = Array.isArray(body.ids) ? body.ids.map(x => cleanStr(x, 60)).filter(Boolean) : [];
     if (!ids.length) return bad('Chưa chọn phiếu cần duyệt.');
 
-    const allowPb = (!QS.sys && QS.pb && QS.pb.length) ? new Set(QS.pb.map(x => cleanStr(x, 100).toLowerCase())) : null;
+    const allowPb = await kpiLoadAllowedPb(db, uid, QS, helpers);
     const now = Date.now();
     let approved = 0;
     let skipped = 0;
@@ -2065,15 +2113,12 @@ export async function kpiFetch(req, env, url, helpers) {
     const body = await req.json().catch(() => null);
     if (!body) return bad('Dữ liệu JSON không hợp lệ.');
     const uid = cleanStr(body.uid, 80);
-    const chk = await requireScopePerm(uid, null);
+    const chk = await requireScopePerm(uid, 'kpi_ky');
     if (chk.err) return chk.err;
-    if (!chk.perms.kpi_cham && !chk.perms.kpi_ky) {
-      return bad('Không có quyền xóa phiếu KPI.', 403);
-    }
     const ids = Array.isArray(body.ids) ? body.ids.map(x => cleanStr(x, 60)).filter(Boolean) : (body.id ? [cleanStr(body.id, 60)] : []);
     if (!ids.length) return bad('Chưa chọn phiếu cần xóa.');
 
-    const allowPb = (!QS.sys && QS.pb && QS.pb.length) ? new Set(QS.pb.map(x => cleanStr(x, 100).toLowerCase())) : null;
+    const allowPb = await kpiLoadAllowedPb(db, uid, QS, helpers);
     let deleted = 0;
     let skipped = 0;
     for (const id of ids) {
@@ -2092,11 +2137,8 @@ export async function kpiFetch(req, env, url, helpers) {
     const body = await req.json().catch(() => null);
     if (!body) return bad('Dữ liệu JSON không hợp lệ.');
     const uid = cleanStr(body.uid, 80);
-    const chk = await requireScopePerm(uid, null);
+    const chk = await requireScopePerm(uid, 'kpi_ky');
     if (chk.err) return chk.err;
-    if (!chk.perms.kpi_ky && !chk.perms.kpi_cham) {
-      return bad('Không có quyền regenerate phiếu KPI.', 403);
-    }
 
     const thang = cleanStr(body.thang || '', 7);
     const ids = Array.isArray(body.ids) ? body.ids.map(x => cleanStr(x, 60)).filter(Boolean) : (body.id ? [cleanStr(body.id, 60)] : []);
@@ -2114,7 +2156,8 @@ export async function kpiFetch(req, env, url, helpers) {
       phieus = (await db.prepare('SELECT * FROM ext_kpi_phieu WHERE uid = ? AND thang = ?').bind(uid, thang).all()).results;
     }
 
-    const allowPb = (!QS.sys && QS.pb && QS.pb.length) ? new Set(QS.pb.map(x => cleanStr(x, 100).toLowerCase())) : null;
+    const L = await helpers.xcLoad(db, 'unit:' + uid);
+    const allowPb = kpiExpandAllowedPb(QS, !L.loi && L.u ? L.u : null);
     const khoRows = (await db.prepare('SELECT * FROM ext_kpi_kho WHERE uid = ?').bind(uid).all()).results;
     const khoMap = Object.fromEntries(khoRows.map(k => [k.id, k]));
     const qtRows = (await db.prepare('SELECT * FROM ext_kpi_quytac WHERE uid = ?').bind(uid).all()).results;
@@ -2122,7 +2165,6 @@ export async function kpiFetch(req, env, url, helpers) {
     const tplRows = (await db.prepare('SELECT * FROM ext_kpi_template WHERE uid = ? AND active = 1').bind(uid).all()).results;
     if (!tplRows.length) return bad('Không có Template KPI nào đang bật.');
 
-    const L = await helpers.xcLoad(db, 'unit:' + uid);
     const nvMap = {};
     if (!L.loi && L.u && L.u.data && Array.isArray(L.u.data.NV)) {
       for (const emp of L.u.data.NV) {
@@ -2232,8 +2274,8 @@ export async function kpiFetch(req, env, url, helpers) {
     if (!/^\d{4}-\d{2}$/.test(thang)) return bad('Tháng không hợp lệ (YYYY-MM).');
 
     let rows = (await db.prepare('SELECT * FROM ext_kpi_phieu WHERE uid = ? AND thang = ? ORDER BY pb, ma_nv').bind(uid, thang).all()).results;
-    if (!QS.sys && QS.pb && QS.pb.length) {
-      const allowPb = new Set(QS.pb.map(x => cleanStr(x, 100).toLowerCase()));
+    const allowPb = await kpiLoadAllowedPb(db, uid, QS, helpers);
+    if (allowPb) {
       rows = rows.filter(r => allowPb.has(cleanStr(r.pb, 100).toLowerCase()));
     }
 

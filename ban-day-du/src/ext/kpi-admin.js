@@ -308,10 +308,10 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     if (canPerm('kpi_bang_ke')) {
       tabs.push({ id: 'bangke', label: 'Bảng kê dữ liệu' });
     }
-    if (canPerm('kpi_kho') || canPerm('kpi_template') || canPerm('kpi_cham')) {
+    if (canPerm('kpi_kho') || canPerm('kpi_template')) {
       tabs.push({ id: 'kho', label: 'Kho tiêu chí' });
     }
-    if (canPerm('kpi_template') || canPerm('kpi_cham')) {
+    if (canPerm('kpi_template')) {
       tabs.push({ id: 'quytac', label: 'Quy tắc xếp loại & thưởng' });
       tabs.push({ id: 'template', label: 'Template KPI' });
     }
@@ -1210,9 +1210,9 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       '</div>' +
       '<div class="ext-kpi-row" style="margin:0">' +
         (canKy && !isLocked ? '<span style="font-size:12px;color:var(--muted)">Hạn tự chấm:</span><input id="kc-han" type="date" class="ext-kpi-inp" title="Hạn nhân viên tự chấm" value="' + esc(kyCur && kyCur.han_tu_cham ? kyCur.han_tu_cham : '') + '"><button type="button" id="kc-open" class="btn btn-pri">Mở kỳ / Sinh phiếu</button>' : '') +
-        ((canKy || canCham) && !isLocked ? '<button type="button" id="kc-add-one" class="btn btn-soft">+ Lập phiếu cá nhân</button>' : '') +
+        (canKy && !isLocked ? '<button type="button" id="kc-add-one" class="btn btn-soft">+ Lập phiếu cá nhân</button>' : '') +
         (canKy && kyCur && !isLocked ? '<button type="button" id="kc-recalc" class="btn btn-soft">Tính lại điểm tự động</button>' : '') +
-        ((canKy || canCham) && kyCur && !isLocked ? '<button type="button" id="kc-regen-all" class="btn btn-soft">Regenerate cả kỳ</button>' : '') +
+        (canKy && kyCur && !isLocked ? '<button type="button" id="kc-regen-all" class="btn btn-soft">Regenerate cả kỳ</button>' : '') +
         (canKy && kyCur && !isLocked ? '<button type="button" id="kc-lock" class="btn btn-soft">Chốt kỳ</button>' : '') +
         (canKy && kyCur && isLocked ? '<button type="button" id="kc-unlock" class="btn btn-soft">Mở khóa kỳ</button>' : '') +
       '</div>' +
@@ -1303,7 +1303,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       var gpTplOpts = (st.templates || []).filter(function (t) { return t.active || t.id === gp.template_id; }).map(function (t) {
         return '<option value="' + esc(t.id) + '"' + (gp.template_id === t.id ? ' selected' : '') + '>' + esc(t.ten + (!t.active ? ' (Đã tắt)' : '')) + '</option>';
       }).join('');
-      var tplSwitchHtml = (gp.trang_thai !== 'da_chot' && (canCham || canKy) && gpTplOpts)
+      var tplSwitchHtml = (gp.trang_thai !== 'da_chot' && canKy && gpTplOpts)
         ? '<div class="ext-kpi-row" style="margin:6px 0 10px;padding:8px 10px;border-radius:8px;background:var(--card,#fff);border:1px solid var(--line,#e2e8f0)">' +
             '<span style="font-size:12.5px;font-weight:600">Template áp dụng:</span>' +
             '<select id="gp-tpl" class="ext-kpi-inp" style="min-width:220px">' + gpTplOpts + '</select>' +
@@ -1347,7 +1347,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
         '<input id="gp-nx" class="ext-kpi-inp" style="width:100%" value="' + esc(gp.nhan_xet_ql || '') + '"' + (gp.trang_thai === 'da_chot' || !canCham ? ' disabled' : '') + '></div>' +
         '<div class="ext-acts">' +
           '<button type="button" id="gp-close" class="btn btn-soft">Đóng</button>' +
-          ((canCham || canKy) && gp.trang_thai !== 'da_chot' ? '<button type="button" id="gp-regen" class="btn btn-soft">Regenerate</button><button type="button" id="gp-del" class="btn btn-soft">Xóa phiếu</button>' : '') +
+          (canKy && gp.trang_thai !== 'da_chot' ? '<button type="button" id="gp-regen" class="btn btn-soft">Regenerate</button><button type="button" id="gp-del" class="btn btn-soft">Xóa phiếu</button>' : '') +
           (canCham && gp.trang_thai !== 'da_chot' ? '<button type="button" id="gp-save" class="btn btn-soft">Lưu điểm</button><button type="button" id="gp-approve" class="btn btn-pri">Lưu & Duyệt</button>' : '') +
         '</div>' +
       '</div>';
@@ -1366,8 +1366,8 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
           '<span style="font-size:13px;color:var(--muted)">Đã chọn <b>' + selCount + '</b> phiếu</span>' +
           '<div class="ext-kpi-row" style="margin:0">' +
             (canCham ? '<button type="button" id="kc-approve-sel" class="btn btn-pri"' + (selCount ? '' : ' disabled') + '>Duyệt đã chọn</button>' : '') +
-            '<button type="button" id="kc-regen-sel" class="btn btn-soft"' + (selCount ? '' : ' disabled') + '>Regenerate đã chọn</button>' +
-            '<button type="button" id="kc-del-sel" class="btn btn-soft"' + (selCount ? '' : ' disabled') + '>Xóa đã chọn</button>' +
+            (canKy ? '<button type="button" id="kc-regen-sel" class="btn btn-soft"' + (selCount ? '' : ' disabled') + '>Regenerate đã chọn</button>' : '') +
+            (canKy ? '<button type="button" id="kc-del-sel" class="btn btn-soft"' + (selCount ? '' : ' disabled') + '>Xóa đã chọn</button>' : '') +
           '</div>' +
         '</div>'
       : '';
