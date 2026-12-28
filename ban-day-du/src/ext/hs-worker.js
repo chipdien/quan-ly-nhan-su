@@ -15,7 +15,7 @@ import { tramEnsureSchema, tramPinFetch } from './tram-pin.js';
 import { devEnsureSchema, devFetch } from './dev-worker.js';
 import { tbEnsureSchema, tbFetch } from './tb-worker.js';
 
-export const EXT_REV = 25;
+export const EXT_REV = 26;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }
@@ -214,6 +214,12 @@ export async function extEnsureSchema(db) {
     await kpiEnsureSchema(db);
     try {
       await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '12') ON CONFLICT(k) DO UPDATE SET v = '12'").run();
+    } catch { }
+  }
+  if (sv < 13) {
+    await kpiEnsureSchema(db);
+    try {
+      await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '13') ON CONFLICT(k) DO UPDATE SET v = '13'").run();
     } catch { }
   }
 }

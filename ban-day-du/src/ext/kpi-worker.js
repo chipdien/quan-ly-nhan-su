@@ -1,5 +1,5 @@
 // KPI & Bonus Engine - Extension Module (Dot 1: Schema, Engine, RBAC, Config APIs)
-import { KPI_FORM_SCHEMA, kpiAggregateFormMetric, kpiFormFetch } from './kpi-form-worker.js';
+import { KPI_FORM_SCHEMA, KPI_FORM_MIGRATE_V13, kpiAggregateFormMetric, kpiFormFetch } from './kpi-form-worker.js';
 
 export const KPI_PERM_KEYS = [
   { key: 'kpi_kho', label: 'Kho tiêu chí KPI' },
@@ -194,7 +194,7 @@ const KPI_MIGRATE_V10 = [
 
 export async function kpiEnsureSchema(db) {
   await db.batch(KPI_SCHEMA.concat(KPI_FORM_SCHEMA).map(s => db.prepare(s)));
-  for (const sql of KPI_MIGRATE_V4.concat(KPI_MIGRATE_V5, KPI_MIGRATE_V6, KPI_MIGRATE_V10)) {
+  for (const sql of KPI_MIGRATE_V4.concat(KPI_MIGRATE_V5, KPI_MIGRATE_V6, KPI_MIGRATE_V10, KPI_FORM_MIGRATE_V13)) {
     try {
       await db.prepare(sql).run();
     } catch (e) {

@@ -14,10 +14,11 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
     '.ext-kfp-pbar{height:6px;border-radius:999px;background:rgba(255,255,255,.25);margin-top:12px;overflow:hidden}',
     '.ext-kfp-pbar>i{display:block;height:100%;background:#fde047;border-radius:999px;transition:width .25s}',
     '.ext-kfp-seg{display:flex;gap:4px;background:rgba(148,163,184,.14);padding:4px;border-radius:14px}',
-    '.ext-kfp-seg button{flex:1;border:0;background:transparent;padding:9px 6px;border-radius:10px;font:600 13px inherit;color:inherit;opacity:.75;cursor:pointer;text-align:center;transition:background .15s,opacity .15s}',
+    '.ext-kfp-seg button{flex:1;border:0;background:transparent;padding:8px 6px;border-radius:10px;font:600 12.5px inherit;color:inherit;opacity:.75;cursor:pointer;text-align:center;transition:background .15s,opacity .15s}',
     '.ext-kfp-seg button.on{background:var(--mcard,#fff);opacity:1;color:var(--m,#2F7D4F);box-shadow:0 2px 8px rgba(15,23,42,.08)}',
-    '.ext-kfp-wk-strip{display:flex;gap:7px;overflow-x:auto;padding-bottom:4px}',
-    '.ext-kfp-wk-chip{flex:0 0 auto;padding:7px 12px;border-radius:12px;border:1px solid var(--mline,#cbd5e1);background:var(--mcard,#fff);color:inherit;font:600 12.5px inherit;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}',
+    '.ext-kfp-wk-strip{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none;-ms-overflow-style:none}',
+    '.ext-kfp-wk-strip::-webkit-scrollbar{display:none}',
+    '.ext-kfp-wk-chip{flex:0 0 auto;padding:5px 7px;border-radius:10px;border:1px solid var(--mline,#cbd5e1);background:var(--mcard,#fff);color:inherit;font:600 12px inherit;cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}',
     '.ext-kfp-wk-chip.on{border-color:var(--m,#2F7D4F);background:rgba(47,125,79,.1);color:var(--m,#2F7D4F)}',
     '.ext-kfp-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;display:inline-block}',
     '.ext-kfp-mbar{height:6px;border-radius:999px;background:rgba(148,163,184,.18);margin-top:8px;overflow:hidden}',
@@ -37,6 +38,7 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
     data: null,      // my-forms data
     kpiData: null,   // /api/ext/kpi/me data
     selectedFormId: '',
+    editSub: null,
     thang: new Date().toISOString().slice(0, 7),
     tuan: '',
     msg: '',
@@ -419,35 +421,46 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
       return '<button type="button" class="ext-kfp-wk-chip' + (f.id === curForm.id ? ' on' : '') + '" data-kfa-sel="' + esc(f.id) + '">' + esc(f.ten) + '</button>';
     }).join('') + '</div>';
 
+    var editS = fst.editSub && fst.editSub.form_id === curForm.id ? fst.editSub : null;
+    var editData = editS && editS.data ? editS.data : {};
+
     var fieldsHtml = (curForm.fields || []).map(function (f) {
       var req = f.required ? ' *' : '';
+      var curV = editData[f.key];
       var ctrl = '';
       if (f.type === 'text') {
-        ctrl = '<input type="text" class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '">';
+        ctrl = '<input type="text" class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '" value="' + esc(curV == null ? '' : curV) + '">';
       } else if (f.type === 'textarea') {
-        ctrl = '<textarea rows="2" class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '"></textarea>';
+        ctrl = '<textarea rows="2" class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '">' + esc(curV == null ? '' : curV) + '</textarea>';
       } else if (f.type === 'number') {
-        ctrl = '<input type="number" inputmode="decimal" step="0.01" class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '">';
+        ctrl = '<input type="number" inputmode="decimal" step="0.01" class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '" value="' + esc(curV == null ? '' : curV) + '">';
       } else if (f.type === 'rating_5') {
-        ctrl = '<select class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '"><option value="">-- Chọn số sao --</option><option value="5">5 ★</option><option value="4">4 ★</option><option value="3">3 ★</option><option value="2">2 ★</option><option value="1">1 ★</option></select>';
+        ctrl = '<select class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '"><option value="">-- Chọn số sao --</option>' +
+          [5, 4, 3, 2, 1].map(function (n) { return '<option value="' + n + '"' + (String(curV) === String(n) ? ' selected' : '') + '>' + n + ' ★</option>'; }).join('') +
+          '</select>';
       } else if (f.type === 'select') {
         ctrl = '<select class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '"><option value="">-- Chọn --</option>' +
-          (f.options || []).map(function (o) { return '<option value="' + esc(o.value != null ? o.value : o.label) + '">' + esc(o.label) + '</option>'; }).join('') +
+          (f.options || []).map(function (o) {
+            var v = o.value != null ? o.value : o.label;
+            return '<option value="' + esc(v) + '"' + (String(curV) === String(v) ? ' selected' : '') + '>' + esc(o.label) + '</option>';
+          }).join('') +
           '</select>';
       } else if (f.type === 'radio') {
         ctrl = (f.options || []).map(function (o) {
           var v = o.value != null ? o.value : o.label;
-          return '<label style="display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13.5px"><input type="radio" name="kfa-r-' + esc(f.key) + '" value="' + esc(v) + '"> ' + esc(o.label) + '</label>';
+          return '<label style="display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13.5px"><input type="radio" name="kfa-r-' + esc(f.key) + '" value="' + esc(v) + '"' + (String(curV) === String(v) ? ' checked' : '') + '> ' + esc(o.label) + '</label>';
         }).join('');
       } else if (f.type === 'checkbox') {
-        ctrl = '<label style="display:flex;align-items:center;gap:8px;font-size:13.5px"><input type="checkbox" id="kfa-' + esc(f.key) + '"> Có / Đạt</label>';
+        ctrl = '<label style="display:flex;align-items:center;gap:8px;font-size:13.5px"><input type="checkbox" id="kfa-' + esc(f.key) + '"' + (curV ? ' checked' : '') + '> Có / Đạt</label>';
       } else if (f.type === 'checkbox_group') {
+        var arrV = Array.isArray(curV) ? curV.map(String) : [];
         ctrl = (f.options || []).map(function (o) {
           var v = o.value != null ? o.value : o.label;
-          return '<label style="display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13.5px"><input type="checkbox" class="kfa-cg-' + esc(f.key) + '" value="' + esc(v) + '"> ' + esc(o.label) + '</label>';
+          return '<label style="display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13.5px"><input type="checkbox" class="kfa-cg-' + esc(f.key) + '" value="' + esc(v) + '"' + (arrV.indexOf(String(v)) >= 0 ? ' checked' : '') + '> ' + esc(o.label) + '</label>';
         }).join('');
       } else if (f.type === 'photo') {
-        ctrl = '<input type="file" accept="image/*" capture="environment" class="ext-km-ta kfa-photo" id="kfa-' + esc(f.key) + '">';
+        ctrl = '<input type="file" accept="image/*" capture="environment" class="ext-km-ta kfa-photo" id="kfa-' + esc(f.key) + '">' +
+          (curV ? '<div style="font-size:11.5px;opacity:.7;margin-top:3px">Ảnh hiện tại: ' + esc(curV) + ' (chọn ảnh mới nếu muốn thay)</div>' : '');
       }
       return '<div style="margin-bottom:10px"><label style="display:block;font-size:13px;font-weight:600;margin-bottom:4px">' + esc(f.label) + req + '</label>' + ctrl + '</div>';
     }).join('');
@@ -465,21 +478,28 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
       var subAdjs = adjs.filter(function (a) { return a.sub_id === s.id; }).map(function (a) {
         return '<div class="ext-km-ql-box" style="margin-top:6px"><b>' + esc(a.vai_tro.toUpperCase()) + ' (' + esc(a.nguoi_tao) + '): ' + (a.diem_delta > 0 ? '+' : '') + esc(a.diem_delta) + '</b> — ' + esc(a.ly_do) + '</div>';
       }).join('');
+      var lockBadge = s.locked
+        ? '<span class="ext-km-badge ext-km-b-mut">Đã khóa</span>'
+        : '<span class="ext-km-badge ext-km-b-ok">Chưa khóa</span>';
       return '<div class="ext-km-card soft">' +
-        '<div class="ext-km-row"><b>' + esc(fmtWeekShort(s.tuan, '')) + ' · ' + esc(fmtTs(s.tao)) + '</b><span>Điểm: <b>' + esc(s.diem_cuoi) + '</b>' + (s.diem_dieu_chinh ? (' (Gốc ' + esc(s.diem_goc) + ', ĐC ' + esc(s.diem_dieu_chinh) + ')') : '') + '</span></div>' +
+        '<div class="ext-km-row"><b>' + esc(fmtWeekShort(s.tuan, '')) + ' · ' + esc(fmtTs(s.tao)) + '</b><div style="display:flex;align-items:center;gap:6px">' + lockBadge + '<span>Điểm: <b>' + esc(s.diem_cuoi) + '</b>' + (s.diem_dieu_chinh ? (' (Gốc ' + esc(s.diem_goc) + ', ĐC ' + esc(s.diem_dieu_chinh) + ')') : '') + '</span></div></div>' +
         '<div style="font-size:12.5px;margin-top:4px">' + dataStr + '</div>' +
         (fLinks ? '<div style="margin-top:4px">' + fLinks + '</div>' : '') +
         subAdjs +
+        (!s.locked ? '<div class="ext-km-row" style="justify-content:flex-end;margin-top:8px"><button type="button" class="ext-km-btn sm" data-kfa-edit="' + esc(s.id) + '">Sửa bản ghi</button></div>' : '') +
       '</div>';
     }).join('') || '<div class="ext-km-card soft">Chưa có bản ghi nào cho form này trong tháng ' + esc(fmtMonthVn(fst.thang)) + '.</div>';
 
     return formChips +
       '<div class="ext-km-card">' +
-        '<div class="ext-km-row" style="margin-bottom:8px"><b>' + esc(curForm.ten) + '</b><span class="ext-km-badge ext-km-b-info">' + esc((curForm.che_do_tinh || 'avg').toUpperCase()) + '</span></div>' +
+        '<div class="ext-km-row" style="margin-bottom:8px"><b>' + esc(editS ? ('Sửa: ' + curForm.ten) : curForm.ten) + '</b><span class="ext-km-badge ext-km-b-info">' + esc((curForm.che_do_tinh || 'avg').toUpperCase()) + '</span></div>' +
         (curForm.mo_ta ? '<div style="font-size:12.5px;opacity:.75;margin-bottom:10px">' + esc(curForm.mo_ta) + '</div>' : '') +
-        '<div class="ext-km-row" style="margin-bottom:10px"><label style="font-size:13px;font-weight:600">Tuần nộp form:</label><input type="week" id="kfa-tuan" class="ext-km-inp" style="width:auto" value="' + esc(fst.tuan || d.current_tuan || '') + '"></div>' +
+        '<div class="ext-km-row" style="margin-bottom:10px"><label style="font-size:13px;font-weight:600">Tuần nộp form:</label><input type="week" id="kfa-tuan" class="ext-km-inp" style="width:auto" value="' + esc(editS ? editS.tuan : (fst.tuan || d.current_tuan || '')) + '"></div>' +
         fieldsHtml +
-        '<button type="button" id="kfa-submit" class="ext-km-btn pri" style="width:100%"' + (fst.uploading ? ' disabled' : '') + '>' + (fst.uploading ? 'Đang tải...' : 'Gửi báo cáo') + '</button>' +
+        '<div style="display:flex;gap:8px">' +
+          (editS ? '<button type="button" id="kfa-cancel-edit" class="ext-km-btn" style="flex:1">Hủy sửa</button>' : '') +
+          '<button type="button" id="kfa-submit" class="ext-km-btn pri" style="flex:2"' + (fst.uploading ? ' disabled' : '') + '>' + (fst.uploading ? 'Đang tải...' : (editS ? 'Cập nhật bản ghi' : 'Gửi báo cáo')) + '</button>' +
+        '</div>' +
       '</div>' +
       '<div style="font-size:13.5px;font-weight:700;margin-top:4px">Bản ghi đã nộp tháng ' + esc(fmtMonthVn(fst.thang)) + ' (' + mySubs.length + ')</div>' +
       subsHtml;
@@ -511,9 +531,9 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
     '</header>';
 
     var segHtml = '<div class="ext-kfp-seg">' +
-      '<button type="button" class="' + (fst.tab === 'overview' ? 'on' : '') + '" data-kfptab="overview">Tổng quan tháng</button>' +
-      '<button type="button" class="' + (fst.tab === 'week' ? 'on' : '') + '" data-kfptab="week">Cập nhật tuần</button>' +
-      '<button type="button" class="' + (fst.tab === 'form' ? 'on' : '') + '" data-kfptab="form">Form báo cáo</button>' +
+      '<button type="button" class="' + (fst.tab === 'overview' ? 'on' : '') + '" data-kfptab="overview">Tháng</button>' +
+      '<button type="button" class="' + (fst.tab === 'week' ? 'on' : '') + '" data-kfptab="week">Tuần</button>' +
+      '<button type="button" class="' + (fst.tab === 'form' ? 'on' : '') + '" data-kfptab="form">Báo cáo</button>' +
     '</div>';
 
     var bodyHtml = fst.tab === 'overview'
@@ -693,24 +713,43 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
     pg.querySelectorAll('[data-kfa-sel]').forEach(function (b) {
       b.onclick = function () {
         fst.selectedFormId = b.getAttribute('data-kfa-sel');
+        fst.editSub = null;
         fst.err = ''; fst.msg = '';
         renderPage();
       };
     });
+
+    pg.querySelectorAll('[data-kfa-edit]').forEach(function (b) {
+      b.onclick = function () {
+        var sid = b.getAttribute('data-kfa-edit');
+        var list = (fst.data && fst.data.submissions) || [];
+        fst.editSub = list.filter(function (x) { return x.id === sid; })[0] || null;
+        fst.err = ''; fst.msg = '';
+        renderPage();
+        scrollPageTop();
+      };
+    });
+
+    var cancelEdBtn = document.getElementById('kfa-cancel-edit');
+    if (cancelEdBtn) cancelEdBtn.onclick = function () {
+      fst.editSub = null;
+      renderPage();
+    };
 
     var subBtn = document.getElementById('kfa-submit');
     if (subBtn) subBtn.onclick = function () {
       var forms = (fst.data && fst.data.forms) || [];
       var curForm = forms.filter(function (f) { return f.id === fst.selectedFormId; })[0] || forms[0];
       if (!curForm) return;
-      var data = {};
+      var editS = fst.editSub && fst.editSub.form_id === curForm.id ? fst.editSub : null;
+      var data = editS && editS.data ? JSON.parse(JSON.stringify(editS.data)) : {};
       var photoFiles = [];
       for (var i = 0; i < (curForm.fields || []).length; i++) {
         var f = curForm.fields[i];
         if (f.type === 'photo') {
           var pEl = document.getElementById('kfa-' + f.key);
           if (pEl && pEl.files && pEl.files[0]) photoFiles.push({ key: f.key, file: pEl.files[0] });
-          else if (f.required) { fst.err = 'Vui lòng đính kèm ảnh: ' + f.label; renderPage(); return; }
+          else if (f.required && !(editS && data[f.key])) { fst.err = 'Vui lòng đính kèm ảnh: ' + f.label; renderPage(); return; }
           continue;
         }
         var v = '';
@@ -753,6 +792,15 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
 
       uploadAll.then(function (uploadedFiles) {
         var tuanEl = document.getElementById('kfa-tuan');
+        if (editS) {
+          var mergedFiles = (uploadedFiles && uploadedFiles.length) ? (editS.files || []).concat(uploadedFiles) : (editS.files || []);
+          return api('/api/ext/kpi/form/update', {
+            id: editS.id,
+            tuan: tuanEl ? tuanEl.value : editS.tuan,
+            data: data,
+            files: mergedFiles
+          });
+        }
         return api('/api/ext/kpi/form/submit', {
           form_id: curForm.id,
           thang: fst.thang,
@@ -762,8 +810,9 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
         });
       }).then(function (res) {
         fst.uploading = false;
-        if (!res || !res.ok) { fst.err = (res && res.error) || 'Gửi báo cáo thất bại'; renderPage(); return; }
-        fst.msg = 'Đã gửi báo cáo (Điểm quy đổi: ' + res.diem_goc + ').';
+        if (!res || !res.ok) { fst.err = (res && res.error) || 'Lưu báo cáo thất bại'; renderPage(); return; }
+        fst.msg = (editS ? 'Đã cập nhật bản ghi' : 'Đã gửi báo cáo') + ' (Điểm quy đổi: ' + res.diem_goc + ').';
+        fst.editSub = null;
         loadAll();
       }).catch(function (err) {
         fst.uploading = false;

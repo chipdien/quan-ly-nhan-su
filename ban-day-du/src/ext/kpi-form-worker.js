@@ -57,6 +57,8 @@ export const KPI_FORM_SCHEMA = [
     ip_ua TEXT DEFAULT '',
     canh_bao TEXT DEFAULT '',
     trang_thai TEXT DEFAULT 'hop_le',
+    khoa_at INTEGER,
+    nguoi_khoa TEXT DEFAULT '',
     tao INTEGER NOT NULL,
     cap_nhat INTEGER NOT NULL
   )`,
@@ -80,6 +82,11 @@ export const KPI_FORM_SCHEMA = [
   )`,
   `CREATE INDEX IF NOT EXISTS ext_kpi_fadj_lookup ON ext_kpi_form_adj (uid, thang, ma_nv, kho_id)`,
   `CREATE INDEX IF NOT EXISTS ext_kpi_fadj_sub ON ext_kpi_form_adj (sub_id)`
+];
+
+export const KPI_FORM_MIGRATE_V13 = [
+  'ALTER TABLE ext_kpi_form_sub ADD COLUMN khoa_at INTEGER',
+  "ALTER TABLE ext_kpi_form_sub ADD COLUMN nguoi_khoa TEXT DEFAULT ''"
 ];
 
 function cleanStr(s, max) {
@@ -706,7 +713,7 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     ).bind(uid).all()).results;
 
     const subs = (await db.prepare(
-      "SELECT id, form_id, thang, tuan, kho_id, data_json, files_json, diem_goc, diem_dieu_chinh, diem_cuoi, trang_thai, tao FROM ext_kpi_form_sub WHERE uid = ? AND thang = ? AND UPPER(ma_nv) = ? AND trang_thai = 'hop_le' ORDER BY tao DESC LIMIT 100"
+      "SELECT id, form_id, thang, tuan, kho_id, data_json, files_json, diem_goc, diem_dieu_chinh, diem_cuoi, trang_thai, khoa_at, nguoi_khoa, tao FROM ext_kpi_form_sub WHERE uid = ? AND thang = ? AND UPPER(ma_nv) = ? AND trang_thai = 'hop_le' ORDER BY tao DESC LIMIT 100"
     ).bind(uid, thang, ma).all()).results;
 
     const adjs = (await db.prepare(
@@ -725,7 +732,8 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
       submissions: subs.map(x => ({
         id: x.id, form_id: x.form_id, thang: x.thang, tuan: x.tuan, kho_id: x.kho_id,
         data: parseJsonSafe(x.data_json, {}), files: parseJsonSafe(x.files_json, []),
-        diem_goc: x.diem_goc, diem_dieu_chinh: x.diem_dieu_chinh, diem_cuoi: x.diem_cuoi, tao: x.tao
+        diem_goc: x.diem_goc, diem_dieu_chinh: x.diem_dieu_chinh, diem_cuoi: x.diem_cuoi,
+        khoa_at: x.khoa_at || null, nguoi_khoa: x.nguoi_khoa || '', locked: !!x.khoa_at, tao: x.tao
       })),
       adjustments: adjs.map(a => ({
         id: a.id, kho_id: a.kho_id, sub_id: a.sub_id || '', vai_tro: a.vai_tro, nguoi_tao: a.nguoi_tao,
@@ -774,6 +782,48 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     }
 
     return json({ ok: true, id: subId, diem_goc: diemGoc, tuan });
+  }
+
+  // Employee: update own unlocked submission
+  if (p === '/api/ext/kpi/form/update' && req.method === 'POST') {
+    const s = await helpers.session(db, req, 'nv');
+    if (!s) return bad('Phiên đăng nhập đã hết.', 401);
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+
+    const ma = cleanStr(s.nv.ma, 40).toUpperCase();
+    const HS = await helpers.hoSoOf(db, ma);
+    const found = await kpiFindEmployeeUnit(db, ma, HS && HS.uid, helpers);
+    if (!found) return bad('Không tìm thấy đơn vị.', 404);
+    const uid = found.uid;
+
+    const subId = cleanStr(body.id, 60);
+    const sub = await db.prepare(
+      "SELECT * FROM ext_kpi_form_sub WHERE id = ? AND uid = ? AND UPPER(ma_nv) = ? AND trang_thai = 'hop_le'"
+    ).bind(subId, uid, ma).first();
+    if (!sub) return bad('Không tìm thấy bản ghi báo cáo.', 404);
+    if (sub.khoa_at) return bad('Bản ghi đã được quản lý khóa, không thể chỉnh sửa.', 403);
+
+    const form = await db.prepare('SELECT * FROM ext_kpi_form WHERE id = ? AND uid = ?').bind(sub.form_id, uid).first();
+    if (!form) return bad('Không tìm thấy cấu hình form.', 404);
+
+    const now = Date.now();
+    const nextTuan = /^\d{4}-W\d{2}$/.test(cleanStr(body.tuan, 10)) ? cleanStr(body.tuan, 10) : sub.tuan;
+    const dataObj = body.data && typeof body.data === 'object' ? body.data : {};
+    const filesArr = Array.isArray(body.files) ? body.files.slice(0, 8) : parseJsonSafe(sub.files_json, []);
+    const diemGoc = kpiComputeFormRecordScore(form, dataObj);
+    const diemCuoi = round2(diemGoc + (Number(sub.diem_dieu_chinh) || 0));
+
+    await db.prepare(
+      `UPDATE ext_kpi_form_sub
+       SET tuan = ?, data_json = ?, files_json = ?, diem_goc = ?, diem_cuoi = ?, cap_nhat = ?
+       WHERE id = ?`
+    ).bind(nextTuan, JSON.stringify(dataObj), JSON.stringify(filesArr), diemGoc, diemCuoi, now, sub.id).run();
+
+    if (sub.kho_id && syncTicketAutoByKho) {
+      await syncTicketAutoByKho(db, uid, sub.thang, ma, sub.kho_id);
+    }
+    return json({ ok: true, id: sub.id, diem_goc: diemGoc, diem_cuoi: diemCuoi });
   }
 
   // ---------- Admin / QA / Manager Routes ----------
@@ -949,7 +999,8 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
         id: x.id, form_id: x.form_id, ticket_id: x.ticket_id, thang: x.thang, tuan: x.tuan,
         ma_nv: x.ma_nv, kho_id: x.kho_id, data: parseJsonSafe(x.data_json, {}), files: parseJsonSafe(x.files_json, []),
         diem_goc: x.diem_goc, diem_dieu_chinh: x.diem_dieu_chinh, diem_cuoi: x.diem_cuoi,
-        nguoi_nop: x.nguoi_nop, canh_bao: x.canh_bao || '', trang_thai: x.trang_thai, tao: x.tao
+        nguoi_nop: x.nguoi_nop, canh_bao: x.canh_bao || '', trang_thai: x.trang_thai,
+        khoa_at: x.khoa_at || null, nguoi_khoa: x.nguoi_khoa || '', locked: !!x.khoa_at, tao: x.tao
       })),
       adjustments: adjs.map(a => ({
         id: a.id, kho_id: a.kho_id, sub_id: a.sub_id || '', ma_nv: a.ma_nv, vai_tro: a.vai_tro,
@@ -1019,6 +1070,46 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
 
     await kpiWriteLog(db, uid, 'điều chỉnh điểm form KPI', `${maNv}: ${delta > 0 ? '+' : ''}${delta} (${lyDo || 'không ghi lý do'})`, actor, { thang, ma_nv: maNv });
     return json({ ok: true, id: adjId });
+  }
+
+  // Manager / QA: lock or unlock form submissions (single or by week)
+  if (p === '/api/ext/kpi/form/lock' && req.method === 'POST') {
+    const body = await req.json().catch(() => null);
+    if (!body) return bad('Dữ liệu JSON không hợp lệ.');
+    const uid = cleanStr(body.uid, 80);
+    const chk = await requireScopePerm(uid, null);
+    if (chk.err) return chk.err;
+    if (!chk.perms.kpi_cham && !chk.perms.kpi_qa) {
+      return bad('Không có quyền khóa/mở khóa bản ghi.', 403);
+    }
+
+    const doLock = body.lock !== false;
+    const now = Date.now();
+    const subId = cleanStr(body.id, 60);
+    if (subId) {
+      await db.prepare(
+        'UPDATE ext_kpi_form_sub SET khoa_at = ?, nguoi_khoa = ?, cap_nhat = ? WHERE id = ? AND uid = ?'
+      ).bind(doLock ? now : null, doLock ? actor : '', now, subId, uid).run();
+      await kpiWriteLog(db, uid, doLock ? 'khóa bản ghi form' : 'mở khóa bản ghi form', subId, actor);
+      return json({ ok: true, locked: doLock });
+    }
+
+    const thang = cleanStr(body.thang, 7);
+    const tuan = cleanStr(body.tuan, 10);
+    const formId = cleanStr(body.form_id, 60);
+    const maNv = cleanStr(body.ma_nv, 40).toUpperCase();
+    if (!/^\d{4}-\d{2}$/.test(thang) || !/^\d{4}-W\d{2}$/.test(tuan)) {
+      return bad('Thiếu tháng hoặc tuần hợp lệ (YYYY-Www).');
+    }
+
+    const res = await db.prepare(
+      `UPDATE ext_kpi_form_sub
+       SET khoa_at = ?, nguoi_khoa = ?, cap_nhat = ?
+       WHERE uid = ? AND thang = ? AND tuan = ? AND (? = '' OR form_id = ?) AND (? = '' OR UPPER(ma_nv) = ?)`
+    ).bind(doLock ? now : null, doLock ? actor : '', now, uid, thang, tuan, formId, formId, maNv, maNv).run();
+
+    await kpiWriteLog(db, uid, doLock ? 'khóa bản ghi form theo tuần' : 'mở khóa bản ghi form theo tuần', `${thang} ${tuan}`, actor, { thang });
+    return json({ ok: true, locked: doLock, updated: res.meta ? res.meta.changes : 0 });
   }
 
   return null;

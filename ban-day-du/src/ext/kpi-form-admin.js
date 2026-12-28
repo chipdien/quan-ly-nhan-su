@@ -246,12 +246,19 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
             }).join('');
             return '<div class="ext-req-meta" style="color:#b45309">• ' + esc(a.vai_tro.toUpperCase()) + ' (' + esc(a.nguoi_tao) + '): <b>' + (a.diem_delta > 0 ? '+' : '') + esc(a.diem_delta) + '</b> — ' + esc(a.ly_do) + evLinks + '</div>';
           }).join('');
+          var lockBadge = s.locked
+            ? '<span class="ext-kpi-badge ext-kb-off">Đã khóa</span>'
+            : '<span class="ext-kpi-badge ext-kb-on">Chưa khóa</span>';
+          var actBtns = canQa
+            ? '<button type="button" class="btn btn-soft" data-kadj="' + esc(s.id) + '" data-nv="' + esc(s.ma_nv) + '" data-kho="' + esc(s.kho_id) + '">+/- Điểm</button> ' +
+              '<button type="button" class="btn btn-soft" data-klock="' + esc(s.id) + '" data-act="' + (s.locked ? '0' : '1') + '">' + (s.locked ? 'Mở khóa' : 'Khóa') + '</button>'
+            : '';
           return '<tr>' +
-            '<td><b>' + esc(s.ma_nv) + '</b><div class="ext-req-meta">' + esc(s.tuan) + ' · ' + esc(fmtTs(s.tao)) + '</div></td>' +
+            '<td><b>' + esc(s.ma_nv) + '</b><div class="ext-req-meta">' + esc(s.tuan) + ' · ' + esc(fmtTs(s.tao)) + '</div><div>' + lockBadge + '</div></td>' +
             '<td><b>' + esc(formNameMap[s.form_id] || s.form_id) + '</b><div class="ext-req-meta">Nguồn: ' + esc(s.nguoi_nop) + '</div></td>' +
             '<td><div style="font-size:12.5px">' + dataSummary + '</div>' + filesHtml + adjHtml + '</td>' +
             '<td>Gốc: <b>' + esc(s.diem_goc) + '</b><br>Điều chỉnh: <b>' + esc(s.diem_dieu_chinh) + '</b><br>Cuối: <b style="color:var(--pri,#2F7D4F)">' + esc(s.diem_cuoi) + '</b></td>' +
-            '<td>' + (canQa ? '<button type="button" class="btn btn-soft" data-kadj="' + esc(s.id) + '" data-nv="' + esc(s.ma_nv) + '" data-kho="' + esc(s.kho_id) + '">+/- Điểm</button>' : '') + '</td>' +
+            '<td>' + actBtns + '</td>' +
           '</tr>';
         }).join('') || '<tr><td colspan="5" style="color:var(--muted)">Chưa có bản ghi nào trong tháng này.</td></tr>';
 
@@ -264,6 +271,12 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
               '<button type="button" id="kfs-reload" class="btn btn-soft">Lọc</button>' +
               (canQa ? '<button type="button" id="kfs-adj-total" class="btn btn-pri">+/- Điểm tổng tháng</button>' : '') +
             '</div>' +
+            (canQa ? '<div class="ext-kpi-row" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--line,#e2e8f0)">' +
+              '<span style="font-size:12.5px;font-weight:600">Khóa bản ghi theo tuần (sau khi check):</span>' +
+              '<input id="kfs-lock-wk" type="week" class="ext-kpi-inp" value="' + esc(fst.lockWk || '') + '">' +
+              '<button type="button" id="kfs-lock-wk-btn" class="btn btn-soft">Khóa cả tuần</button>' +
+              '<button type="button" id="kfs-unlock-wk-btn" class="btn btn-soft">Mở khóa tuần</button>' +
+            '</div>' : '') +
           '</div>' +
           '<div id="kfs-adj-box"></div>' +
           '<div class="ext-kpi-tbl-wrap"><table class="ext-tbl"><thead><tr><th>NV / Tuần</th><th>Form / Nguồn</th><th>Dữ liệu &amp; Bằng chứng</th><th>Điểm</th><th></th></tr></thead><tbody>' + subRows + '</tbody></table></div>';
@@ -450,6 +463,37 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
       });
       var adjTot = document.getElementById('kfs-adj-total');
       if (adjTot) adjTot.onclick = function () { openAdjBox('', fst.fltMaNv, ''); };
+
+      bd.querySelectorAll('[data-klock]').forEach(function (b) {
+        b.onclick = function () {
+          api('/api/ext/kpi/form/lock', {
+            method: 'POST',
+            body: { uid: uid, id: b.getAttribute('data-klock'), lock: b.getAttribute('data-act') === '1' }
+          }).then(function (r) {
+            if (!r || !r.ok) { alert((r && r.error) || 'Thao tác thất bại'); return; }
+            loadAll(api, uid).then(render);
+          });
+        };
+      });
+
+      function doBulkWeekLock(lock) {
+        var wkEl = document.getElementById('kfs-lock-wk');
+        var wk = wkEl ? wkEl.value : '';
+        if (!wk) { alert('Vui lòng chọn tuần cần ' + (lock ? 'khóa' : 'mở khóa')); return; }
+        fst.lockWk = wk;
+        api('/api/ext/kpi/form/lock', {
+          method: 'POST',
+          body: { uid: uid, thang: fst.thang, tuan: wk, form_id: fst.fltFormId, ma_nv: fst.fltMaNv, lock: lock }
+        }).then(function (r) {
+          if (!r || !r.ok) { alert((r && r.error) || 'Thao tác thất bại'); return; }
+          st.msg = (lock ? 'Đã khóa ' : 'Đã mở khóa ') + (r.updated || 0) + ' bản ghi tuần ' + wk;
+          loadAll(api, uid).then(render);
+        });
+      }
+      var lWkBtn = document.getElementById('kfs-lock-wk-btn');
+      if (lWkBtn) lWkBtn.onclick = function () { doBulkWeekLock(true); };
+      var ulWkBtn = document.getElementById('kfs-unlock-wk-btn');
+      if (ulWkBtn) ulWkBtn.onclick = function () { doBulkWeekLock(false); };
     }
 
     if (fst.loadedUid !== uid || !fst.forms.length) {
