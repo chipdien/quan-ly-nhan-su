@@ -471,18 +471,12 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
     var histCount = (d.history || []).length;
     var tabsHtml = '<div class="ext-km-tabs">' +
       '<button type="button" class="ext-km-tab' + (st.view === 'detail' ? ' on' : '') + '" data-kview="detail">Tự đánh giá &amp; Chi tiết</button>' +
-      '<button type="button" class="ext-km-tab' + (st.view === 'forms' ? ' on' : '') + '" data-kview="forms">Form báo cáo</button>' +
       '<button type="button" class="ext-km-tab' + (st.view === 'history' ? ' on' : '') + '" data-kview="history">Lịch sử các tháng' + (histCount ? ' (' + histCount + ')' : '') + '</button>' +
     '</div>';
 
-    var mainHtml = tabsHtml + (st.view === 'history' ? renderHistoryBody(d) : (st.view === 'forms' ? '<div id="ext-kpi-form-wrap"></div>' : renderDetailBody(d)));
+    var mainHtml = tabsHtml + (st.view === 'history' ? renderHistoryBody(d) : renderDetailBody(d));
 
     pg.innerHTML = renderHeader() + '<main class="nvx-main" id="ext-kpi-main">' + mainHtml + '</main>';
-
-    if (st.view === 'forms' && typeof window.__extKpiFormAppMount === 'function') {
-      var fw = document.getElementById('ext-kpi-form-wrap');
-      if (fw) window.__extKpiFormAppMount(fw, st, api);
-    }
 
     var bk = document.getElementById('ext-km-back');
     if (bk) bk.onclick = function () { closePage(false); };
@@ -647,9 +641,12 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
     btn.className = 'nvx-task';
     btn.innerHTML =
       '<span class="ti acc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg></span>' +
-      '<span class="tx"><b>Báo cáo công việc</b><small>Nhập kết quả &amp; tự chấm điểm KPI</small></span>' +
+      '<span class="tx"><b>Báo cáo công việc</b><small>Điền form báo cáo &amp; tự chấm KPI</small></span>' +
       '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
-    btn.onclick = openKpiPage;
+    btn.onclick = function () {
+      if (typeof window.__extKpiFormOpenPage === 'function') window.__extKpiFormOpenPage();
+      else openKpiPage();
+    };
     var secEl = taskWrap.querySelector('.nvx-sec');
     if (secEl && secEl.parentNode === taskWrap) {
       taskWrap.insertBefore(btn, secEl.nextSibling);
@@ -739,6 +736,7 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
         var t = m.target;
         return t && t.nodeType === 1 && t.closest && (
           t.closest('#ext-kpi-page') || t.closest('#ext-kpi-menu-btn') || t.closest('#ext-kpi-home-task') ||
+          t.closest('#ext-kpi-form-page') || t.closest('#ext-kpi-form-menu-btn') ||
           t.closest('#ext-tram-pin-box') || t.closest('#ext-hs-box') || t.closest('#ext-hs-hist-box')
         );
       });

@@ -4,8 +4,11 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
   window.__extKpiFormAdminLoaded = true;
 
   var fst = {
+    ctx: null,
+    uid: '',
     subTab: 'builder', // builder | tickets | submissions
     forms: [],
+    kho: [],
     tickets: [],
     submissions: [],
     adjustments: [],
@@ -13,8 +16,33 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
     fltFormId: '',
     fltMaNv: '',
     thang: new Date().toISOString().slice(0, 7),
-    loadedUid: ''
+    loadedUid: '',
+    msg: '',
+    err: ''
   };
+
+  function api(path, opts) {
+    var o = opts || {};
+    var headers = o.headers || {};
+    if (o.body && typeof o.body === 'object' && !(o.body instanceof FormData)) {
+      headers['content-type'] = 'application/json';
+      o.body = JSON.stringify(o.body);
+    }
+    o.headers = headers;
+    o.credentials = 'same-origin';
+    return fetch(path, o).then(function (r) {
+      return r.json().then(function (d) {
+        if (d && !d.error && d.loi) d.error = d.loi;
+        return d;
+      }).catch(function () { return { ok: false, error: 'Lỗi phản hồi JSON (' + r.status + ')' }; });
+    });
+  }
+
+  function globalUnitId() {
+    var sel = document.getElementById('unitSel');
+    if (!sel || !sel.value || sel.value === 'all') return '';
+    return sel.value;
+  }
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -431,4 +459,120 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
       render();
     }
   };
+
+  function ensureFormNav() {
+    var nav = document.getElementById('nav');
+    if (!nav) return;
+    var grp = document.getElementById('ext-grp-danhgia');
+    if (!grp) return;
+    var body = grp.querySelector('.tg-b');
+    if (!body) return;
+    var isOn = location.hash === '#ext-kpi-forms';
+    var btn = document.getElementById('ext-nav-kpi-forms');
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'ext-nav-kpi-forms';
+      btn.className = 'nav-item' + (isOn ? ' active' : '');
+      btn.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>' +
+        '<span>Form báo cáo KPI</span>';
+      btn.onclick = function (e) {
+        e.preventDefault();
+        document.body.classList.remove('nav-open');
+        if (location.hash !== '#ext-kpi-forms') location.hash = '#ext-kpi-forms';
+        else renderStandalonePage();
+      };
+      body.appendChild(btn);
+      var cntEl = grp.querySelector('.tg-n');
+      if (cntEl) cntEl.textContent = String(body.querySelectorAll('.nav-item').length);
+    }
+    if (isOn) {
+      grp.classList.remove('closed');
+      grp.classList.add('cur');
+      nav.querySelectorAll('.tg.cur').forEach(function (el) { if (el !== grp) el.classList.remove('cur'); });
+      nav.querySelectorAll('.nav-item.active').forEach(function (el) {
+        if (el !== btn) { el.classList.remove('active'); el.removeAttribute('aria-current'); }
+      });
+      btn.classList.add('active');
+      btn.setAttribute('aria-current', 'page');
+    } else {
+      btn.classList.remove('active');
+      btn.removeAttribute('aria-current');
+    }
+  }
+
+  function renderStandalonePage() {
+    if (location.hash !== '#ext-kpi-forms') return;
+    var pg = document.getElementById('page');
+    if (!pg) return;
+    ensureFormNav();
+    var crumb = document.getElementById('crumb');
+    if (crumb) crumb.innerHTML = 'Đánh giá nhân viên <i>/</i> <b>Form báo cáo KPI</b>';
+    var br = document.getElementById('brName');
+    document.title = 'Form báo cáo KPI · ' + ((br && br.textContent) || 'Quản lý nhân sự');
+
+    var gUid = globalUnitId();
+    if (!fst.ctx || (gUid && gUid !== fst.uid)) {
+      pg.innerHTML = '<div class="card card-pad">Đang tải cấu hình Form báo cáo KPI...</div>';
+      var q = gUid ? ('?uid=' + encodeURIComponent(gUid)) : '';
+      api('/api/ext/kpi/context' + q).then(function (r) {
+        if (!r || !r.ok) {
+          pg.innerHTML = '<div class="card card-pad"><div class="ext-err">' + esc((r && r.error) || 'Không tải được dữ liệu.') + '</div></div>';
+          return;
+        }
+        fst.ctx = r;
+        fst.uid = r.uid || (r.units && r.units[0] ? r.units[0].uid : '');
+        renderStandalonePage();
+      });
+      return;
+    }
+
+    var notice = '';
+    if (fst.err) notice += '<div class="ext-err" style="margin-bottom:10px">' + esc(fst.err) + '</div>';
+    if (fst.msg) notice += '<div class="ext-ok" style="margin-bottom:10px">' + esc(fst.msg) + '</div>';
+
+    pg.innerHTML =
+      '<div class="page-head"><div><h1>Form báo cáo KPI</h1><p>Thiết kế form báo cáo động, cấp vé QR/Link Public 1 lần và chấm điểm +/- kèm bằng chứng.</p></div></div>' +
+      '<div class="card card-pad">' +
+        notice +
+        '<div id="ext-kpi-forms-body"></div>' +
+      '</div>';
+
+    var bd = document.getElementById('ext-kpi-forms-body');
+    if (bd) {
+      window.__extKpiFormAdminMount(bd, { uid: fst.uid, perms: fst.ctx.perms || {}, err: fst.err, msg: fst.msg }, api, function () {
+        renderStandalonePage();
+      });
+    }
+  }
+
+  function initStandalone() {
+    ensureFormNav();
+    if (location.hash === '#ext-kpi-forms') renderStandalonePage();
+    var navEl = document.getElementById('nav');
+    if (navEl && window.MutationObserver) {
+      new MutationObserver(function () {
+        ensureFormNav();
+      }).observe(navEl, { childList: true, subtree: true });
+    }
+    window.addEventListener('hashchange', function () {
+      if (location.hash === '#ext-kpi-forms') setTimeout(renderStandalonePage, 0);
+      else ensureFormNav();
+    });
+    document.addEventListener('change', function (e) {
+      if (e && e.target && e.target.id === 'unitSel') {
+        var gUid = globalUnitId();
+        if (gUid && gUid !== fst.uid) {
+          fst.uid = gUid;
+          fst.ctx = null;
+          fst.loadedUid = '';
+          if (location.hash === '#ext-kpi-forms') renderStandalonePage();
+        }
+      }
+    });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initStandalone);
+  else initStandalone();
 })();`;

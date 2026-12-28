@@ -323,9 +323,6 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       tabs.push({ id: 'quytac', label: 'Quy tắc xếp loại & thưởng' });
       tabs.push({ id: 'template', label: 'Template KPI' });
     }
-    if (canPerm('kpi_form') || canPerm('kpi_template') || canPerm('kpi_qa') || canPerm('kpi_cham')) {
-      tabs.push({ id: 'forms', label: 'Form báo cáo KPI' });
-    }
     if (canPerm('kpi_baocao')) {
       tabs.push({ id: 'baocao', label: 'Báo cáo & Xuất CSV' });
     }
@@ -366,9 +363,6 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     else if (st.tab === 'kho') renderKhoTab(bd);
     else if (st.tab === 'quytac') renderQuyTacTab(bd);
     else if (st.tab === 'template') renderTemplateTab(bd);
-    else if (st.tab === 'forms' && typeof window.__extKpiFormAdminMount === 'function') {
-      window.__extKpiFormAdminMount(bd, st, api, drawKpiWorkspace);
-    }
   }
 
   // ---------- TAB 1: KHO TIEU CHI ----------
