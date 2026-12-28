@@ -246,7 +246,11 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
         api('/api/ext/kpi/template?uid=' + uid)
       ]).then(function (rs) {
         if (rs[0] && rs[0].ok) st.kys = rs[0].items || [];
-        if (rs[1] && rs[1].ok) st.phieus = rs[1].items || [];
+        if (rs[1] && rs[1].ok) {
+          st.phieus = rs[1].items || [];
+          st.kqLogs = rs[1].kq_logs || [];
+          st.currentTuan = rs[1].current_tuan || '';
+        }
         if (rs[2] && rs[2].ok) st.templates = rs[2].items || [];
       });
     }
@@ -375,6 +379,10 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
             '<div><label class="ext-kpi-lbl">Nhóm</label><input id="kk-nhom" class="ext-kpi-inp" style="width:100%" value="' + esc(e.nhom || '') + '" placeholder="Chuyên môn / Kỷ luật..."></div>' +
             '<div><label class="ext-kpi-lbl">Đơn vị tính (trống = chấm %)</label><input id="kk-donvi" class="ext-kpi-inp" style="width:100%" value="' + esc(e.don_vi || '') + '" placeholder="VD: lead, đơn, triệu"></div>' +
             '<div><label class="ext-kpi-lbl">Trần vượt % (để trống = không giới hạn)</label><input id="kk-tran" type="number" class="ext-kpi-inp" style="width:100%" value="' + esc(e.tran_vuot == null ? '' : e.tran_vuot) + '" placeholder="VD: 150"></div>' +
+            '<div><label class="ext-kpi-lbl">Phân loại tác động lương</label><select id="kk-tdl" class="ext-kpi-inp" style="width:100%">' +
+              '<option value="1"' + (e.tac_dong_luong !== 0 ? ' selected' : '') + '>Tác động bảng tính lương</option>' +
+              '<option value="0"' + (e.tac_dong_luong === 0 ? ' selected' : '') + '>Không tính lương (Chỉ đo đếm / Tham khảo)</option>' +
+            '</select></div>' +
             '<div><label class="ext-kpi-lbl">Loại tiêu chí</label><select id="kk-loai" class="ext-kpi-inp" style="width:100%">' +
               '<option value="manual"' + (!isAuto ? ' selected' : '') + '>Tự nhập (Nhân viên / Quản lý)</option>' +
               '<option value="auto"' + (isAuto ? ' selected' : '') + '>Hệ thống tự tính</option>' +
@@ -423,10 +431,13 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       var stBadge = it.active
         ? '<span class="ext-kpi-badge ext-kb-on">Đang dùng</span>'
         : '<span class="ext-kpi-badge ext-kb-off">Đã tắt</span>';
+      var tdlBadge = it.tac_dong_luong === 0
+        ? '<span class="ext-kpi-badge ext-kb-off" style="margin-left:4px">Chỉ đo đếm</span>'
+        : '<span class="ext-kpi-badge ext-kb-on" style="margin-left:4px">Tính lương</span>';
       return '<tr>' +
         '<td><b>' + esc(it.ma) + '</b></td>' +
         '<td>' + esc(it.ten) + (it.nhom || it.don_vi ? '<div class="ext-req-meta">' + esc(it.nhom || '') + (it.don_vi ? ' · ĐVT: ' + esc(it.don_vi) : '') + '</div>' : '') + '</td>' +
-        '<td>' + badge + '</td>' +
+        '<td>' + badge + tdlBadge + '</td>' +
         '<td>' + (it.tran_vuot == null ? 'Không giới hạn' : esc(it.tran_vuot) + '%') + '</td>' +
         '<td>' + stBadge + '</td>' +
         '<td>' + (canEdit ? '<button type="button" class="btn btn-soft" data-kedit="' + esc(it.id) + '">Sửa</button> ' +
@@ -516,6 +527,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
             nhom: document.getElementById('kk-nhom').value,
             don_vi: document.getElementById('kk-donvi').value,
             tran_vuot: document.getElementById('kk-tran').value,
+            tac_dong_luong: document.getElementById('kk-tdl') ? Number(document.getElementById('kk-tdl').value) : 1,
             mo_ta: document.getElementById('kk-mota').value,
             loai: loai,
             nguon: nguon,
@@ -926,24 +938,34 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       };
 
       var khoUnitById = {};
-      (st.kho || []).forEach(function (k) { khoUnitById[k.id] = k.don_vi || ''; });
+      var khoTdlById = {};
+      (st.kho || []).forEach(function (k) {
+        khoUnitById[k.id] = k.don_vi || '';
+        khoTdlById[k.id] = k.tac_dong_luong === 0 ? 0 : 1;
+      });
       var sumW = 0;
       var itemsHead = '<div class="ext-kpi-row ext-kpi-colhd" style="margin-bottom:4px">' +
-        '<span style="min-width:240px">Tiêu chí KPI</span>' +
-        '<span style="width:62px">ĐVT</span>' +
-        '<span style="width:90px">Trọng số %</span>' +
-        '<span style="width:110px">Trần riêng %</span>' +
-        '<span style="width:125px">Mục tiêu mặc định</span>' +
+        '<span style="min-width:220px">Tiêu chí KPI</span>' +
+        '<span style="width:54px">ĐVT</span>' +
+        '<span style="width:130px">Phân loại lương</span>' +
+        '<span style="width:84px">Trọng số %</span>' +
+        '<span style="width:100px">Trần riêng %</span>' +
+        '<span style="width:115px">Mục tiêu mặc định</span>' +
       '</div>';
       var itemsHtml = (e.tieu_chi || []).map(function (tc, idx) {
-        sumW += Number(tc.trong_so || 0);
+        var tdl = tc.tac_dong_luong != null ? (Number(tc.tac_dong_luong) ? 1 : 0) : (khoTdlById[tc.kho_id] === 0 ? 0 : 1);
+        if (tdl !== 0) sumW += Number(tc.trong_so || 0);
         var dvTxt = khoUnitById[tc.kho_id] || '–';
         return '<div class="ext-kpi-row">' +
-          '<select class="ext-kpi-inp tpl-k-id" style="min-width:240px">' + khoOpts(tc.kho_id) + '</select>' +
-          '<span class="tpl-k-dv" style="width:62px;font-size:12px;color:var(--muted)">' + esc(dvTxt) + '</span>' +
-          '<input type="number" step="0.5" class="ext-kpi-inp tpl-k-w" style="width:90px" placeholder="Trọng số %" value="' + esc(tc.trong_so) + '">' +
-          '<input type="number" class="ext-kpi-inp tpl-k-tv" style="width:110px" placeholder="Trần riêng %" value="' + esc(tc.tran_vuot_rieng == null ? '' : tc.tran_vuot_rieng) + '">' +
-          '<input type="number" step="0.01" class="ext-kpi-inp tpl-k-ct" style="width:125px" placeholder="Chỉ tiêu" value="' + esc(tc.chi_tieu_mac_dinh == null ? '' : tc.chi_tieu_mac_dinh) + '">' +
+          '<select class="ext-kpi-inp tpl-k-id" style="min-width:220px">' + khoOpts(tc.kho_id) + '</select>' +
+          '<span class="tpl-k-dv" style="width:54px;font-size:12px;color:var(--muted)">' + esc(dvTxt) + '</span>' +
+          '<select class="ext-kpi-inp tpl-k-tdl" style="width:130px">' +
+            '<option value="1"' + (tdl !== 0 ? ' selected' : '') + '>Tính lương</option>' +
+            '<option value="0"' + (tdl === 0 ? ' selected' : '') + '>Chỉ đo đếm</option>' +
+          '</select>' +
+          '<input type="number" step="0.5" class="ext-kpi-inp tpl-k-w" style="width:84px" placeholder="Trọng số %" value="' + esc(tc.trong_so) + '">' +
+          '<input type="number" class="ext-kpi-inp tpl-k-tv" style="width:100px" placeholder="Trần riêng %" value="' + esc(tc.tran_vuot_rieng == null ? '' : tc.tran_vuot_rieng) + '">' +
+          '<input type="number" step="0.01" class="ext-kpi-inp tpl-k-ct" style="width:115px" placeholder="Chỉ tiêu" value="' + esc(tc.chi_tieu_mac_dinh == null ? '' : tc.chi_tieu_mac_dinh) + '">' +
           '<button type="button" class="btn btn-soft" data-tpl-del="' + idx + '">Xóa</button>' +
         '</div>';
       }).join('');
@@ -997,6 +1019,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       st.editTpl.chuc_vu = document.getElementById('tpl-cv').value;
       st.editTpl.quytac_id = document.getElementById('tpl-qt').value;
       var kids = bd.querySelectorAll('.tpl-k-id');
+      var ktdls = bd.querySelectorAll('.tpl-k-tdl');
       var kws = bd.querySelectorAll('.tpl-k-w');
       var ktvs = bd.querySelectorAll('.tpl-k-tv');
       var kcts = bd.querySelectorAll('.tpl-k-ct');
@@ -1004,6 +1027,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       for (var i = 0; i < kids.length; i++) {
         arr.push({
           kho_id: kids[i].value,
+          tac_dong_luong: ktdls[i] ? Number(ktdls[i].value) : 1,
           trong_so: Number(kws[i].value || 0),
           tran_vuot_rieng: ktvs[i].value === '' ? null : Number(ktvs[i].value),
           chi_tieu_mac_dinh: (kcts[i] && kcts[i].value !== '') ? Number(kcts[i].value) : null
@@ -1050,18 +1074,23 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       };
     });
 
-    bd.querySelectorAll('.tpl-k-w').forEach(function (inp) {
-      inp.oninput = function () {
-        var s = 0;
-        bd.querySelectorAll('.tpl-k-w').forEach(function (x) { s += Number(x.value || 0); });
-        var el = document.getElementById('tpl-sum-w');
-        if (el) {
-          var r = Math.round(s * 100) / 100;
-          el.textContent = r + '%';
-          el.style.color = Math.round(r * 100) === 10000 ? '#166534' : '#b91c1c';
-        }
-      };
-    });
+    function refreshTplSumW() {
+      var s = 0;
+      var kws = bd.querySelectorAll('.tpl-k-w');
+      var ktdls = bd.querySelectorAll('.tpl-k-tdl');
+      for (var i = 0; i < kws.length; i++) {
+        var tdl = ktdls[i] ? Number(ktdls[i].value) : 1;
+        if (tdl !== 0) s += Number(kws[i].value || 0);
+      }
+      var el = document.getElementById('tpl-sum-w');
+      if (el) {
+        var r = Math.round(s * 100) / 100;
+        el.textContent = r + '%';
+        el.style.color = Math.round(r * 100) === 10000 ? '#166534' : '#b91c1c';
+      }
+    }
+    bd.querySelectorAll('.tpl-k-w').forEach(function (inp) { inp.oninput = refreshTplSumW; });
+    bd.querySelectorAll('.tpl-k-tdl').forEach(function (sel) { sel.onchange = refreshTplSumW; });
 
     var cancelBtn = document.getElementById('tpl-cancel');
     if (cancelBtn) cancelBtn.onclick = function () { st.editTpl = null; drawKpiWorkspace(); };
@@ -1285,13 +1314,38 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
         } else {
           qlCell = '<input type="number" step="0.5" class="ext-kpi-inp gp-inp" data-kho="' + esc(it.kho_id) + '" style="width:90px" value="' + esc(it.diem_ql == null ? (it.diem_tu_cham == null ? '' : it.diem_tu_cham) : it.diem_ql) + '"' + disAttr + '>';
         }
+        var isRef = it.tac_dong_luong === 0;
+        var gpLogs = (st.kqLogs || []).filter(function (lg) {
+          return String(lg.ma_nv || '').toUpperCase() === String(gp.ma_nv || '').toUpperCase() && lg.kho_id === it.kho_id;
+        });
+        var gpWkHtml = '';
+        if (gpLogs.length) {
+          var wkMap = {};
+          var wkKeys = [];
+          gpLogs.forEach(function (lg) {
+            if (!wkMap[lg.tuan]) wkKeys.push(lg.tuan);
+            wkMap[lg.tuan] = lg;
+          });
+          gpWkHtml = '<div class="ext-req-meta" style="margin-top:4px">Theo tuần: ' + wkKeys.map(function (wk) {
+            var r = wkMap[wk];
+            var v = r.thuc_dat != null ? (esc(r.thuc_dat) + (it.don_vi ? ' ' + esc(it.don_vi) : '')) : (r.diem_pct != null ? (esc(r.diem_pct) + '%') : '–');
+            return '<b>' + esc(wk) + '</b>: ' + v + ' (L' + esc(r.lan_thu) + ')';
+          }).join(' · ') + '</div>';
+        }
+        var tdlSelHtml = '<select class="ext-kpi-inp gp-tdl" data-kho="' + esc(it.kho_id) + '" style="margin-top:4px;font-size:11.5px;padding:2px 6px;height:auto"' + disAttr + '>' +
+          '<option value="1"' + (!isRef ? ' selected' : '') + '>Tính bảng lương</option>' +
+          '<option value="0"' + (isRef ? ' selected' : '') + '>Chỉ đo đếm (Không tính lương)</option>' +
+        '</select>';
         return '<tr>' +
-          '<td><b>' + esc(it.ten) + '</b><div class="ext-req-meta">' + (isA ? 'Hệ thống tự tính (' + esc(it.nguon || '') + ')' : 'Tự nhập') + (it.don_vi ? ' · ĐVT: ' + esc(it.don_vi) : '') + (it.tran_vuot ? ' · Trần ' + it.tran_vuot + '%' : '') + '</div></td>' +
-          '<td>' + esc(it.trong_so) + '%</td>' +
+          '<td><b>' + esc(it.ten) + '</b>' + (isRef ? ' <span class="ext-kpi-badge ext-kb-off">Không tính lương</span>' : '') +
+            '<div class="ext-req-meta">' + (isA ? 'Hệ thống tự tính (' + esc(it.nguon || '') + ')' : 'Tự nhập') + (it.don_vi ? ' · ĐVT: ' + esc(it.don_vi) : '') + (it.tran_vuot ? ' · Trần ' + it.tran_vuot + '%' : '') + '</div>' +
+            tdlSelHtml + gpWkHtml +
+          '</td>' +
+          '<td>' + esc(it.trong_so) + '%' + (isRef ? '<div class="ext-req-meta">(Tham khảo)</div>' : '') + '</td>' +
           '<td>' + tgtCell + '</td>' +
           '<td>' + nvCell + '</td>' +
           '<td>' + qlCell + '</td>' +
-          '<td><b>' + esc(it.diem_dong_gop == null ? 0 : it.diem_dong_gop) + '</b></td>' +
+          '<td><b>' + esc(it.diem_dong_gop == null ? 0 : it.diem_dong_gop) + '</b>' + (isRef ? '<div class="ext-req-meta">(Không cộng tổng)</div>' : '') + '</td>' +
         '</tr>';
       }).join('');
       var adjVal = Number(gp.diem_dieu_chinh || 0);
@@ -1343,8 +1397,12 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
           '</div>' +
           '<div id="gp-adj-rows">' + adjRowsHtml + '</div>' +
         '</div>' +
-        '<div style="margin-top:10px"><label class="ext-kpi-lbl">Nhận xét của quản lý</label>' +
-        '<input id="gp-nx" class="ext-kpi-inp" style="width:100%" value="' + esc(gp.nhan_xet_ql || '') + '"' + (gp.trang_thai === 'da_chot' || !canCham ? ' disabled' : '') + '></div>' +
+        '<div style="margin-top:10px" class="ext-kpi-row">' +
+          '<div style="flex:1;min-width:220px"><label class="ext-kpi-lbl">Nhận xét của quản lý</label>' +
+          '<input id="gp-nx" class="ext-kpi-inp" style="width:100%" value="' + esc(gp.nhan_xet_ql || '') + '"' + (gp.trang_thai === 'da_chot' || !canCham ? ' disabled' : '') + '></div>' +
+          '<div><label class="ext-kpi-lbl">Tuần ghi nhận cập nhật</label>' +
+          '<input id="gp-tuan" type="week" class="ext-kpi-inp" value="' + esc(st.currentTuan || '') + '"' + (gp.trang_thai === 'da_chot' || !canCham ? ' disabled' : '') + '></div>' +
+        '</div>' +
         '<div class="ext-acts">' +
           '<button type="button" id="gp-close" class="btn btn-soft">Đóng</button>' +
           (canKy && gp.trang_thai !== 'da_chot' ? '<button type="button" id="gp-regen" class="btn btn-soft">Regenerate</button><button type="button" id="gp-del" class="btn btn-soft">Xóa phiếu</button>' : '') +
@@ -1688,6 +1746,11 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       bd.querySelectorAll('.gp-tgt').forEach(function (inp) {
         targets[inp.getAttribute('data-kho')] = inp.value;
       });
+      var impacts = {};
+      bd.querySelectorAll('.gp-tdl').forEach(function (sel) {
+        impacts[sel.getAttribute('data-kho')] = Number(sel.value);
+      });
+      var tuanEl = document.getElementById('gp-tuan');
       var adjList = [];
       bd.querySelectorAll('.gp-adj-row').forEach(function (row) {
         var dEl = row.querySelector('.gp-adj-diem');
@@ -1707,6 +1770,8 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
           scores: scores,
           actuals_ql: actualsQl,
           targets: targets,
+          tac_dong_luong: impacts,
+          tuan: tuanEl ? tuanEl.value : '',
           luong_hs_override: hsOvrRaw === '' ? null : Number(hsOvrRaw),
           dieu_chinh_list: adjList,
           nhan_xet_ql: nx ? nx.value : '',
@@ -1830,6 +1895,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     var rep = st.report;
     var sum = (rep && rep.summary) || { tong_nv: 0, da_duyet_chot: 0, diem_tb: 0, thuong_tb: 0, tong_tien_thuong: 0, by_grade: {} };
     var exportUrl = '/api/ext/kpi/report/export?uid=' + encodeURIComponent(st.uid) + '&thang=' + encodeURIComponent(st.thang);
+    var exportWeeklyUrl = exportUrl + '&mode=weekly';
 
     var gradeChips = Object.keys(sum.by_grade || {}).sort().map(function (g) {
       return '<span class="ext-kpi-badge ext-kb-auto" style="margin-right:6px">' + esc(g) + ': ' + esc(sum.by_grade[g]) + '</span>';
@@ -1849,6 +1915,72 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       '</tr>';
     }).join('') || '<tr><td colspan="6" style="color:var(--muted)">Chưa có phiếu KPI cho tháng này.</td></tr>';
 
+    var refStats = (rep && rep.ref_stats) || [];
+    var refRows = refStats.map(function (rs) {
+      return '<tr>' +
+        '<td><b>' + esc(rs.ten) + '</b></td>' +
+        '<td>' + esc(rs.don_vi || '–') + '</td>' +
+        '<td>' + esc(rs.so_co_kq) + ' / ' + esc(rs.so_nv) + '</td>' +
+        '<td>' + (rs.thuc_dat_tb != null ? ('<b>' + esc(rs.thuc_dat_tb) + (rs.don_vi ? ' ' + esc(rs.don_vi) : '') + '</b>') : '–') + '</td>' +
+        '<td><b>' + esc(rs.diem_tb_pct) + '%</b></td>' +
+      '</tr>';
+    }).join('');
+    var refSection = refStats.length
+      ? '<div class="ext-kpi-box" style="margin-top:14px">' +
+          '<h3 style="margin:0 0 8px;font-size:15px">Thống kê tiêu chí tham khảo / vùng đệm (Không tác động bảng lương)</h3>' +
+          '<div class="ext-kpi-tbl-wrap"><table class="ext-tbl"><thead><tr><th>Tiêu chí</th><th>ĐVT</th><th>Số NV có kết quả</th><th>Thực đạt TB</th><th>Đạt % TB</th></tr></thead><tbody>' + refRows + '</tbody></table></div>' +
+        '</div>'
+      : '';
+
+    var wkRep = (rep && rep.weekly_report) || { weeks: [], rows: [] };
+    var wkWeeks = wkRep.weeks || [];
+    var wkFilter = st.repWkTdl || '';
+    var wkRowsFiltered = (wkRep.rows || []).filter(function (r) {
+      if (wkFilter === '1') return r.tac_dong_luong !== 0;
+      if (wkFilter === '0') return r.tac_dong_luong === 0;
+      return true;
+    });
+    var wkTh = wkWeeks.map(function (w) { return '<th>' + esc(w) + '</th>'; }).join('');
+    var wkTr = wkRowsFiltered.map(function (r) {
+      var dv = r.don_vi ? (' ' + esc(r.don_vi)) : '';
+      var tdlB = r.tac_dong_luong === 0
+        ? '<span class="ext-kpi-badge ext-kb-off">Chỉ đo đếm</span>'
+        : '<span class="ext-kpi-badge ext-kb-on">Tính lương</span>';
+      var wTds = wkWeeks.map(function (w) {
+        var c = r.by_week && r.by_week[w];
+        if (!c) return '<td style="color:var(--muted)">–</td>';
+        var v = c.thuc_dat != null ? ('<b>' + esc(c.thuc_dat) + dv + '</b>') : (c.diem_pct != null ? ('<b>' + esc(c.diem_pct) + '%</b>') : '–');
+        return '<td>' + v + '<div class="ext-req-meta">Lần ' + esc(c.lan_thu) + (c.so_lan > 1 ? ('/' + esc(c.so_lan) + ' lần') : '') + '</div></td>';
+      }).join('');
+      var logItems = (r.logs || []).slice().reverse().map(function (lg) {
+        var v = lg.thuc_dat != null ? (esc(lg.thuc_dat) + dv + (lg.diem_pct != null ? ' (' + esc(lg.diem_pct) + '%)' : '')) : (lg.diem_pct != null ? (esc(lg.diem_pct) + '%') : '–');
+        return '<li><b>' + esc(lg.tuan) + ' · Lần ' + esc(lg.lan_thu) + '</b>: ' + v + ' — ' + esc(lg.vai_tro === 'ql' ? 'QL' : 'NV') + ' ' + esc(lg.nguoi_nhap) + '</li>';
+      }).join('');
+      return '<tr>' +
+        '<td><b>' + esc(r.ma_nv) + '</b><div class="ext-req-meta">' + esc(r.ten_nv) + (r.pb ? ' · ' + esc(r.pb) : '') + '</div></td>' +
+        '<td><b>' + esc(r.ten_chi_so) + '</b><div>' + tdlB + '</div></td>' +
+        wTds +
+        '<td><details><summary style="cursor:pointer;font-size:12px;color:var(--pri,#2F7D4F);font-weight:600">' + (r.logs ? r.logs.length : 0) + ' lần nhập</summary><ul style="margin:4px 0 0;padding-left:16px;font-size:11.5px">' + logItems + '</ul></details></td>' +
+      '</tr>';
+    }).join('') || '<tr><td colspan="' + (3 + wkWeeks.length) + '" style="color:var(--muted)">Chưa có dữ liệu cập nhật kết quả theo tuần trong tháng này.</td></tr>';
+
+    var weeklySection =
+      '<div class="ext-kpi-box" style="margin-top:14px">' +
+        '<div class="ext-kpi-row" style="justify-content:space-between;margin-bottom:8px">' +
+          '<h3 style="margin:0;font-size:15px">Tổng hợp kết quả theo tuần &amp; Lịch sử cập nhật</h3>' +
+          '<div class="ext-kpi-row" style="margin:0">' +
+            '<select id="bc-wk-tdl" class="ext-kpi-inp">' +
+              '<option value=""' + (wkFilter === '' ? ' selected' : '') + '>Tất cả phân loại</option>' +
+              '<option value="1"' + (wkFilter === '1' ? ' selected' : '') + '>Tác động bảng lương</option>' +
+              '<option value="0"' + (wkFilter === '0' ? ' selected' : '') + '>Chỉ đo đếm (Không tính lương)</option>' +
+            '</select>' +
+            '<a class="btn btn-soft" href="' + exportWeeklyUrl + '" target="_blank" rel="noopener">Xuất CSV theo tuần</a>' +
+          '</div>' +
+        '</div>' +
+        '<div style="font-size:12px;color:var(--muted);margin-bottom:8px">Mỗi tuần lấy giá trị lần cập nhật mới nhất làm đại diện cho tuần đó; bấm vào cột Lịch sử để xem toàn bộ các lần cập nhật.</div>' +
+        '<div class="ext-kpi-tbl-wrap"><table class="ext-tbl"><thead><tr><th>Nhân viên</th><th>Tiêu chí KPI</th>' + wkTh + '<th>Lịch sử</th></tr></thead><tbody>' + wkTr + '</tbody></table></div>' +
+      '</div>';
+
     bd.innerHTML =
       '<div class="ext-kpi-box">' +
         '<div class="ext-kpi-row" style="justify-content:space-between">' +
@@ -1867,10 +1999,14 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
         '<div class="ext-kpi-box"><div class="ext-kpi-lbl">Tổng quỹ thưởng KPI</div><div style="font-size:20px;font-weight:700;color:var(--pri,#2F7D4F)">' + esc(fmtVnd(sum.tong_tien_thuong || 0)) + '</div></div>' +
       '</div>' +
       '<div class="ext-kpi-box"><div class="ext-kpi-lbl">Phân bổ xếp loại toàn đơn vị</div><div>' + gradeChips + '</div></div>' +
-      '<table class="ext-tbl"><thead><tr><th>Phòng ban</th><th>Số NV</th><th>Điểm KPI TB</th><th>Thưởng TB</th><th>Tổng thưởng KPI</th><th>Phân bổ hạng</th></tr></thead><tbody>' + pbRows + '</tbody></table>';
+      '<table class="ext-tbl"><thead><tr><th>Phòng ban</th><th>Số NV</th><th>Điểm KPI TB</th><th>Thưởng TB</th><th>Tổng thưởng KPI</th><th>Phân bổ hạng</th></tr></thead><tbody>' + pbRows + '</tbody></table>' +
+      refSection +
+      weeklySection;
 
     var thEl = document.getElementById('bc-thang');
     if (thEl) thEl.onchange = function () { st.thang = thEl.value || curYm(); loadTabData().then(drawKpiWorkspace); };
+    var wkFltEl = document.getElementById('bc-wk-tdl');
+    if (wkFltEl) wkFltEl.onchange = function () { st.repWkTdl = wkFltEl.value; drawKpiWorkspace(); };
   }
 
   function init() {

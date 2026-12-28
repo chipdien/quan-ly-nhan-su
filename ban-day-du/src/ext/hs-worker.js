@@ -9,7 +9,7 @@ import { kpiEnsureSchema, kpiFetch } from './kpi-worker.js';
 import { tramEnsureSchema, tramPinFetch } from './tram-pin.js';
 import { devEnsureSchema, devFetch } from './dev-worker.js';
 
-export const EXT_REV = 17;
+export const EXT_REV = 18;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }
@@ -190,6 +190,12 @@ export async function extEnsureSchema(db) {
     await devEnsureSchema(db);
     try {
       await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '9') ON CONFLICT(k) DO UPDATE SET v = '9'").run();
+    } catch { }
+  }
+  if (sv < 10) {
+    await kpiEnsureSchema(db);
+    try {
+      await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '10') ON CONFLICT(k) DO UPDATE SET v = '10'").run();
     } catch { }
   }
 }
