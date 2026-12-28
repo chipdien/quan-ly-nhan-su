@@ -631,6 +631,27 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
     }
   });
 
+  function ensureHomeTaskBtn() {
+    var taskWrap = document.querySelector('#app .hb-task');
+    if (!taskWrap) return;
+    if (document.getElementById('ext-kpi-home-task')) return;
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'ext-kpi-home-task';
+    btn.className = 'nvx-task';
+    btn.innerHTML =
+      '<span class="ti acc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg></span>' +
+      '<span class="tx"><b>Báo cáo công việc</b><small>Nhập kết quả &amp; tự chấm điểm KPI</small></span>' +
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+    btn.onclick = openKpiPage;
+    var secEl = taskWrap.querySelector('.nvx-sec');
+    if (secEl && secEl.parentNode === taskWrap) {
+      taskWrap.insertBefore(btn, secEl.nextSibling);
+    } else {
+      taskWrap.appendChild(btn);
+    }
+  }
+
   function ensureMenuBtn() {
     var hsBtn = document.querySelector('#app button[data-sub="hs"]');
     if (!hsBtn || !hsBtn.parentNode) return;
@@ -711,7 +732,7 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
       var internalOnly = mutations && mutations.length && mutations.every(function (m) {
         var t = m.target;
         return t && t.nodeType === 1 && t.closest && (
-          t.closest('#ext-kpi-page') || t.closest('#ext-kpi-menu-btn') ||
+          t.closest('#ext-kpi-page') || t.closest('#ext-kpi-menu-btn') || t.closest('#ext-kpi-home-task') ||
           t.closest('#ext-tram-pin-box') || t.closest('#ext-hs-box') || t.closest('#ext-hs-hist-box')
         );
       });
@@ -721,10 +742,12 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
           st.dirty = false;
         }
         ensureMenuBtn();
+        ensureHomeTaskBtn();
         ensureTramPinBox();
       }
     }).observe(appEl, { childList: true, subtree: true });
     ensureMenuBtn();
+    ensureHomeTaskBtn();
     ensureTramPinBox();
   }
 })();`;

@@ -945,6 +945,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       });
       var sumW = 0;
       var itemsHead = '<div class="ext-kpi-row ext-kpi-colhd" style="margin-bottom:4px">' +
+        '<span style="width:26px"></span>' +
         '<span style="min-width:220px">Tiêu chí KPI</span>' +
         '<span style="width:54px">ĐVT</span>' +
         '<span style="width:130px">Phân loại lương</span>' +
@@ -952,11 +953,12 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
         '<span style="width:100px">Trần riêng %</span>' +
         '<span style="width:115px">Mục tiêu mặc định</span>' +
       '</div>';
-      var itemsHtml = (e.tieu_chi || []).map(function (tc, idx) {
+      var itemsHtml = '<div id="tpl-items-list">' + (e.tieu_chi || []).map(function (tc, idx) {
         var tdl = tc.tac_dong_luong != null ? (Number(tc.tac_dong_luong) ? 1 : 0) : (khoTdlById[tc.kho_id] === 0 ? 0 : 1);
         if (tdl !== 0) sumW += Number(tc.trong_so || 0);
         var dvTxt = khoUnitById[tc.kho_id] || '–';
-        return '<div class="ext-kpi-row">' +
+        return '<div class="ext-kpi-row tpl-item-row" data-idx="' + idx + '" style="padding:4px 6px;border-radius:8px;border:1px solid transparent;transition:border-color .15s,background .15s">' +
+          '<span class="tpl-drag-handle" title="Kéo thả để sắp xếp thứ tự" style="cursor:grab;width:22px;text-align:center;user-select:none;font-size:16px;opacity:.6">⋮⋮</span>' +
           '<select class="ext-kpi-inp tpl-k-id" style="min-width:220px">' + khoOpts(tc.kho_id) + '</select>' +
           '<span class="tpl-k-dv" style="width:54px;font-size:12px;color:var(--muted)">' + esc(dvTxt) + '</span>' +
           '<select class="ext-kpi-inp tpl-k-tdl" style="width:130px">' +
@@ -968,7 +970,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
           '<input type="number" step="0.01" class="ext-kpi-inp tpl-k-ct" style="width:115px" placeholder="Chỉ tiêu" value="' + esc(tc.chi_tieu_mac_dinh == null ? '' : tc.chi_tieu_mac_dinh) + '">' +
           '<button type="button" class="btn btn-soft" data-tpl-del="' + idx + '">Xóa</button>' +
         '</div>';
-      }).join('');
+      }).join('') + '</div>';
       var sumColor = Math.round(sumW * 100) === 10000 ? '#166534' : '#b91c1c';
 
       formHtml =
@@ -1091,6 +1093,55 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     }
     bd.querySelectorAll('.tpl-k-w').forEach(function (inp) { inp.oninput = refreshTplSumW; });
     bd.querySelectorAll('.tpl-k-tdl').forEach(function (sel) { sel.onchange = refreshTplSumW; });
+
+    var dragFromIdx = -1;
+    bd.querySelectorAll('.tpl-item-row').forEach(function (row) {
+      var handle = row.querySelector('.tpl-drag-handle');
+      if (handle) {
+        handle.onmousedown = function () { row.setAttribute('draggable', 'true'); };
+        handle.onmouseup = function () { row.removeAttribute('draggable'); };
+      }
+      row.ondragstart = function (ev) {
+        dragFromIdx = Number(row.getAttribute('data-idx'));
+        row.style.opacity = '0.5';
+        if (ev.dataTransfer) {
+          ev.dataTransfer.effectAllowed = 'move';
+          try { ev.dataTransfer.setData('text/plain', String(dragFromIdx)); } catch (ex) {}
+        }
+      };
+      row.ondragover = function (ev) {
+        ev.preventDefault();
+        if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+        row.style.borderColor = 'var(--pri,#2F7D4F)';
+        row.style.background = 'rgba(47,125,79,.06)';
+      };
+      row.ondragleave = function () {
+        row.style.borderColor = 'transparent';
+        row.style.background = '';
+      };
+      row.ondrop = function (ev) {
+        ev.preventDefault();
+        row.style.borderColor = 'transparent';
+        row.style.background = '';
+        var toIdx = Number(row.getAttribute('data-idx'));
+        if (dragFromIdx >= 0 && toIdx >= 0 && dragFromIdx !== toIdx && st.editTpl && st.editTpl.tieu_chi) {
+          syncTplToState();
+          var moved = st.editTpl.tieu_chi.splice(dragFromIdx, 1)[0];
+          st.editTpl.tieu_chi.splice(toIdx, 0, moved);
+          dragFromIdx = -1;
+          drawKpiWorkspace();
+        }
+      };
+      row.ondragend = function () {
+        dragFromIdx = -1;
+        row.style.opacity = '1';
+        row.removeAttribute('draggable');
+        bd.querySelectorAll('.tpl-item-row').forEach(function (r) {
+          r.style.borderColor = 'transparent';
+          r.style.background = '';
+        });
+      };
+    });
 
     var cancelBtn = document.getElementById('tpl-cancel');
     if (cancelBtn) cancelBtn.onclick = function () { st.editTpl = null; drawKpiWorkspace(); };
