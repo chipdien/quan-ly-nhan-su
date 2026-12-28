@@ -1,6 +1,7 @@
 import { EXT_APP_JS } from './hs-app.js';
 import { EXT_KPI_APP_JS } from './kpi-app.js';
 import { EXT_KPI_FORM_APP_JS } from './kpi-form-app.js';
+import { EXT_KPI_MGR_APP_JS } from './kpi-mgr-app.js';
 import { EXT_DEV_APP_JS } from './dev-app.js';
 import { EXT_TB_APP_JS } from './tb-app.js';
 import { EXT_ADMIN_JS } from './hs-admin.js';
@@ -15,7 +16,7 @@ import { tramEnsureSchema, tramPinFetch } from './tram-pin.js';
 import { devEnsureSchema, devFetch } from './dev-worker.js';
 import { tbEnsureSchema, tbFetch } from './tb-worker.js';
 
-export const EXT_REV = 26;
+export const EXT_REV = 27;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }
@@ -220,6 +221,12 @@ export async function extEnsureSchema(db) {
     await kpiEnsureSchema(db);
     try {
       await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '13') ON CONFLICT(k) DO UPDATE SET v = '13'").run();
+    } catch { }
+  }
+  if (sv < 14) {
+    await kpiEnsureSchema(db);
+    try {
+      await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '14') ON CONFLICT(k) DO UPDATE SET v = '14'").run();
     } catch { }
   }
 }
@@ -658,7 +665,7 @@ function canApproveHs(QS) {
 export async function extFetch(req, env, url, helpers) {
   const p = url.pathname;
   if (p === '/ext/app.js') {
-    return new Response(EXT_APP_JS + '\n' + EXT_KPI_APP_JS + '\n' + EXT_KPI_FORM_APP_JS + '\n' + EXT_DEV_APP_JS + '\n' + EXT_TB_APP_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
+    return new Response(EXT_APP_JS + '\n' + EXT_KPI_APP_JS + '\n' + EXT_KPI_FORM_APP_JS + '\n' + EXT_KPI_MGR_APP_JS + '\n' + EXT_DEV_APP_JS + '\n' + EXT_TB_APP_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
   }
   if (p === '/ext/admin.js') {
     return new Response(EXT_ADMIN_JS + '\n' + EXT_KPI_ADMIN_JS + '\n' + EXT_KPI_FORM_ADMIN_JS + '\n' + EXT_DEV_ADMIN_JS + '\n' + EXT_TB_ADMIN_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });

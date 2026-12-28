@@ -1,5 +1,6 @@
 // KPI & Bonus Engine - Extension Module (Dot 1: Schema, Engine, RBAC, Config APIs)
 import { KPI_FORM_SCHEMA, KPI_FORM_MIGRATE_V13, kpiAggregateFormMetric, kpiFormFetch } from './kpi-form-worker.js';
+import { KPI_MGR_SCHEMA, kpiMgrFetch } from './kpi-mgr-worker.js';
 
 export const KPI_PERM_KEYS = [
   { key: 'kpi_kho', label: 'Kho tiêu chí KPI' },
@@ -193,7 +194,7 @@ const KPI_MIGRATE_V10 = [
 ];
 
 export async function kpiEnsureSchema(db) {
-  await db.batch(KPI_SCHEMA.concat(KPI_FORM_SCHEMA).map(s => db.prepare(s)));
+  await db.batch(KPI_SCHEMA.concat(KPI_FORM_SCHEMA, KPI_MGR_SCHEMA).map(s => db.prepare(s)));
   for (const sql of KPI_MIGRATE_V4.concat(KPI_MIGRATE_V5, KPI_MIGRATE_V6, KPI_MIGRATE_V10, KPI_FORM_MIGRATE_V13)) {
     try {
       await db.prepare(sql).run();
@@ -770,7 +771,7 @@ async function kpiWriteLog(db, uid, hanhDong, chiTiet, actor, extra = {}) {
   } catch { }
 }
 
-async function kpiLoadChamCongStatsMonth(db, thang) {
+export async function kpiLoadChamCongStatsMonth(db, thang) {
   const stats = {};
   const ym = cleanStr(thang, 7);
   if (!/^\d{4}-\d{2}$/.test(ym)) return stats;
@@ -808,7 +809,7 @@ function kpiPickTemplateForEmp(templates, pb, cv, customTplId) {
     || active[0];
 }
 
-async function kpiFindEmployeeUnit(db, ma, uidHint, helpers) {
+export async function kpiFindEmployeeUnit(db, ma, uidHint, helpers) {
   const maUp = cleanStr(ma, 40).toUpperCase();
   const keys = [];
   if (uidHint) keys.push('unit:' + uidHint);
@@ -825,7 +826,7 @@ async function kpiFindEmployeeUnit(db, ma, uidHint, helpers) {
   return null;
 }
 
-async function kpiRefreshAutoForTicket(db, uid, thang, maNv, items, khoMap, ccStatsMap) {
+export async function kpiRefreshAutoForTicket(db, uid, thang, maNv, items, khoMap, ccStatsMap) {
   const maUp = cleanStr(maNv, 40).toUpperCase();
   const bkRowsAll = (await db.prepare(
     'SELECT ma_chi_so, gia_tri FROM ext_kpi_bang_ke WHERE uid = ? AND thang = ? AND UPPER(ma_nv) = ?'
@@ -922,6 +923,11 @@ export async function kpiFetch(req, env, url, helpers) {
   const { json, bad } = helpers;
   const demo = helpers.isDemo(env, url);
   if (demo) return bad('Tính năng KPI chưa bật ở bản dùng thử.', 403);
+
+  if (p.startsWith('/api/ext/kpi/mgr/')) {
+    const mRes = await kpiMgrFetch(req, env, url, helpers);
+    if (mRes) return mRes;
+  }
 
   if (p.startsWith('/api/ext/kpi/forms') || p.startsWith('/api/ext/kpi/form/')) {
     const requireScopePermForForm = async (uid, permKey) => {

@@ -737,6 +737,7 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
         return t && t.nodeType === 1 && t.closest && (
           t.closest('#ext-kpi-page') || t.closest('#ext-kpi-menu-btn') || t.closest('#ext-kpi-home-task') ||
           t.closest('#ext-kpi-form-page') || t.closest('#ext-kpi-form-menu-btn') ||
+          t.closest('#ext-kpi-mgr-page') || t.closest('#ext-kpi-mgr-task') ||
           t.closest('#ext-tram-pin-box') || t.closest('#ext-hs-box') || t.closest('#ext-hs-hist-box')
         );
       });
