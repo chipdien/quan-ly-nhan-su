@@ -396,7 +396,7 @@ function publicFormHtml(form, ticket, emps) {
   .mut{color:var(--mut);font-size:13.5px;margin:0 0 14px}
   .fld{margin-bottom:14px}
   .lbl{display:block;font-weight:600;font-size:13.5px;margin-bottom:6px}
-  input[type=text],input[type=number],select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff}
+  input[type=text],input[type=number],input[type=date],select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff}
   .stars{display:flex;gap:8px;flex-wrap:wrap}
   .star-btn{padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;font:inherit;font-weight:600}
   .star-btn.on{background:#FEF3C7;border-color:#D97706;color:#92400E}
@@ -442,6 +442,8 @@ function publicFormHtml(form, ticket, emps) {
       h += '<textarea rows="3" class="f-in" id="fi-'+esc(f.key)+'"></textarea>';
     } else if (f.type === 'number') {
       h += '<input type="number" step="0.01" class="f-in" id="fi-'+esc(f.key)+'">';
+    } else if (f.type === 'date') {
+      h += '<input type="date" class="f-in" id="fi-'+esc(f.key)+'">';
     } else if (f.type === 'rating_5') {
       h += '<div class="stars" data-star="'+esc(f.key)+'">' +
         [1,2,3,4,5].map(function(n){return '<button type="button" class="star-btn" data-val="'+n+'">'+n+' ★</button>';}).join('') +
@@ -879,7 +881,7 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     const cleanFields = fields.map((f, idx) => ({
       key: cleanStr(f.key || `f_${idx + 1}`, 40).replace(/[^a-zA-Z0-9_]/g, '_') || `f_${idx + 1}`,
       label: cleanStr(f.label || `Trường ${idx + 1}`, 120),
-      type: ['text', 'textarea', 'number', 'checkbox', 'checkbox_group', 'radio', 'select', 'rating_5', 'photo'].includes(f.type) ? f.type : 'text',
+      type: ['text', 'textarea', 'number', 'date', 'checkbox', 'checkbox_group', 'radio', 'select', 'rating_5', 'photo'].includes(f.type) ? f.type : 'text',
       required: !!f.required,
       options: Array.isArray(f.options) ? f.options.map(o => ({
         label: cleanStr(o.label, 120),

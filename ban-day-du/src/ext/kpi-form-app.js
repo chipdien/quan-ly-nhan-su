@@ -434,6 +434,8 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
         ctrl = '<textarea rows="2" class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '">' + esc(curV == null ? '' : curV) + '</textarea>';
       } else if (f.type === 'number') {
         ctrl = '<input type="number" inputmode="decimal" step="0.01" class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '" value="' + esc(curV == null ? '' : curV) + '">';
+      } else if (f.type === 'date') {
+        ctrl = '<input type="date" class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '" value="' + esc(curV == null ? '' : curV) + '">';
       } else if (f.type === 'rating_5') {
         ctrl = '<select class="ext-km-ta kfa-in" id="kfa-' + esc(f.key) + '"><option value="">-- Chọn số sao --</option>' +
           [5, 4, 3, 2, 1].map(function (n) { return '<option value="' + n + '"' + (String(curV) === String(n) ? ' selected' : '') + '>' + n + ' ★</option>'; }).join('') +

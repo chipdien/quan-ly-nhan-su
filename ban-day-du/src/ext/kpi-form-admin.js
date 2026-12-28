@@ -115,6 +115,7 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
                   '<option value="text"' + (f.type === 'text' ? ' selected' : '') + '>Chữ ngắn (text)</option>' +
                   '<option value="textarea"' + (f.type === 'textarea' ? ' selected' : '') + '>Đoạn văn (textarea)</option>' +
                   '<option value="number"' + (f.type === 'number' ? ' selected' : '') + '>Số (number)</option>' +
+                  '<option value="date"' + (f.type === 'date' ? ' selected' : '') + '>Ngày (date picker)</option>' +
                   '<option value="rating_5"' + (f.type === 'rating_5' ? ' selected' : '') + '>Đánh giá 1-5 sao</option>' +
                   '<option value="checkbox"' + (f.type === 'checkbox' ? ' selected' : '') + '>Checkbox đơn</option>' +
                   '<option value="checkbox_group"' + (f.type === 'checkbox_group' ? ' selected' : '') + '>Checklist nhiều mục</option>' +
