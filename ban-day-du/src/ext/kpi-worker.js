@@ -1,11 +1,14 @@
 // KPI & Bonus Engine - Extension Module (Dot 1: Schema, Engine, RBAC, Config APIs)
+import { KPI_FORM_SCHEMA, kpiAggregateFormMetric, kpiFormFetch } from './kpi-form-worker.js';
 
 export const KPI_PERM_KEYS = [
   { key: 'kpi_kho', label: 'Kho tiêu chí KPI' },
   { key: 'kpi_bang_ke', label: 'Bảng kê dữ liệu ngoài' },
   { key: 'kpi_template', label: 'Template & Quy tắc tính thưởng' },
+  { key: 'kpi_form', label: 'Quản lý Form báo cáo KPI' },
   { key: 'kpi_ky', label: 'Mở kỳ & Chốt kỳ KPI' },
   { key: 'kpi_cham', label: 'Chấm điểm & Duyệt KPI' },
+  { key: 'kpi_qa', label: 'Phản hồi chất lượng & Trừ điểm' },
   { key: 'kpi_baocao', label: 'Báo cáo & Xuất CSV KPI' }
 ];
 
@@ -190,7 +193,7 @@ const KPI_MIGRATE_V10 = [
 ];
 
 export async function kpiEnsureSchema(db) {
-  await db.batch(KPI_SCHEMA.map(s => db.prepare(s)));
+  await db.batch(KPI_SCHEMA.concat(KPI_FORM_SCHEMA).map(s => db.prepare(s)));
   for (const sql of KPI_MIGRATE_V4.concat(KPI_MIGRATE_V5, KPI_MIGRATE_V6, KPI_MIGRATE_V10)) {
     try {
       await db.prepare(sql).run();
@@ -835,10 +838,11 @@ async function kpiRefreshAutoForTicket(db, uid, thang, maNv, items, khoMap, ccSt
     byCode[code].push(r);
   }
 
-  return (items || []).map(it => {
+  const out = [];
+  for (const it of (items || [])) {
     const k = khoMap[it.kho_id];
     const loai = k ? k.loai : it.loai;
-    if (loai !== 'auto') return it;
+    if (loai !== 'auto') { out.push(it); continue; }
     const nguon = k ? k.nguon : it.nguon;
     const cf = k ? parseJsonSafe(k.cong_thuc_json, {}) : (it.cong_thuc || {});
     const cap = it.tran_vuot != null ? it.tran_vuot : (k && k.tran_vuot != null ? Number(k.tran_vuot) : null);
@@ -846,18 +850,65 @@ async function kpiRefreshAutoForTicket(db, uid, thang, maNv, items, khoMap, ccSt
     let calc;
     if (nguon === 'cham_cong') {
       calc = kpiCalcChamCongValue(ccStatsMap[maUp] || {}, cf, cap);
+    } else if (nguon === 'form') {
+      const formId = cleanStr(cf.form_id, 60);
+      const cheDo = cleanStr(cf.che_do_tinh, 20) || 'avg';
+      const agg = formId ? await kpiAggregateFormMetric(db, uid, thang, maUp, it.kho_id, formId, cheDo) : { raw: null };
+      if (agg.raw == null) {
+        calc = { gia_tri_tho: null, diem_dat: 0 };
+      } else {
+        const tgt = cheDo === 'pct_target'
+          ? Number(it.chi_tieu || cf.muc_chuan || 0)
+          : (cf.muc_chuan != null && cf.muc_chuan !== '' ? Number(cf.muc_chuan) : 0);
+        const pct = tgt > 0 ? clampCap((agg.raw / tgt) * 100, cap) : clampCap(agg.raw, cap);
+        calc = { gia_tri_tho: agg.raw, diem_dat: pct };
+      }
     } else {
       const rows = byCode[cleanStr(cf.ma_chi_so, 60)] || [];
       calc = kpiCalcBangKeValue(rows, cf, cap);
     }
-    return Object.assign({}, it, {
+    out.push(Object.assign({}, it, {
       loai: 'auto',
       nguon,
       gia_tri_tho: calc.gia_tri_tho,
       diem_auto: calc.diem_dat,
       diem_ql: calc.diem_dat
-    });
-  });
+    }));
+  }
+  return out;
+}
+
+async function syncTicketAutoByKho(db, uid, thang, maNv, khoId, helpers) {
+  const maUp = cleanStr(maNv, 40).toUpperCase();
+  const ph = await db.prepare(
+    "SELECT * FROM ext_kpi_phieu WHERE uid = ? AND thang = ? AND UPPER(ma_nv) = ? AND trang_thai != 'da_chot'"
+  ).bind(uid, thang, maUp).first();
+  if (!ph) return;
+  const items = parseJsonSafe(ph.chi_tiet_json, []);
+  if (!items.some(it => it.kho_id === khoId && it.loai === 'auto')) return;
+  const khoRows = (await db.prepare('SELECT * FROM ext_kpi_kho WHERE uid = ?').bind(uid).all()).results;
+  const khoMap = Object.fromEntries(khoRows.map(k => [k.id, k]));
+  const ccStatsMap = await kpiLoadChamCongStatsMonth(db, thang);
+  const refreshed = await kpiRefreshAutoForTicket(db, uid, thang, maUp, items, khoMap, ccStatsMap);
+  const calc = kpiCalcTicketTotal(refreshed);
+  const adj = Number(ph.diem_dieu_chinh) || 0;
+  const finalScore = Math.max(0, round2(calc.tong_diem + adj));
+  const qt = await db.prepare('SELECT * FROM ext_kpi_quytac WHERE id = ?').bind(ph.quytac_id).first();
+  const xlRules = qt ? parseJsonSafe(qt.xep_loai_json, []) : [];
+  const thuongCfg = qt ? parseJsonSafe(qt.thuong_json, {}) : {};
+  const grade = kpiEvalGrade(finalScore, xlRules);
+  const bonus = qt ? kpiEvalBonus(finalScore, grade, qt.phuong_phap_thuong, thuongCfg) : 0;
+  const tienThuong = qt ? kpiEvalBonusAmount({
+    luongHsMucTieu: Number(ph.luong_hs_muc_tieu) || 0,
+    luongHsOverride: ph.luong_hs_override,
+    tiLeThuong: bonus,
+    heSoCong: ph.he_so_cong != null ? Number(ph.he_so_cong) : 1,
+    nhanTyLeCong: !!qt.nhan_ty_le_cong,
+    lamTron: qt.lam_tron != null ? Number(qt.lam_tron) : 1000
+  }) : 0;
+  await db.prepare(
+    'UPDATE ext_kpi_phieu SET chi_tiet_json = ?, diem_ql = ?, diem_chot = ?, xep_loai = ?, ti_le_thuong = ?, tien_thuong = ?, cap_nhat = ? WHERE id = ?'
+  ).bind(JSON.stringify(calc.items), calc.tong_diem, finalScore, grade.hang, bonus, tienThuong, Date.now(), ph.id).run();
 }
 
 // ---------- Main Route Handler ----------
@@ -871,6 +922,27 @@ export async function kpiFetch(req, env, url, helpers) {
   const { json, bad } = helpers;
   const demo = helpers.isDemo(env, url);
   if (demo) return bad('Tính năng KPI chưa bật ở bản dùng thử.', 403);
+
+  if (p.startsWith('/api/ext/kpi/forms') || p.startsWith('/api/ext/kpi/form/')) {
+    const requireScopePermForForm = async (uid, permKey) => {
+      const U = await helpers.qtUser(db, req);
+      if (!U) return { err: bad('Phiên đăng nhập trang quản trị đã hết.', 401) };
+      const QS = await helpers.qtScope(db, U);
+      if (!uid) return { err: bad('Thiếu mã đơn vị (uid).') };
+      const units = await loadUnitsInScope(db, QS, helpers);
+      if (!units.some(u => u.uid === uid)) return { err: bad('Không có quyền truy cập đơn vị này.', 403) };
+      const perms = await kpiResolvePerms(db, uid, U, QS);
+      if (permKey && !perms[permKey]) return { err: bad('Bạn không có quyền thực hiện thao tác này.', 403) };
+      return { perms, QS, U };
+    };
+    const fRes = await kpiFormFetch(req, env, url, helpers, {
+      requireScopePerm: requireScopePermForForm,
+      kpiFindEmployeeUnit,
+      kpiWriteLog,
+      syncTicketAutoByKho: (d, u, th, m, k) => syncTicketAutoByKho(d, u, th, m, k, helpers)
+    });
+    if (fRes) return fRes;
+  }
 
   // ---------- Employee self-service routes (app /) ----------
   if (p === '/api/ext/kpi/me' && req.method === 'GET') {
@@ -1188,7 +1260,7 @@ export async function kpiFetch(req, env, url, helpers) {
     const donVi = cleanStr(body.don_vi, 40);
     const moTa = cleanStr(body.mo_ta, 400);
     const loai = body.loai === 'auto' ? 'auto' : 'manual';
-    const nguon = loai === 'auto' ? (body.nguon === 'cham_cong' ? 'cham_cong' : 'bang_ke') : '';
+    const nguon = loai === 'auto' ? (body.nguon === 'cham_cong' ? 'cham_cong' : (body.nguon === 'form' ? 'form' : 'bang_ke')) : '';
     const congThuc = body.cong_thuc && typeof body.cong_thuc === 'object' ? body.cong_thuc : {};
     const tranVuot = body.tran_vuot === '' || body.tran_vuot == null ? null : Number(body.tran_vuot);
     const tacDongLuong = body.tac_dong_luong === 0 || body.tac_dong_luong === '0' || body.tac_dong_luong === false ? 0 : 1;
@@ -1199,6 +1271,9 @@ export async function kpiFetch(req, env, url, helpers) {
     }
     if (loai === 'auto' && nguon === 'bang_ke' && !cleanStr(congThuc.ma_chi_so, 60)) {
       return bad('Tiêu chí tự động từ bảng kê phải khai báo mã chỉ số.');
+    }
+    if (loai === 'auto' && nguon === 'form' && !cleanStr(congThuc.form_id, 60)) {
+      return bad('Tiêu chí tự động từ Form báo cáo phải chọn Form liên kết.');
     }
 
     const now = Date.now();

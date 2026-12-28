@@ -471,12 +471,18 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
     var histCount = (d.history || []).length;
     var tabsHtml = '<div class="ext-km-tabs">' +
       '<button type="button" class="ext-km-tab' + (st.view === 'detail' ? ' on' : '') + '" data-kview="detail">Tự đánh giá &amp; Chi tiết</button>' +
+      '<button type="button" class="ext-km-tab' + (st.view === 'forms' ? ' on' : '') + '" data-kview="forms">Form báo cáo</button>' +
       '<button type="button" class="ext-km-tab' + (st.view === 'history' ? ' on' : '') + '" data-kview="history">Lịch sử các tháng' + (histCount ? ' (' + histCount + ')' : '') + '</button>' +
     '</div>';
 
-    var mainHtml = tabsHtml + (st.view === 'history' ? renderHistoryBody(d) : renderDetailBody(d));
+    var mainHtml = tabsHtml + (st.view === 'history' ? renderHistoryBody(d) : (st.view === 'forms' ? '<div id="ext-kpi-form-wrap"></div>' : renderDetailBody(d)));
 
     pg.innerHTML = renderHeader() + '<main class="nvx-main" id="ext-kpi-main">' + mainHtml + '</main>';
+
+    if (st.view === 'forms' && typeof window.__extKpiFormAppMount === 'function') {
+      var fw = document.getElementById('ext-kpi-form-wrap');
+      if (fw) window.__extKpiFormAppMount(fw, st, api);
+    }
 
     var bk = document.getElementById('ext-km-back');
     if (bk) bk.onclick = function () { closePage(false); };

@@ -216,8 +216,12 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     var uid = encodeURIComponent(st.uid || '');
     if (!st.uid) return Promise.resolve();
     if (st.tab === 'kho') {
-      return api('/api/ext/kpi/kho?uid=' + uid).then(function (r) {
-        if (r && r.ok) st.kho = r.items || [];
+      return Promise.all([
+        api('/api/ext/kpi/kho?uid=' + uid),
+        api('/api/ext/kpi/forms?uid=' + uid)
+      ]).then(function (rs) {
+        if (rs[0] && rs[0].ok) st.kho = rs[0].items || [];
+        if (rs[1] && rs[1].ok) st.formsList = rs[1].items || [];
       });
     }
     if (st.tab === 'quytac') {
@@ -319,6 +323,9 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       tabs.push({ id: 'quytac', label: 'Quy tắc xếp loại & thưởng' });
       tabs.push({ id: 'template', label: 'Template KPI' });
     }
+    if (canPerm('kpi_form') || canPerm('kpi_template') || canPerm('kpi_qa') || canPerm('kpi_cham')) {
+      tabs.push({ id: 'forms', label: 'Form báo cáo KPI' });
+    }
     if (canPerm('kpi_baocao')) {
       tabs.push({ id: 'baocao', label: 'Báo cáo & Xuất CSV' });
     }
@@ -359,6 +366,9 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     else if (st.tab === 'kho') renderKhoTab(bd);
     else if (st.tab === 'quytac') renderQuyTacTab(bd);
     else if (st.tab === 'template') renderTemplateTab(bd);
+    else if (st.tab === 'forms' && typeof window.__extKpiFormAdminMount === 'function') {
+      window.__extKpiFormAdminMount(bd, st, api, drawKpiWorkspace);
+    }
   }
 
   // ---------- TAB 1: KHO TIEU CHI ----------
@@ -388,9 +398,27 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
               '<option value="auto"' + (isAuto ? ' selected' : '') + '>Hệ thống tự tính</option>' +
             '</select></div>' +
             '<div id="kk-nguon-wrap" style="' + (isAuto ? '' : 'display:none') + '"><label class="ext-kpi-lbl">Nguồn dữ liệu</label><select id="kk-nguon" class="ext-kpi-inp" style="width:100%">' +
-              '<option value="bang_ke"' + (isBk ? ' selected' : '') + '>Bảng kê dữ liệu ngoài (Rating/Doanh số...)</option>' +
-              '<option value="cham_cong"' + (!isBk ? ' selected' : '') + '>Chấm công nội bộ (Đi muộn/Vắng)</option>' +
+              '<option value="bang_ke"' + (isBk && e.nguon !== 'form' ? ' selected' : '') + '>Bảng kê dữ liệu ngoài (Rating/Doanh số...)</option>' +
+              '<option value="cham_cong"' + (e.nguon === 'cham_cong' ? ' selected' : '') + '>Chấm công nội bộ (Đi muộn/Vắng)</option>' +
+              '<option value="form"' + (e.nguon === 'form' ? ' selected' : '') + '>Từ Form báo cáo KPI (Public / NV)</option>' +
             '</select></div>' +
+          '</div>' +
+          '<div id="kk-form-cfg" class="ext-kpi-grid" style="margin-top:10px;' + (isAuto && e.nguon === 'form' ? '' : 'display:none') + '">' +
+            '<div><label class="ext-kpi-lbl">Form báo cáo liên kết *</label><select id="kk-fid" class="ext-kpi-inp" style="width:100%">' +
+              '<option value="">-- Chọn Form --</option>' +
+              (st.formsList || []).map(function (fm) {
+                return '<option value="' + esc(fm.id) + '"' + (cf.form_id === fm.id ? ' selected' : '') + '>' + esc(fm.ten + ' (' + fm.ma + ')') + '</option>';
+              }).join('') +
+            '</select></div>' +
+            '<div><label class="ext-kpi-lbl">Tổng hợp từ bản ghi</label><select id="kk-fmode" class="ext-kpi-inp" style="width:100%">' +
+              '<option value="avg"' + (cf.che_do_tinh === 'avg' ? ' selected' : '') + '>Trung bình cộng (AVG)</option>' +
+              '<option value="sum"' + (cf.che_do_tinh === 'sum' ? ' selected' : '') + '>Tổng (SUM)</option>' +
+              '<option value="max"' + (cf.che_do_tinh === 'max' ? ' selected' : '') + '>Cao nhất (MAX)</option>' +
+              '<option value="min"' + (cf.che_do_tinh === 'min' ? ' selected' : '') + '>Thấp nhất (MIN)</option>' +
+              '<option value="count"' + (cf.che_do_tinh === 'count' ? ' selected' : '') + '>Đếm lượt (COUNT)</option>' +
+              '<option value="pct_target"' + (cf.che_do_tinh === 'pct_target' ? ' selected' : '') + '>% so với Mục tiêu</option>' +
+            '</select></div>' +
+            '<div><label class="ext-kpi-lbl">Mức chuẩn (=100%, trống = giữ nguyên)</label><input id="kk-fchuan" type="number" step="0.01" class="ext-kpi-inp" style="width:100%" value="' + esc(cf.muc_chuan == null ? '' : cf.muc_chuan) + '" placeholder="VD: 5 (nếu 5 sao = 100%)"></div>' +
           '</div>' +
           '<div id="kk-bk-cfg" class="ext-kpi-grid" style="margin-top:10px;' + (isAuto && isBk ? '' : 'display:none') + '">' +
             '<div><label class="ext-kpi-lbl">Mã chỉ số bảng kê *</label><input id="kk-mcs" class="ext-kpi-inp" style="width:100%" value="' + esc(cf.ma_chi_so || '') + '" placeholder="VD: rating_kh"></div>' +
@@ -481,13 +509,15 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     var nguonSel = document.getElementById('kk-nguon');
     function syncAutoVis() {
       var isA = loaiSel && loaiSel.value === 'auto';
-      var isB = !nguonSel || nguonSel.value === 'bang_ke';
+      var nv = nguonSel ? nguonSel.value : 'bang_ke';
       var nw = document.getElementById('kk-nguon-wrap');
       var bk = document.getElementById('kk-bk-cfg');
       var cc = document.getElementById('kk-cc-cfg');
+      var fm = document.getElementById('kk-form-cfg');
       if (nw) nw.style.display = isA ? '' : 'none';
-      if (bk) bk.style.display = (isA && isB) ? '' : 'none';
-      if (cc) cc.style.display = (isA && !isB) ? '' : 'none';
+      if (bk) bk.style.display = (isA && nv === 'bang_ke') ? '' : 'none';
+      if (cc) cc.style.display = (isA && nv === 'cham_cong') ? '' : 'none';
+      if (fm) fm.style.display = (isA && nv === 'form') ? '' : 'none';
     }
     if (loaiSel) loaiSel.onchange = syncAutoVis;
     if (nguonSel) nguonSel.onchange = syncAutoVis;
@@ -507,6 +537,13 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
             ham: document.getElementById('kk-ham').value,
             muc_chuan: Number(document.getElementById('kk-chuan').value || 0),
             nguong_dat: Number(document.getElementById('kk-ngdat').value || 0)
+          };
+        } else if (loai === 'auto' && nguon === 'form') {
+          var fcEl = document.getElementById('kk-fchuan');
+          congThuc = {
+            form_id: document.getElementById('kk-fid').value,
+            che_do_tinh: document.getElementById('kk-fmode').value,
+            muc_chuan: fcEl && fcEl.value !== '' ? Number(fcEl.value) : null
           };
         } else if (loai === 'auto') {
           congThuc = {
