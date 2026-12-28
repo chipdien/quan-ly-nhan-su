@@ -125,6 +125,9 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
                   '<option value="files"' + (f.type === 'files' ? ' selected' : '') + '>Đính kèm nhiều file (R2)</option>' +
                 '</select>' +
                 '<label style="display:inline-flex;align-items:center;gap:4px;font-size:12.5px"><input type="checkbox" class="kf-freq"' + (f.required ? ' checked' : '') + '> Bắt buộc</label>' +
+                '<button type="button" class="btn btn-soft" title="Lên" data-kfup="' + idx + '"' + (idx === 0 ? ' disabled' : '') + '>↑</button>' +
+                '<button type="button" class="btn btn-soft" title="Xuống" data-kfdn="' + idx + '"' + (idx === (ef.fields.length - 1) ? ' disabled' : '') + '>↓</button>' +
+                '<button type="button" class="btn btn-soft" title="Nhân bản" data-kfdup="' + idx + '">Nhân bản</button>' +
                 '<button type="button" class="btn btn-soft" data-kfdel="' + idx + '">Xóa</button>' +
               '</div>' +
               '<div class="ext-kpi-row" style="margin-top:6px;margin-bottom:0">' +
@@ -275,6 +278,7 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
               '<select id="kfs-form" class="ext-kpi-inp">' + allFormOpts + '</select>' +
               '<input id="kfs-nv" class="ext-kpi-inp" placeholder="Lọc mã NV..." value="' + esc(fst.fltMaNv) + '">' +
               '<button type="button" id="kfs-reload" class="btn btn-soft">Lọc</button>' +
+              '<a id="kfs-export" class="btn btn-soft" href="/api/ext/kpi/form/submissions/export?uid=' + encodeURIComponent(uid) + '&thang=' + encodeURIComponent(fst.thang) + '&form_id=' + encodeURIComponent(fst.fltFormId) + '&ma_nv=' + encodeURIComponent(fst.fltMaNv) + '" target="_blank" rel="noopener">Xuất CSV</a>' +
               (canQa ? '<button type="button" id="kfs-adj-total" class="btn btn-pri">+/- Điểm tổng tháng</button>' : '') +
             '</div>' +
             (canQa ? '<div class="ext-kpi-row" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--line,#e2e8f0)">' +
@@ -361,12 +365,12 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
           kho_id: '',
           che_do_tinh: 'sum',
           fields: [
-            { key: 'ngay_day', label: 'Ngày dạy', type: 'date', required: true, options: [] },
-            { key: 'ten_lop', label: 'Tên lớp / Khóa học', type: 'text', required: true, options: [] },
-            { key: 'so_hs', label: 'Số lượng học sinh', type: 'number', required: true, options: [] },
-            { key: 'thoi_luong', label: 'Thời lượng buổi dạy (giờ)', type: 'number', required: true, options: [] },
-            { key: 'so_kich_ban', label: 'Số lượng phiếu kịch bản giảng dạy', type: 'number', required: true, options: [] },
-            { key: 'file_kich_ban', label: 'File kịch bản giảng dạy đính kèm', type: 'files', required: false, options: [] }
+            { key: 'ngay_day', label: 'Ngày dạy', type: 'date', required: true, placeholder: '', default_value: 'today', options: [] },
+            { key: 'ten_lop', label: 'Tên lớp / Khóa học', type: 'text', required: true, placeholder: 'VD: Toán 9A', default_value: '', options: [] },
+            { key: 'so_hs', label: 'Số lượng học sinh', type: 'number', required: true, placeholder: 'VD: 15', default_value: '', options: [] },
+            { key: 'thoi_luong', label: 'Thời lượng buổi dạy (giờ)', type: 'number', required: true, placeholder: 'VD: 1.5', default_value: '1.5', options: [] },
+            { key: 'so_kich_ban', label: 'Số lượng phiếu kịch bản giảng dạy', type: 'number', required: true, placeholder: 'VD: 1', default_value: '1', options: [] },
+            { key: 'file_kich_ban', label: 'File kịch bản giảng dạy đính kèm', type: 'files', required: false, placeholder: '', default_value: '', options: [] }
           ],
           score_cfg: { mode: 'formula', field_key: '', formula: 'if(file_kich_ban >= so_kich_ban, so_hs * thoi_luong, so_hs * thoi_luong * 0.5)' }
         };
@@ -378,6 +382,40 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
         fst.editForm.fields.push({ key: 'f_' + (fst.editForm.fields.length + 1), label: '', type: 'text', required: false, options: [] });
         render();
       };
+      bd.querySelectorAll('[data-kfup]').forEach(function (b) {
+        b.onclick = function () {
+          syncFormEditor();
+          var idx = Number(b.getAttribute('data-kfup'));
+          if (idx > 0) {
+            var tmp = fst.editForm.fields[idx - 1];
+            fst.editForm.fields[idx - 1] = fst.editForm.fields[idx];
+            fst.editForm.fields[idx] = tmp;
+            render();
+          }
+        };
+      });
+      bd.querySelectorAll('[data-kfdn]').forEach(function (b) {
+        b.onclick = function () {
+          syncFormEditor();
+          var idx = Number(b.getAttribute('data-kfdn'));
+          if (idx < fst.editForm.fields.length - 1) {
+            var tmp = fst.editForm.fields[idx + 1];
+            fst.editForm.fields[idx + 1] = fst.editForm.fields[idx];
+            fst.editForm.fields[idx] = tmp;
+            render();
+          }
+        };
+      });
+      bd.querySelectorAll('[data-kfdup]').forEach(function (b) {
+        b.onclick = function () {
+          syncFormEditor();
+          var idx = Number(b.getAttribute('data-kfdup'));
+          var copy = JSON.parse(JSON.stringify(fst.editForm.fields[idx]));
+          copy.key = (copy.key || 'f') + '_copy';
+          fst.editForm.fields.splice(idx + 1, 0, copy);
+          render();
+        };
+      });
       bd.querySelectorAll('[data-kfdel]').forEach(function (b) {
         b.onclick = function () { syncFormEditor(); fst.editForm.fields.splice(Number(b.getAttribute('data-kfdel')), 1); render(); };
       });

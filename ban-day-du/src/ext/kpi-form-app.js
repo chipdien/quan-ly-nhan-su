@@ -162,6 +162,129 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
     }
   }
 
+  function evalFormFormulaEs5(formula, vMap) {
+    var src = String(formula || '').trim();
+    if (!src || src.length > 500) return 0;
+    var tokens = [];
+    var i = 0;
+    while (i < src.length) {
+      var ch = src.charAt(i);
+      if (/\s/.test(ch)) { i++; continue; }
+      if ('+-*/(),'.indexOf(ch) >= 0) { tokens.push({ t: ch, v: ch }); i++; continue; }
+      if ('><=!'.indexOf(ch) >= 0) {
+        var two = src.slice(i, i + 2);
+        if (two === '>=' || two === '<=' || two === '==' || two === '!=') { tokens.push({ t: 'cmp', v: two }); i += 2; continue; }
+        if (ch === '>' || ch === '<') { tokens.push({ t: 'cmp', v: ch }); i++; continue; }
+        return 0;
+      }
+      if ((ch >= '0' && ch <= '9') || (ch === '.' && i + 1 < src.length && src.charAt(i + 1) >= '0' && src.charAt(i + 1) <= '9')) {
+        var j = i;
+        var dot = false;
+        while (j < src.length && ((src.charAt(j) >= '0' && src.charAt(j) <= '9') || (src.charAt(j) === '.' && !dot))) {
+          if (src.charAt(j) === '.') dot = true;
+          j++;
+        }
+        tokens.push({ t: 'num', v: Number(src.slice(i, j)) || 0 });
+        i = j; continue;
+      }
+      if (/[a-zA-Z_]/.test(ch)) {
+        var k = i;
+        while (k < src.length && /[a-zA-Z0-9_]/.test(src.charAt(k))) k++;
+        tokens.push({ t: 'id', v: src.slice(i, k) });
+        i = k; continue;
+      }
+      return 0;
+    }
+    var pos = 0;
+    function peek() { return tokens[pos] || null; }
+    function take() { return tokens[pos++] || null; }
+    function parseExpr(d) { return d > 20 ? 0 : parseCmp(d + 1); }
+    function parseCmp(d) {
+      if (d > 20) return 0;
+      var lhs = parseAdd(d + 1);
+      if (peek() && peek().t === 'cmp') {
+        var op = take().v;
+        var rhs = parseAdd(d + 1);
+        if (op === '>=') return lhs >= rhs ? 1 : 0;
+        if (op === '<=') return lhs <= rhs ? 1 : 0;
+        if (op === '>') return lhs > rhs ? 1 : 0;
+        if (op === '<') return lhs < rhs ? 1 : 0;
+        if (op === '==') return lhs === rhs ? 1 : 0;
+        if (op === '!=') return lhs !== rhs ? 1 : 0;
+      }
+      return lhs;
+    }
+    function parseAdd(d) {
+      if (d > 20) return 0;
+      var val = parseTerm(d + 1);
+      while (peek() && (peek().t === '+' || peek().t === '-')) {
+        var op = take().t;
+        var rhs = parseTerm(d + 1);
+        val = op === '+' ? (val + rhs) : (val - rhs);
+      }
+      return val;
+    }
+    function parseTerm(d) {
+      if (d > 20) return 0;
+      var val = parseUnary(d + 1);
+      while (peek() && (peek().t === '*' || peek().t === '/')) {
+        var op = take().t;
+        var rhs = parseUnary(d + 1);
+        val = op === '*' ? (val * rhs) : (rhs === 0 ? 0 : (val / rhs));
+      }
+      return val;
+    }
+    function parseUnary(d) {
+      if (d > 20) return 0;
+      if (peek() && (peek().t === '+' || peek().t === '-')) {
+        var op = take().t;
+        var v = parseUnary(d + 1);
+        return op === '-' ? -v : v;
+      }
+      return parsePrimary(d + 1);
+    }
+    function parsePrimary(d) {
+      if (d > 20) return 0;
+      var tk = peek();
+      if (!tk) return 0;
+      if (tk.t === 'num') { take(); return tk.v; }
+      if (tk.t === '(') { take(); var v = parseExpr(d + 1); if (peek() && peek().t === ')') take(); return v; }
+      if (tk.t === 'id') {
+        take();
+        var name = tk.v;
+        if (peek() && peek().t === '(') {
+          take();
+          var args = [];
+          if (peek() && peek().t !== ')') {
+            args.push(parseExpr(d + 1));
+            while (peek() && peek().t === ',') { take(); args.push(parseExpr(d + 1)); }
+          }
+          if (peek() && peek().t === ')') take();
+          var fn = name.toLowerCase();
+          if (!args.length) return 0;
+          if (fn === 'if') return args[0] ? (args[1] != null ? args[1] : 0) : (args[2] != null ? args[2] : 0);
+          var sum = 0;
+          for (var ai = 0; ai < args.length; ai++) sum += args[ai];
+          if (fn === 'sum') return sum;
+          if (fn === 'avg') return sum / args.length;
+          if (fn === 'min') return Math.min.apply(null, args);
+          if (fn === 'max') return Math.max.apply(null, args);
+          if (fn === 'round') {
+            var dec = args[1] != null ? Math.max(0, Math.min(4, Math.round(args[1]))) : 2;
+            var fac = Math.pow(10, dec);
+            return Math.round(args[0] * fac) / fac;
+          }
+          return 0;
+        }
+        var n = Number(vMap[name]);
+        return isFinite(n) ? n : 0;
+      }
+      return 0;
+    }
+    var out = parseExpr(0);
+    return isFinite(out) ? round2(out) : 0;
+  }
+
   function scrollPageTop() {
     var scr = document.querySelector('#app .nvx-scr');
     if (scr) scr.scrollTop = 0;
@@ -480,8 +603,20 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
           (curV ? '<div style="font-size:11.5px;opacity:.7;margin-top:3px">Ảnh hiện tại: ' + esc(curV) + ' (chọn ảnh mới nếu muốn thay)</div>' : '');
       } else if (f.type === 'files') {
         var curFiles = Array.isArray(curV) ? curV : (curV ? [curV] : []);
+        var curFileChips = curFiles.map(function (fn, idx) {
+          var matchedObj = editS && Array.isArray(editS.files)
+            ? editS.files.filter(function (fl) { return fl && fl.ten === fn; })[0]
+            : null;
+          var lnk = matchedObj && matchedObj.key
+            ? ('<a href="/api/ext/kpi/form/file?key=' + encodeURIComponent(matchedObj.key) + '" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">' + esc(fn) + '</a>')
+            : esc(fn);
+          var rmBtn = editS
+            ? (' <button type="button" data-kfa-rmfile="' + esc(f.key) + ':' + idx + '" style="border:0;background:none;color:#b91c1c;font-weight:700;cursor:pointer;padding:0 3px" title="Xóa file này">×</button>')
+            : '';
+          return '<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:rgba(148,163,184,.18);font-size:11.5px;margin:2px 4px 2px 0">📎 ' + lnk + rmBtn + '</span>';
+        }).join('');
         ctrl = '<input type="file" multiple class="ext-km-ta kfa-files" id="kfa-' + esc(f.key) + '">' +
-          (curFiles.length ? '<div style="font-size:11.5px;opacity:.75;margin-top:3px">Đã đính kèm <b>' + curFiles.length + '</b> file: ' + esc(curFiles.join(', ')) + ' (chọn thêm nếu muốn bổ sung)</div>' : '<div style="font-size:11.5px;opacity:.65;margin-top:3px">Có thể chọn nhiều file cùng lúc (Ctrl/Cmd + click).</div>');
+          (curFiles.length ? '<div style="margin-top:4px">' + curFileChips + '</div>' : '<div style="font-size:11.5px;opacity:.65;margin-top:3px">Có thể chọn nhiều file cùng lúc (Ctrl/Cmd + click).</div>');
       }
       return '<div style="margin-bottom:10px"><label style="display:block;font-size:13px;font-weight:600;margin-bottom:4px">' + esc(f.label) + req + '</label>' + ctrl + '</div>';
     }).join('');
@@ -494,7 +629,8 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
         return esc(k) + ': <b>' + esc(Array.isArray(v) ? v.join(', ') : v) + '</b>';
       }).join(' · ');
       var fLinks = (s.files || []).map(function (fl) {
-        return '<a href="/api/ext/kpi/form/file?key=' + encodeURIComponent(fl.key) + '" target="_blank" rel="noopener" style="font-size:12px;margin-right:6px">📷 ' + esc(fl.ten || 'Ảnh') + '</a>';
+        var icon = (fl.mime && fl.mime.indexOf('image/') === 0) ? '📷' : '📎';
+        return '<a href="/api/ext/kpi/form/file?key=' + encodeURIComponent(fl.key) + '" target="_blank" rel="noopener" style="font-size:12px;margin-right:8px">' + icon + ' ' + esc(fl.ten || 'Tệp') + '</a>';
       }).join('');
       var subAdjs = adjs.filter(function (a) { return a.sub_id === s.id; }).map(function (a) {
         return '<div class="ext-km-ql-box" style="margin-top:6px"><b>' + esc(a.vai_tro.toUpperCase()) + ' (' + esc(a.nguoi_tao) + '): ' + (a.diem_delta > 0 ? '+' : '') + esc(a.diem_delta) + '</b> — ' + esc(a.ly_do) + '</div>';
@@ -517,6 +653,7 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
         (curForm.mo_ta ? '<div style="font-size:12.5px;opacity:.75;margin-bottom:10px">' + esc(curForm.mo_ta) + '</div>' : '') +
         '<div class="ext-km-row" style="margin-bottom:10px"><label style="font-size:13px;font-weight:600">Tuần nộp form:</label><input type="week" id="kfa-tuan" class="ext-km-inp" style="width:auto" value="' + esc(editS ? editS.tuan : (fst.tuan || d.current_tuan || '')) + '"></div>' +
         fieldsHtml +
+        '<div id="kfa-live-preview" style="padding:8px 10px;border-radius:10px;background:rgba(47,125,79,.08);border:1px solid rgba(47,125,79,.22);font-size:13px;margin-bottom:10px"></div>' +
         '<div style="display:flex;gap:8px">' +
           (editS ? '<button type="button" id="kfa-cancel-edit" class="ext-km-btn" style="flex:1">Hủy sửa</button>' : '') +
           '<button type="button" id="kfa-submit" class="ext-km-btn pri" style="flex:2"' + (fst.uploading ? ' disabled' : '') + '>' + (fst.uploading ? 'Đang tải...' : (editS ? 'Cập nhật bản ghi' : 'Gửi báo cáo')) + '</button>' +
@@ -759,6 +896,109 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
       renderPage();
     };
 
+    pg.querySelectorAll('[data-kfa-rmfile]').forEach(function (b) {
+      b.onclick = function () {
+        if (!fst.editSub) return;
+        var parts = b.getAttribute('data-kfa-rmfile').split(':');
+        var fKey = parts[0];
+        var fIdx = Number(parts[1]);
+        var dObj = fst.editSub.data || {};
+        var arr = Array.isArray(dObj[fKey]) ? dObj[fKey] : [];
+        var removedName = arr[fIdx];
+        arr.splice(fIdx, 1);
+        dObj[fKey] = arr;
+        if (removedName && Array.isArray(fst.editSub.files)) {
+          fst.editSub.files = fst.editSub.files.filter(function (fl) { return fl && fl.ten !== removedName; });
+        }
+        renderPage();
+      };
+    });
+
+    function updateFormLivePreview() {
+      var prevEl = document.getElementById('kfa-live-preview');
+      if (!prevEl) return;
+      var forms = (fst.data && fst.data.forms) || [];
+      var curForm = forms.filter(function (f) { return f.id === fst.selectedFormId; })[0] || forms[0];
+      if (!curForm) return;
+      var editS = fst.editSub && fst.editSub.form_id === curForm.id ? fst.editSub : null;
+      var editData = editS && editS.data ? editS.data : {};
+      var vars = {};
+      var totalFiles = 0;
+      var chkChecked = 0;
+      var chkTotal = 0;
+      (curForm.fields || []).forEach(function (f) {
+        if (f.type === 'number' || f.type === 'rating_5') {
+          var el = document.getElementById('kfa-' + f.key);
+          vars[f.key] = el && el.value !== '' ? (Number(el.value) || 0) : 0;
+        } else if (f.type === 'photo') {
+          var pEl = document.getElementById('kfa-' + f.key);
+          var hasP = (pEl && pEl.files && pEl.files.length > 0) || !!(editS && editData[f.key]);
+          vars[f.key] = hasP ? 1 : 0;
+          if (hasP) totalFiles += 1;
+        } else if (f.type === 'files') {
+          var fEl = document.getElementById('kfa-' + f.key);
+          var prevF = editS && Array.isArray(editData[f.key]) ? editData[f.key].length : 0;
+          var newF = (fEl && fEl.files) ? fEl.files.length : 0;
+          var cntF = prevF + newF;
+          vars[f.key] = cntF;
+          totalFiles += cntF;
+        } else if (f.type === 'checkbox') {
+          var cb = document.getElementById('kfa-' + f.key);
+          var cVal = cb && cb.checked ? 1 : 0;
+          vars[f.key] = cVal;
+          chkTotal += 1;
+          chkChecked += cVal;
+        } else if (f.type === 'checkbox_group') {
+          var cntCg = pg.querySelectorAll('.kfa-cg-' + f.key + ':checked').length;
+          var totCg = (f.options && f.options.length) || cntCg || 0;
+          vars[f.key] = cntCg;
+          vars[f.key + '_pct'] = totCg > 0 ? round2((cntCg / totCg) * 100) : 0;
+          chkTotal += totCg;
+          chkChecked += cntCg;
+        } else if (f.type === 'radio' || f.type === 'select') {
+          var selVal = '';
+          if (f.type === 'radio') {
+            var rEl = pg.querySelector('input[name="kfa-r-' + f.key + '"]:checked');
+            selVal = rEl ? rEl.value : '';
+          } else {
+            var sEl = document.getElementById('kfa-' + f.key);
+            selVal = sEl ? sEl.value : '';
+          }
+          var matched = (f.options || []).filter(function (o) { return String(o.value != null ? o.value : o.label) === String(selVal); })[0];
+          vars[f.key] = (matched && matched.score != null && matched.score !== '') ? (Number(matched.score) || 0) : (Number(selVal) || 0);
+        }
+      });
+      vars.so_file = totalFiles;
+      vars.files_count = totalFiles;
+      var cfg = curForm.score_cfg || { mode: 'direct' };
+      var est = 0;
+      if (cfg.mode === 'checklist') {
+        est = chkTotal > 0 ? round2((chkChecked / chkTotal) * 100) : 0;
+      } else if (cfg.mode === 'formula') {
+        est = evalFormFormulaEs5(cfg.formula || '', vars);
+      } else if (cfg.field_key) {
+        est = round2(vars[cfg.field_key] || 0);
+      } else {
+        for (var fi = 0; fi < (curForm.fields || []).length; fi++) {
+          var ff = curForm.fields[fi];
+          if (ff.type === 'number' || ff.type === 'rating_5' || ff.type === 'radio' || ff.type === 'select') {
+            est = round2(vars[ff.key] || 0); break;
+          }
+        }
+      }
+      var warnTxt = '';
+      if (vars.so_kich_ban > 0 && totalFiles < vars.so_kich_ban) {
+        warnTxt = '<div style="color:#b45309;font-size:12px;margin-top:3px">⚠️ Đính kèm ' + totalFiles + '/' + vars.so_kich_ban + ' file kịch bản — điểm hiện tính 50%</div>';
+      }
+      prevEl.innerHTML = 'Điểm tạm tính cho bản ghi này: <b style="color:var(--m,#2F7D4F);font-size:15px">' + esc(est) + '</b>' + warnTxt;
+    }
+
+    pg.querySelectorAll('.kfa-in, .kfa-files, .kfa-photo, input[type="checkbox"], input[type="radio"]').forEach(function (el) {
+      el.addEventListener('input', updateFormLivePreview);
+      el.addEventListener('change', updateFormLivePreview);
+    });
+    updateFormLivePreview();
+
     var subBtn = document.getElementById('kfa-submit');
     if (subBtn) subBtn.onclick = function () {
       var forms = (fst.data && fst.data.forms) || [];
@@ -844,12 +1084,19 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
             files: mergedFiles
           });
         }
-        return api('/api/ext/kpi/form/submit', {
+        var submitPayload = {
           form_id: curForm.id,
           thang: fst.thang,
           tuan: tuanEl ? tuanEl.value : fst.tuan,
           data: data,
           files: uploadedFiles
+        };
+        return api('/api/ext/kpi/form/submit', submitPayload).then(function (res) {
+          if (res && res.duplicate && confirm(res.error + '\n\nBạn có chắc muốn nộp thêm bản ghi trùng này không?')) {
+            submitPayload.force_dup = true;
+            return api('/api/ext/kpi/form/submit', submitPayload);
+          }
+          return res;
         });
       }).then(function (res) {
         fst.uploading = false;

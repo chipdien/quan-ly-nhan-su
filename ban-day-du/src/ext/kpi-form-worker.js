@@ -865,7 +865,27 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     const thang = /^\d{4}-\d{2}$/.test(cleanStr(body.thang, 7)) ? cleanStr(body.thang, 7) : monthNowVn(now);
     const tuan = /^\d{4}-W\d{2}$/.test(cleanStr(body.tuan, 10)) ? cleanStr(body.tuan, 10) : isoWeekNow(now);
     const dataObj = body.data && typeof body.data === 'object' ? body.data : {};
-    const filesArr = Array.isArray(body.files) ? body.files.slice(0, 8) : [];
+    const filesArr = Array.isArray(body.files) ? body.files.slice(0, 10) : [];
+
+    // Duplicate guard for teaching session reports (same ngay_day + ten_lop in same month)
+    const ngayDay = cleanStr(dataObj.ngay_day || '', 30);
+    const tenLop = cleanStr(dataObj.ten_lop || '', 120).toLowerCase();
+    if (!body.force_dup && ngayDay && tenLop) {
+      const existingSubs = (await db.prepare(
+        "SELECT id, data_json FROM ext_kpi_form_sub WHERE uid = ? AND form_id = ? AND thang = ? AND UPPER(ma_nv) = ? AND trang_thai = 'hop_le'"
+      ).bind(uid, form.id, thang, ma).all()).results;
+      const hasDup = existingSubs.some(ex => {
+        const d = parseJsonSafe(ex.data_json, {});
+        return cleanStr(d.ngay_day || '', 30) === ngayDay && cleanStr(d.ten_lop || '', 120).toLowerCase() === tenLop;
+      });
+      if (hasDup) {
+        return json({
+          ok: false,
+          duplicate: true,
+          error: `Đã có báo cáo cho lớp "${dataObj.ten_lop}" ngày ${ngayDay} trong tháng ${thang}.`
+        }, 409);
+      }
+    }
 
     const diemGoc = kpiComputeFormRecordScore(form, dataObj, filesArr);
     const subId = makeId('kfsub');
@@ -1070,6 +1090,66 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
       'SELECT * FROM ext_kpi_form_ticket WHERE uid = ? AND (? = "" OR form_id = ?) ORDER BY tao DESC LIMIT 50'
     ).bind(uid, formId, formId).all()).results;
     return json({ ok: true, items: rows });
+  }
+
+  // Admin/QA/Manager: export submissions CSV
+  if (p === '/api/ext/kpi/form/submissions/export' && req.method === 'GET') {
+    const uid = cleanStr(url.searchParams.get('uid') || '', 80);
+    const thang = cleanStr(url.searchParams.get('thang') || '', 7) || monthNowVn(Date.now());
+    const formId = cleanStr(url.searchParams.get('form_id') || '', 60);
+    const maNv = cleanStr(url.searchParams.get('ma_nv') || '', 40).toUpperCase();
+    const chk = await requireScopePerm(uid, null);
+    if (chk.err) return chk.err;
+    if (!chk.perms.kpi_form && !chk.perms.kpi_cham && !chk.perms.kpi_qa && !chk.perms.kpi_baocao) {
+      return bad('Không có quyền xuất dữ liệu form.', 403);
+    }
+
+    const formsAll = (await db.prepare('SELECT id, ten, fields_json FROM ext_kpi_form WHERE uid = ?').bind(uid).all()).results;
+    const formById = Object.fromEntries(formsAll.map(f => [f.id, f]));
+    const subs = (await db.prepare(
+      `SELECT * FROM ext_kpi_form_sub
+       WHERE uid = ? AND thang = ? AND (? = '' OR form_id = ?) AND (? = '' OR UPPER(ma_nv) = ?)
+       ORDER BY tao DESC LIMIT 1000`
+    ).bind(uid, thang, formId, formId, maNv, maNv).all()).results;
+
+    const dataKeys = [];
+    const keySet = new Set();
+    for (const x of subs) {
+      const d = parseJsonSafe(x.data_json, {});
+      for (const k of Object.keys(d)) {
+        if (!keySet.has(k)) { keySet.add(k); dataKeys.push(k); }
+      }
+    }
+    const csvEsc = v => {
+      const s = String(v == null ? '' : v);
+      return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    const header = ['Tháng', 'Tuần', 'Mã NV', 'Form', 'Trạng thái', 'Điểm gốc', 'Điều chỉnh', 'Điểm cuối', 'Số file']
+      .concat(dataKeys)
+      .concat(['Thời gian nộp']);
+    const lines = [header.map(csvEsc).join(',')];
+    for (const x of subs) {
+      const d = parseJsonSafe(x.data_json, {});
+      const files = parseJsonSafe(x.files_json, []);
+      const fObj = formById[x.form_id];
+      const tsStr = x.tao ? new Date(Number(x.tao) + 7 * 3600000).toISOString().slice(0, 16).replace('T', ' ') : '';
+      const row = [
+        x.thang, x.tuan, x.ma_nv, fObj ? fObj.ten : x.form_id,
+        x.khoa_at ? 'Đã khóa' : 'Chưa khóa',
+        x.diem_goc, x.diem_dieu_chinh, x.diem_cuoi, files.length
+      ].concat(dataKeys.map(k => {
+        const val = d[k];
+        return Array.isArray(val) ? val.join('; ') : (val == null ? '' : val);
+      })).concat([tsStr]);
+      lines.push(row.map(csvEsc).join(','));
+    }
+    return new Response('\uFEFF' + lines.join('\r\n'), {
+      headers: {
+        'content-type': 'text/csv; charset=utf-8',
+        'content-disposition': `attachment; filename="KPI_Form_${thang}_${uid}.csv"`,
+        'cache-control': 'no-store'
+      }
+    });
   }
 
   // Admin/QA/Manager: view submissions + adjustments
