@@ -1,15 +1,18 @@
 import { EXT_APP_JS } from './hs-app.js';
 import { EXT_KPI_APP_JS } from './kpi-app.js';
 import { EXT_DEV_APP_JS } from './dev-app.js';
+import { EXT_TB_APP_JS } from './tb-app.js';
 import { EXT_ADMIN_JS } from './hs-admin.js';
 import { EXT_KPI_ADMIN_JS } from './kpi-admin.js';
 import { EXT_DEV_ADMIN_JS } from './dev-admin.js';
+import { EXT_TB_ADMIN_JS } from './tb-admin.js';
 import { handleR2Routes, handleR2StatusNoBinding, protectNoR2KhoSync, hasR2, b64ToBytes, bytesToB64 } from './r2-storage.js';
 import { kpiEnsureSchema, kpiFetch } from './kpi-worker.js';
 import { tramEnsureSchema, tramPinFetch } from './tram-pin.js';
 import { devEnsureSchema, devFetch } from './dev-worker.js';
+import { tbEnsureSchema, tbFetch } from './tb-worker.js';
 
-export const EXT_REV = 19;
+export const EXT_REV = 21;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }
@@ -196,6 +199,12 @@ export async function extEnsureSchema(db) {
     await kpiEnsureSchema(db);
     try {
       await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '10') ON CONFLICT(k) DO UPDATE SET v = '10'").run();
+    } catch { }
+  }
+  if (sv < 11) {
+    await tbEnsureSchema(db);
+    try {
+      await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '11') ON CONFLICT(k) DO UPDATE SET v = '11'").run();
     } catch { }
   }
 }
@@ -634,13 +643,15 @@ function canApproveHs(QS) {
 export async function extFetch(req, env, url, helpers) {
   const p = url.pathname;
   if (p === '/ext/app.js') {
-    return new Response(EXT_APP_JS + '\n' + EXT_KPI_APP_JS + '\n' + EXT_DEV_APP_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
+    return new Response(EXT_APP_JS + '\n' + EXT_KPI_APP_JS + '\n' + EXT_DEV_APP_JS + '\n' + EXT_TB_APP_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
   }
   if (p === '/ext/admin.js') {
-    return new Response(EXT_ADMIN_JS + '\n' + EXT_KPI_ADMIN_JS + '\n' + EXT_DEV_ADMIN_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
+    return new Response(EXT_ADMIN_JS + '\n' + EXT_KPI_ADMIN_JS + '\n' + EXT_DEV_ADMIN_JS + '\n' + EXT_TB_ADMIN_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
   }
   const devRes = await devFetch(req, env, url, helpers);
   if (devRes) return devRes;
+  const tbRes = await tbFetch(req, env, url, helpers);
+  if (tbRes) return tbRes;
   const r2Res = await handleR2Routes(req, env, url, helpers);
   if (r2Res) return r2Res;
   const r2NoBind = await handleR2StatusNoBinding(req, env, url, helpers);
