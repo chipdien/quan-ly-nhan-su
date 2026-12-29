@@ -3586,6 +3586,13 @@ var HRR = (function (HR) {
     var s = (list || []).filter(function (h) { var k = signedNum(h); return k === null || k <= r; });
     return s.length ? s[s.length - 1] : null;
   }
+  /* 29/12/2026 (1.0.16 – góp ý người dùng "đã lập HĐ mới vẫn tính theo phụ lục"): HĐ ĐANG ÁP DỤNG tại ngày r = HĐ mới nhất đã đến ngày hiệu lực.
+     Khác currentContract (mới nhất đã KÝ – dùng để nhắc ký, nhắc hết hạn): HĐ ký 29/12, hiệu lực 01/01 thì lương, BHXH tháng 12 vẫn theo HĐ cũ. */
+  function effNum(h) { var k = dnum(h['Ngày hiệu lực']); return k !== null ? k : dnum(h['Ngày ký']); }
+  function effContract(list, r) {
+    var s = (list || []).filter(function (h) { var k = effNum(h); return k === null || k <= r; });
+    return s.length ? s[s.length - 1] : currentContract(list, r);
+  }
   function contractState(h, r) {
     if (!h) return '';
     var hl = dnum(h['Ngày hiệu lực']), het = dnum(h['Ngày hết hạn']), cd = dnum(h['Ngày chấm dứt']);
@@ -3610,7 +3617,7 @@ var HRR = (function (HR) {
       return tp ? { amount: num(tp['Lương mới']), src: 'Phụ lục ' + tp['Số quyết định'] + ' hiệu lực ' + vn(tp['Ngày hiệu lực']) } : { amount: num(tv['Mức lương theo HĐ']), src: 'HĐ thử việc ' + (tv['Số hợp đồng'] || '') }; }
     var ls = (byLs[id] || []).filter(function (x) { return dnum(x['Ngày hiệu lực']) !== null && dnum(x['Ngày hiệu lực']) <= r && lsLive(x, byHd, r); });
     if (ls.length) { var x = ls[ls.length - 1]; return { amount: num(x['Lương mới']), src: (x._pl ? 'Phụ lục ' + x['Số quyết định'] : 'Quyết định ' + (x['Số quyết định'] || 'khởi điểm')) + ' hiệu lực ' + vn(x['Ngày hiệu lực']) }; }
-    var c = currentContract(byHd[id], r); if (c && c['Mức lương theo HĐ']) return { amount: num(c['Mức lương theo HĐ']), src: 'HĐ ' + (c['Số hợp đồng'] || '') };
+    var c = effContract(byHd[id], r); if (c && c['Mức lương theo HĐ']) return { amount: num(c['Mức lương theo HĐ']), src: 'HĐ ' + (c['Số hợp đồng'] || '') };
     return null;
   }
   function lsOf(d) {
@@ -3619,7 +3626,7 @@ var HRR = (function (HR) {
     Object.keys(by).forEach(srt);
     /* 1.0.6 (anh chốt 27/11 19:13): phụ lục HĐ đổi mức lương / phụ cấp chức vụ / lương hiệu suất mục tiêu tự thành 1 dòng Lịch sử lương (số quyết định = số phụ lục).
        Mức lương không đổi thì lấy mức đang áp dụng trước phụ lục (quyết định / phụ lục trước, hoặc HĐ gốc nếu HĐ ký sau). Dòng có _hd chỉ áp dụng khi HĐ đó là HĐ hiện hành (lsLive). */
-    var hdI = {}; (d.HD || []).forEach(function (h) { hdI[h['Số hợp đồng']] = h; });
+    var hdI = {}; (d.HD || []).forEach(function (h) { hdI[h['Số hợp đồng']] = h; }); var hdBy = contractsOf({ HD: d.HD || [] });
     plSorted(d).forEach(function (x) {
       var hasL = plHas(x, 'Mức lương'), hasP = plHas(x, 'Phụ cấp chức vụ'), hasH = plHas(x, 'Lương hiệu suất mục tiêu'); if (!hasL && !hasP && !hasH) return;
       var id = x['Mã NV'], hl = dnum(x['Ngày hiệu lực']), h = hdI[x['Số hợp đồng']]; if (!id || hl === null) return;
@@ -3638,7 +3645,8 @@ var HRR = (function (HR) {
       var hasL = x['Mức lương mới'] !== '' && x['Mức lương mới'] != null && num(x['Mức lương mới']) > 0, hasP = x['Phụ cấp chức vụ mới'] !== '' && x['Phụ cấp chức vụ mới'] != null; if (!hasL && !hasP) return;
       var id = x['Mã NV'], hl = dnum(x['Ngày hiệu lực']); if (!id || hl === null) return;
       var L = by[id] || []; if (L.some(function (z) { return z['Số quyết định'] && z['Số quyết định'] === x['Số quyết định']; })) return;
-      var prev = L.filter(function (z) { return dnum(z['Ngày hiệu lực']) !== null && dnum(z['Ngày hiệu lực']) <= hl; }).pop(), old = prev ? num(prev['Lương mới']) : num(x['Mức lương cũ']);
+      var prev = L.filter(function (z) { return dnum(z['Ngày hiệu lực']) !== null && dnum(z['Ngày hiệu lực']) <= hl; }).pop(), old = prev ? num(prev['Lương mới']) : num(x['Mức lương cũ']), hq = effContract(hdBy[id], hl - 1);
+      if (prev && hq && num(hq['Mức lương theo HĐ']) && effNum(hq) !== null && effNum(hq) > dnum(prev['Ngày hiệu lực'])) old = num(hq['Mức lương theo HĐ']); // 1.0.16: HĐ mới hơn căn cứ trước
       var nw = hasL ? num(x['Mức lương mới']) : old; if (!nw) return;
       (by[id] = L).push({ 'Số quyết định': x['Số quyết định'], 'Ngày quyết định': x['Ngày ký'] || '', 'Ngày hiệu lực': x['Ngày hiệu lực'], 'Mã NV': id, 'Họ và tên': x['Họ và tên'] || '', 'Phòng ban': x['Phòng ban mới'] || x['Phòng ban cũ'] || '', 'Chức danh': x['Chức danh mới'] || x['Chức danh cũ'] || '',
         'Lương cũ': old, 'Lương mới': nw, 'Mức tăng': nw - old, 'Tỷ lệ tăng (%)': old && nw !== old ? Math.round((nw - old) / old * 1000) / 10 : '', 'Phụ cấp chức vụ': hasP ? num(x['Phụ cấp chức vụ mới']) : (prev ? prev['Phụ cấp chức vụ'] : ''), 'Lương hiệu suất mục tiêu': prev ? prev['Lương hiệu suất mục tiêu'] : '',
@@ -3653,7 +3661,11 @@ var HRR = (function (HR) {
   function plSorted(d) { return (d.PL || []).slice().sort(function (a, b) { return ((dnum(a['Ngày hiệu lực']) || 0) - (dnum(b['Ngày hiệu lực']) || 0)) || String(a['Số phụ lục'] || '').localeCompare(String(b['Số phụ lục'] || '')); }); }
   function plOf(d) { var by = {}; plSorted(d).forEach(function (x) { (by[x['Số hợp đồng']] = by[x['Số hợp đồng']] || []).push(x); }); return by; }
   // dòng lương do phụ lục tạo chỉ áp dụng khi HĐ của phụ lục là HĐ hiện hành tại ngày r (HĐ mới thay thế → phụ lục cũ hết hiệu lực theo)
-  function lsLive(x, byHd, r) { if (!x || !x._hd) return true; var c = currentContract(byHd[x['Mã NV']] || [], r); if (!c || c['Số hợp đồng'] !== x._hd) return false; var cd = dnum(c['Ngày chấm dứt']); return !(cd !== null && cd < r); }
+  /* 1.0.16: quyết định, lịch sử lương, phụ lục không có HĐ gốc hết áp dụng khi có HĐ hiệu lực SAU và HĐ đó ghi mức của khoản đang xét (F, mặc định mức lương).
+     Cùng ngày: quyết định áp dụng; riêng phụ lục không có HĐ gốc thì HĐ mới áp dụng. HĐ để trống khoản đó thì giữ mức cũ. */
+  function lsLive(x, byHd, r, F) { if (!x) return true; var c = effContract(byHd[x['Mã NV']] || [], r);
+    if (!x._hd) { var v = c ? c[F || 'Mức lương theo HĐ'] : '', a = c ? effNum(c) : null, b = dnum(x['Ngày hiệu lực']); if (!c || a === null || b === null || v === '' || v == null || (!F && !num(v)) || a > r) return true; return x._pl ? a < b : a <= b; }
+    if (!c || c['Số hợp đồng'] !== x._hd) return false; var cd = dnum(c['Ngày chấm dứt']); return !(cd !== null && cd < r); }
   // điều khoản của HĐ h sau các phụ lục có hiệu lực đến ngày r
   function termsAt(d, h, r) {
     if (!h) return h; var o = Object.assign({}, h), L = (plOf(d)[h['Số hợp đồng']] || []).filter(function (x) { var t = dnum(x['Ngày hiệu lực']); return t !== null && t <= r; }); o._pl = [];
@@ -4039,7 +4051,7 @@ var HRR = (function (HR) {
   }
 
   return { DEF: DEF, KINDS: KINDS, LV: LV, alerts: alerts, ccSummary: ccSummary, ccRange: ccRange, leaveRecalc: leaveRecalc, payrollCheck: payrollCheck,
-    contractsOf: contractsOf, lsOf: lsOf, plOf: plOf, plItems: plItems, plHas: plHas, lsLive: lsLive, termsAt: termsAt, currentContract: currentContract, contractState: contractState, nextSign: nextSign, salaryAt: salaryAt,
+    contractsOf: contractsOf, lsOf: lsOf, plOf: plOf, plItems: plItems, plHas: plHas, lsLive: lsLive, termsAt: termsAt, currentContract: currentContract, effContract: effContract, contractState: contractState, nextSign: nextSign, salaryAt: salaryAt,
     checkImport: checkImport, isProb: isProb, isFixed: isFixed, isIndef: isIndef, isCtv: isCtv, isPart: isPart, lastDayOf: lastDayOf, codes: codes, isSunday: isSunday, fmtMoney: fmtMoney };
 })(typeof HR !== 'undefined' ? HR : require('./core.js'));
 if (typeof module !== 'undefined') module.exports = HRR;
@@ -8668,7 +8680,7 @@ if (typeof module !== 'undefined') module.exports = XW;
     $('#hfT', m).addEventListener('change', function () { if (isNew) { $('#hfNo', m).value = nextHdNo(u, $('#hfT', m).value, $('#hfK', m)._get() || R); } autoEnd(); info(); if (!tpMan) tpDraw(); });
     $('#hfP', m).addEventListener('change', function () { var sp = $('#hfP', m), o = sp.options[sp.selectedIndex], u2 = o && o.getAttribute('data-u') ? unitById(o.getAttribute('data-u')) : u; m.close(); hdForm(u2 || u, sp.value, null); });
     $$('#hfH input, #hfE input', m).forEach(function (el) { el.addEventListener('blur', function () { if (el.closest('#hfH') && isNew) autoEnd(); info(); }); });
-    var dl = $('#hfDel', m); if (dl) dl.addEventListener('click', function () { confirmBox('Xóa hợp đồng ' + v['Số hợp đồng'] + '?', 'Chỉ xóa được HĐ lập trong phần mềm và chưa ghi ra Excel.', 'Xóa', function () { delRow(u, 'HD', v['Số hợp đồng'], 'Xóa HĐ vừa lập ' + v['Số hợp đồng']); m.close(); commitEdits(); }); });
+    var dl = $('#hfDel', m); if (dl) dl.addEventListener('click', function () { var plx = plOfHd(u, v['Số hợp đồng']).slice(); /* 1.0.16: xóa HĐ thì xóa luôn phụ lục của HĐ đó, không để phụ lục mồ côi */ confirmBox('Xóa hợp đồng ' + v['Số hợp đồng'] + '?', 'Chỉ xóa được HĐ lập trong phần mềm và chưa ghi ra Excel.' + (plx.length ? ' HĐ này có ' + plx.length + ' phụ lục (' + plx.map(function (z) { return z['Số phụ lục']; }).join(', ') + '), phụ lục cũng bị xóa theo.' : ''), 'Xóa', function () { plx.forEach(function (z) { plRemove(u, z['Số phụ lục']); }); delRow(u, 'HD', v['Số hợp đồng'], 'Xóa HĐ vừa lập ' + v['Số hợp đồng']); m.close(); commitEdits(); }); });
     $('#hfOk', m).addEventListener('click', function () {
       var p = curP(); function bad(k, t, s) { var el = $('#' + k, m); el.classList.add('bad'); toast(t, 'err', s || ''); return; }
       if (!p) return bad('hfP', 'Chưa chọn người lao động');
@@ -14022,8 +14034,8 @@ if (typeof module !== 'undefined') module.exports = XW;
     var d = u.data, r = HR.dnum(iso), byHd = HRR.contractsOf(d), byLs = HRR.lsOf(d), F = 'Lương hiệu suất mục tiêu', has = function (x) { return x && x[F] !== '' && x[F] != null; };
     var tv = (byHd[id] || []).filter(function (h) { return HRR.isProb(h['Loại hợp đồng']) && HR.dnum(h['Ngày hiệu lực']) <= r && (!h['Ngày hết hạn'] || HR.dnum(h['Ngày hết hạn']) >= r); })[0];
     if (tv) { var tp = (byLs[id] || []).filter(function (x) { var t = HR.dnum(x['Ngày hiệu lực']); return x._hd === tv['Số hợp đồng'] && t !== null && t <= r && has(x); }).pop(); return tp ? lgAmt(tp[F]) : has(tv) ? lgAmt(tv[F]) : 0; } // 1.0.6: phụ lục của HĐ thử việc
-    var ls = (byLs[id] || []).filter(function (x) { var t = HR.dnum(x['Ngày hiệu lực']); return t !== null && t <= r && has(x) && HRR.lsLive(x, byHd, r); }); if (ls.length) return lgAmt(ls[ls.length - 1][F]);
-    var c = HRR.currentContract(byHd[id], r); return has(c) ? lgAmt(c[F]) : 0;
+    var ls = (byLs[id] || []).filter(function (x) { var t = HR.dnum(x['Ngày hiệu lực']); return t !== null && t <= r && has(x) && HRR.lsLive(x, byHd, r, F); }); if (ls.length) return lgAmt(ls[ls.length - 1][F]);
+    var c = HRR.effContract(byHd[id], r); return has(c) ? lgAmt(c[F]) : 0;
   }
   function lgCap(it, L) { return it.capLaw ? +L[it.capLaw].v || 0 : +it.cap || 0; }
 
@@ -14043,7 +14055,7 @@ if (typeof module !== 'undefined') module.exports = XW;
     LG_LAWK.forEach(function (k) { L[k[0]] = lgAt(k[0], last); });
     var B = bcMonth(u, ym), p = B.ppl.filter(function (x) { return x.id === id; })[0]; if (!p) return null;
     var e = p.e || {}, E = lgEmpM(u, s, ym, id), hsDef = E.hs != null && E.hs !== '' ? +E.hs : lgHsAt(u, id, KYU && p.left && p.left < last ? p.left : last), lastE = KYU && p.left && p.left < last ? p.left : last, /* 1.0.14: nghỉ việc giữa kỳ lệch tháng – xét HĐ, mức lương đến ngày nghỉ (HĐ thường hết hạn cuối tháng, nằm giữa kỳ) */ rEnd = HR.dnum(lastE), byHd = HRR.contractsOf(u.data), byLs = HRR.lsOf(u.data);
-    var c = HRR.currentContract(byHd[id], rEnd), ctype = c ? String(c['Loại hợp đồng'] || '') : '', sal = HRR.salaryAt(id, rEnd, byHd, byLs);
+    var c = HRR.effContract(byHd[id], rEnd), ctype = c ? String(c['Loại hợp đồng'] || '') : '', sal = HRR.salaryAt(id, rEnd, byHd, byLs);
     var hdSal = sal ? +sal.amount || 0 : 0, cb = E.cb != null && E.cb !== '' ? +E.cb : hdSal, R = p.exc && p.exc.sch ? ccOf(u).ruleSx : ccOf(u).rule, si = p.sh ? shiftInfo(p.sh) : null, fullH = si ? si.full : 8;
     var hr = !!(p.exc && p.exc.hr), hrf = !!(p.exc && p.exc.hrf), sch = !!(p.exc && p.exc.sch), sxm = sch && !hrf, hrPt = hr && !hrf && !sch, ctv = !!(p.exc && p.exc.ctv) || HRR.isCtv(ctype), prob = HRR.isProb(ctype); // 11/11: hrf = toàn thời gian, lương theo giờ thực tế
     var hl = c ? lgIso(c['Ngày hiệu lực']) : '', het = c ? lgIso(c['Ngày hết hạn']) : '', term = !c ? 0 : HRR.isIndef(ctype) || !het ? 999 : hl ? (lgDays(hl, het) + 1) / 30.4 : 999;
@@ -15019,8 +15031,8 @@ if (typeof module !== 'undefined') module.exports = XW;
     return { iso: iso, left: left, lv: lv, cc: cc };
   }
   // 1 dòng cơ cấu (dự kiến đủ công) – 22:16: đơn vị trợ cấp theo ngày công đ/ngày | đ/tháng theo bảng cơ cấu tháng
-  function ccuSal(u, id, iso) { var d = u.data, byHd = HRR.contractsOf(d), byLs = HRR.lsOf(d), r = HR.dnum(iso), c = HRR.currentContract(byHd[id], r), sal = HRR.salaryAt(id, r, byHd, byLs), pcv = c && c['Phụ cấp chức vụ'] ? lgAmt(c['Phụ cấp chức vụ']) : 0, src = '';
-    (byLs[id] || []).forEach(function (x) { var dd = lgIso(x['Ngày hiệu lực']); if (dd && dd <= iso && x['Phụ cấp chức vụ'] !== '' && x['Phụ cấp chức vụ'] != null && HRR.lsLive(x, byHd, r)) { pcv = lgAmt(x['Phụ cấp chức vụ']); src = (x._pl ? 'Phụ lục ' : 'QĐ ') + (x['Số quyết định'] || '') + ' hiệu lực ' + HR.vnDate(dd); } });
+  function ccuSal(u, id, iso) { var d = u.data, byHd = HRR.contractsOf(d), byLs = HRR.lsOf(d), r = HR.dnum(iso), c = HRR.effContract(byHd[id], r), sal = HRR.salaryAt(id, r, byHd, byLs), pcv = c && c['Phụ cấp chức vụ'] ? lgAmt(c['Phụ cấp chức vụ']) : 0, src = '';
+    (byLs[id] || []).forEach(function (x) { var dd = lgIso(x['Ngày hiệu lực']); if (dd && dd <= iso && x['Phụ cấp chức vụ'] !== '' && x['Phụ cấp chức vụ'] != null && HRR.lsLive(x, byHd, r, 'Phụ cấp chức vụ')) { pcv = lgAmt(x['Phụ cấp chức vụ']); src = (x._pl ? 'Phụ lục ' : 'QĐ ') + (x['Số quyết định'] || '') + ' hiệu lực ' + HR.vnDate(dd); } });
     var ls = (byLs[id] || []).filter(function (x) { var dd = lgIso(x['Ngày hiệu lực']); return dd && dd <= iso && HRR.lsLive(x, byHd, r); }).sort(function (a, b) { return lgIso(a['Ngày hiệu lực']) < lgIso(b['Ngày hiệu lực']) ? -1 : 1; }).pop();
     return { c: c, sal: sal ? sal.amount : null, salSrc: ls ? (ls['Số quyết định'] ? (ls._pl ? 'Phụ lục ' : 'QĐ ') + ls['Số quyết định'] : 'Quyết định lương') + ' hiệu lực ' + HR.vnDate(lgIso(ls['Ngày hiệu lực'])) : c ? 'HĐ ' + (c['Số hợp đồng'] || '') + ' hiệu lực ' + HR.vnDate(lgIso(c['Ngày hiệu lực'])) : '', pcv: pcv, pcSrc: src || (c ? 'HĐ ' + (c['Số hợp đồng'] || '') : ''), hs: lgHsAt(u, id, iso) };
   }
@@ -24632,8 +24644,26 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     if (!mx) mx = (u.data.PL || []).filter(function (x) { return x['Số hợp đồng'] === no; }).length;
     var n = mx + 1, k; do { k = pre + p2(n++); } while (plIndex(u)[k]); return k;
   }
+  // 1.0.16: phụ lục không có HĐ gốc trong phần mềm – HĐ nào của người này đã thay thế (không tính lương theo phụ lục nữa)
+  function plThay(u, x, r) { var by = HRR.contractsOf(u.data), c = HRR.effContract(by[x['Mã NV']] || [], r), a = c ? HR.dnum(c['Ngày hiệu lực'] || c['Ngày ký']) : null; if (!c || a === null || a > r) return null; return HRR.lsLive({ _pl: 1, _hd: '', 'Mã NV': x['Mã NV'], 'Ngày hiệu lực': x['Ngày hiệu lực'] }, by, r) ? null : c; }
+  function plRemove(u, no) { delRow(u, 'PL', no, 'Xóa phụ lục ' + no); u.dc = (u.dc || []).filter(function (z) { return z.pl !== no; }); if (u.hdDoc) delete u.hdDoc[no]; }
+  // hộp xử lý phụ lục không có HĐ gốc: gắn vào HĐ của người đó hoặc xóa
+  function plLe(u, x) {
+    var no = x['Số phụ lục'], r = HR.dnum(refDate()), L = (HRR.contractsOf(u.data)[x['Mã NV']] || []).slice().reverse(), n = khoCount(u, x['Mã NV'], 'hd', no), hop = L.filter(function (h) { var a = HR.dnum(h['Ngày hiệu lực']), t = HR.dnum(h['Ngày hết hạn']), z = HR.dnum(x['Ngày hiệu lực']); return a !== null && a <= z && (t === null || t >= z); }).pop(); // HĐ đang có hiệu lực vào ngày của phụ lục
+    var m = modal('Phụ lục ' + no + ' chưa gắn với hợp đồng', (x['Họ và tên'] || '') + ' · ' + x['Mã NV'], '<div class="notice warn">' + ic('info') + '<div>' + (x['Số hợp đồng'] ? 'Hợp đồng gốc số <b>' + esc(x['Số hợp đồng']) + '</b> không có trong phần mềm.' : 'Phụ lục này lập khi chưa có hợp đồng trong phần mềm.') + ' Nội dung: ' + esc(plSum(x)) + ', hiệu lực ' + vn(x['Ngày hiệu lực']) + '.</div></div>' +
+      (L.length ? '<div class="field" style="margin-top:12px"><label for="plgH">Gắn vào hợp đồng</label><select class="input" id="plgH">' + L.map(function (h) { return '<option value="' + esc(h['Số hợp đồng']) + '"' + (h === hop ? ' selected' : '') + '>' + esc(h['Số hợp đồng'] + ' · ' + h['Loại hợp đồng'] + ' · từ ' + vn(h['Ngày hiệu lực']) + (h['Ngày hết hạn'] ? ' đến ' + vn(h['Ngày hết hạn']) : '') + ' · ' + HRR.contractState(h, r)) + '</option>'; }).join('') + '</select><small class="faint">Chỉ gắn khi phụ lục thật sự sửa đổi hợp đồng đó. Đã ký hợp đồng mới thay cho phụ lục thì xóa phụ lục.</small></div>' : '<p class="muted" style="margin:12px 0 0">Người này chưa có hợp đồng nào trong phần mềm. Phụ lục vẫn áp dụng từ ngày hiệu lực; nhập hợp đồng lên sau thì gắn lại ở đây.</p>') +
+      '<div class="link-row nv-foot"><span><button class="btn btn-danger-ghost" id="plgDel">Xóa phụ lục</button></span><span class="link-row" style="margin:0"><button class="btn" data-close>Hủy</button>' + (L.length ? '<button class="btn btn-primary" id="plgOk">Gắn vào hợp đồng</button>' : '') + '</span></div>', true);
+    $('#plgDel', m).addEventListener('click', function () { confirmBox('Xóa phụ lục ' + no + '?', 'Mức lương, phụ cấp theo phụ lục này không còn áp dụng, phần mềm tính theo hợp đồng, quyết định còn lại.' + (n ? ' File bản ký trong Kho vẫn giữ.' : ''), 'Xóa', function () { plRemove(u, no); m.close(); commitEdits(); toast('Đã xóa phụ lục ' + no, 'ok'); }); });
+    var ok = $('#plgOk', m); if (ok) ok.addEventListener('click', function () {
+      var hd = $('#plgH', m).value, h = hdIndex(u)[hd]; if (!h) return;
+      if (h['Ngày hiệu lực'] && HR.dnum(x['Ngày hiệu lực']) < HR.dnum(h['Ngày hiệu lực'])) { toast('Phụ lục có hiệu lực trước hợp đồng này', 'err', 'Hợp đồng ' + hd + ' hiệu lực từ ' + vn(h['Ngày hiệu lực']) + '. Chọn hợp đồng khác, hoặc xóa phụ lục.'); return; }
+      editRow(u, 'PL', no, Object.assign({}, x, { 'Số hợp đồng': hd, 'Ghi chú': '' }), 'Gắn phụ lục ' + no + ' vào HĐ ' + hd); m.close(); commitEdits(); toast('Đã gắn phụ lục vào HĐ ' + hd, 'ok');
+    });
+  }
+  ACTS['pl-le-del'] = function (a, k) { var u = unitById(a.getAttribute('data-u')), x = plIndex(u)[k]; if (x) confirmBox('Xóa phụ lục ' + k + '?', 'Mức lương, phụ cấp theo phụ lục này không còn áp dụng, phần mềm tính theo hợp đồng, quyết định còn lại.', 'Xóa', function () { plRemove(u, k); commitEdits(); toast('Đã xóa phụ lục ' + k, 'ok'); }); };
   function plHdSt(u, x, r) {
     var h = hdIndex(u)[x['Số hợp đồng']], a = HR.dnum(x['Ngày hiệu lực']);
+    if (!h && plThay(u, x, r)) return 'Đã có HĐ mới thay thế'; // 1.0.16
     if (!h) return x['Ghi chú'] && /chưa có HĐ/.test(x['Ghi chú']) ? 'HĐ chưa nhập vào phần mềm' : 'Không thấy HĐ gốc'; if (a !== null && a > r) return 'Chưa hiệu lực';
     var st = HRR.contractState(h, r); return st === 'Đã chấm dứt' || st === 'Đã hết hạn' ? 'Hết hiệu lực theo HĐ' : 'Đang hiệu lực';
   }
@@ -24649,7 +24679,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     return '<h3 class="sec-h">Phụ lục hợp đồng</h3><div class="card card-pad pl-so"><div class="card-head"><div><h3>' + rows.length + ' phụ lục</h3><p>Mỗi phụ lục gắn với 1 hợp đồng · từ ngày hiệu lực, lương, phụ cấp, chức danh theo phụ lục tự dùng ở Cơ cấu nhân sự, Bảng lương, BHXH, hồ sơ (Điều 22 BLLĐ)</p></div><span class="link-row" style="margin:0"><button class="btn btn-sm" data-act="pl-imp">' + ic('up', 14) + 'Nhập phụ lục đã ký</button><button class="btn btn-sm btn-primary" data-act="pl-new">+ Lập phụ lục</button></span></div>' +
       (rows.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="l">Số phụ lục</th><th class="l">Người lao động</th><th class="l">Hợp đồng gốc</th><th>Ngày ký</th><th>Hiệu lực</th><th class="l">Nội dung sửa đổi</th><th>Tình trạng</th><th>Bản ký</th><th></th></tr></thead><tbody>' + rows.map(function (z) {
         var x = z.x, u = z.u, k = esc(x['Số phụ lục']), n = khoCount(u, x['Mã NV'], 'hd', x['Số phụ lục']);
-        return '<tr><td class="l"><button class="lnk mono" data-act="plhd-view" data-u="' + u.id + '" data-id="' + k + '">' + k + '</button>' + (x['Nguồn'] === HD_SRC_KY ? ' <em class="op-kiem">nhập từ bản ký</em>' : '') + '</td><td class="l">' + personLink(u, x['Mã NV'], x['Họ và tên'] || x['Mã NV']) + (isMulti() ? '<small class="cell-sub">' + esc(shortUnit(u.name)) + '</small>' : '') + '</td><td class="l">' + (hdIndex(u)[x['Số hợp đồng']] ? '<button class="lnk mono" data-act="hd-view" data-u="' + u.id + '" data-k="' + esc(x['Số hợp đồng']) + '">' + esc(x['Số hợp đồng']) + '</button>' : '<span class="mono">' + esc(x['Số hợp đồng'] || '—') + '</span><small class="cell-sub">chưa có HĐ trong phần mềm</small>') + '</td><td>' + vn(x['Ngày ký']) + '</td><td>' + vn(x['Ngày hiệu lực']) + '</td><td class="l pl-sum">' + esc(plSum(x)) + '</td><td>' + plTag(plHdSt(u, x, r)) + '</td><td><button type="button" class="kho-btn' + (n ? '' : ' empty') + '" data-act="kho" data-k="hd" data-u="' + u.id + '" data-id="' + esc(x['Mã NV']) + '" data-ref="' + k + '">' + ic('folder', 15) + (n ? n + ' file' : 'Chưa có') + '</button></td><td><span class="hd-acts">' + (x['Nguồn'] === HD_SRC_KY ? '' : '<button class="btn btn-sm" data-act="pl-doc" data-u="' + u.id + '" data-id="' + k + '">Văn bản</button>') + '<button class="btn btn-sm" data-act="pl-edit" data-u="' + u.id + '" data-id="' + k + '">Sửa</button></span></td></tr>';
+        return '<tr><td class="l"><button class="lnk mono" data-act="plhd-view" data-u="' + u.id + '" data-id="' + k + '">' + k + '</button>' + (x['Nguồn'] === HD_SRC_KY ? ' <em class="op-kiem">nhập từ bản ký</em>' : '') + '</td><td class="l">' + personLink(u, x['Mã NV'], x['Họ và tên'] || x['Mã NV']) + (isMulti() ? '<small class="cell-sub">' + esc(shortUnit(u.name)) + '</small>' : '') + '</td><td class="l">' + (hdIndex(u)[x['Số hợp đồng']] ? '<button class="lnk mono" data-act="hd-view" data-u="' + u.id + '" data-k="' + esc(x['Số hợp đồng']) + '">' + esc(x['Số hợp đồng']) + '</button>' : '<span class="mono">' + esc(x['Số hợp đồng'] || '—') + '</span><small class="cell-sub">chưa có HĐ trong phần mềm</small>') + '</td><td>' + vn(x['Ngày ký']) + '</td><td>' + vn(x['Ngày hiệu lực']) + '</td><td class="l pl-sum">' + esc(plSum(x)) + '</td><td>' + plTag(plHdSt(u, x, r)) + '</td><td><button type="button" class="kho-btn' + (n ? '' : ' empty') + '" data-act="kho" data-k="hd" data-u="' + u.id + '" data-id="' + esc(x['Mã NV']) + '" data-ref="' + k + '">' + ic('folder', 15) + (n ? n + ' file' : 'Chưa có') + '</button></td><td><span class="hd-acts">' + (x['Nguồn'] === HD_SRC_KY ? '' : '<button class="btn btn-sm" data-act="pl-doc" data-u="' + u.id + '" data-id="' + k + '">Văn bản</button>') + '<button class="btn btn-sm" data-act="pl-edit" data-u="' + u.id + '" data-id="' + k + '">Sửa</button>' + (hdIndex(u)[x['Số hợp đồng']] ? '' : '<button class="btn btn-sm btn-danger-ghost" data-act="pl-le-del" data-u="' + u.id + '" data-id="' + k + '">Xóa</button>') + '</span></td></tr>';
       }).join('') + '</tbody></table></div>' : '<p class="muted" style="margin:0">Chưa có phụ lục. Tăng lương, đổi chức danh, thêm phụ cấp… cho người đang có hợp đồng: bấm <b>+ Lập phụ lục</b> (hoặc nút <b>+ Phụ lục</b> ở từng dòng Sổ hợp đồng).</p>') + '</div>';
   }
 
@@ -24658,7 +24688,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     var d = u.data, id = h['Mã NV'], e = nvIndex(u)[id] || {}, r0 = Math.max(HR.dnum(iso) - 1, HR.dnum(h['Ngày hiệu lực']) || 0);
     var dd = { PL: (d.PL || []).filter(function (x) { return x['Số phụ lục'] !== exceptNo; }) }, T = HRR.termsAt(dd, h, r0);
     var byHd = HRR.contractsOf(d), byLs = HRR.lsOf(Object.assign({}, d, dd)), sal = HRR.salaryAt(id, r0, byHd, byLs), pccv = +T['Phụ cấp chức vụ'] || 0, lhs = +T['Lương hiệu suất mục tiêu'] || 0;
-    (byLs[id] || []).forEach(function (x) { var t = HR.dnum(x['Ngày hiệu lực']); if (t !== null && t <= r0 && HRR.lsLive(x, byHd, r0)) { if (x['Phụ cấp chức vụ'] !== '' && x['Phụ cấp chức vụ'] != null) pccv = +x['Phụ cấp chức vụ'] || 0; if (x['Lương hiệu suất mục tiêu'] !== '' && x['Lương hiệu suất mục tiêu'] != null) lhs = +x['Lương hiệu suất mục tiêu'] || 0; } });
+    (byLs[id] || []).forEach(function (x) { var t = HR.dnum(x['Ngày hiệu lực']); if (t !== null && t <= r0) { if (x['Phụ cấp chức vụ'] !== '' && x['Phụ cấp chức vụ'] != null && HRR.lsLive(x, byHd, r0, 'Phụ cấp chức vụ')) pccv = +x['Phụ cấp chức vụ'] || 0; if (x['Lương hiệu suất mục tiêu'] !== '' && x['Lương hiệu suất mục tiêu'] != null && HRR.lsLive(x, byHd, r0, 'Lương hiệu suất mục tiêu')) lhs = +x['Lương hiệu suất mục tiêu'] || 0; } });
     var V = tplVals(u, h);
     return { luong: sal ? +sal.amount || 0 : +T['Mức lương theo HĐ'] || 0, pccv: pccv, lhs: lhs, pck: T['Phụ cấp khác'] || '', pckJs: T['Phụ cấp khác chi tiết'] || '',
       cd: T['Chức danh'] || cdAt(u, e, iso) || e['Chức danh công việc'] || '', pb: T['Phòng ban'] || deptAt(u, e, iso) || e['Phòng ban'] || '', dd: T['Địa điểm làm việc'] || V.dia_diem_lam_viec || '', tg: T['Thời giờ làm việc'] || V.gio_lam_viec || '' };
@@ -24735,7 +24765,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     if (!u) { toast('Chưa có dữ liệu công ty', 'err'); return; }
     plForm(u, no, null, pre);
   };
-  ACTS['pl-edit'] = function (a, k) { var u = unitById(a.getAttribute('data-u')), x = plIndex(u)[k]; if (!x) return; if (!hdIndex(u)[x['Số hợp đồng']]) { toast('Phụ lục chưa gắn với HĐ trong phần mềm', 'err', 'Nhập / tải HĐ ' + (x['Số hợp đồng'] || 'đã ký') + ' lên ở Hợp đồng (đúng số HĐ) rồi sửa phụ lục.'); return; } plForm(u, x['Số hợp đồng'], x); };
+  ACTS['pl-edit'] = function (a, k) { var u = unitById(a.getAttribute('data-u')), x = plIndex(u)[k]; if (!x) return; if (!hdIndex(u)[x['Số hợp đồng']]) { plLe(u, x); return; } plForm(u, x['Số hợp đồng'], x); };
   function plForm(u, no, x, pre, att) {
     var isNew = !x, R = refDate(), r = HR.dnum(R), h = no ? hdIndex(u)[no] : null;
     pre = pre || {};
@@ -25030,7 +25060,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     return String(mx + 1).padStart(2, '0') + '/' + y + '/' + (suf || 'QĐ');
   }
   // giá trị đang áp dụng trước ngày hiệu lực
-  function qdPccvAt(u, id, iso) { var r = HR.dnum(iso), v = '', h = HRR.currentContract(HRR.contractsOf(u.data)[id] || [], r); if (h && h['Phụ cấp chức vụ'] !== '' && h['Phụ cấp chức vụ'] != null) v = qdNum(h['Phụ cấp chức vụ']); (HRR.lsOf(u.data)[id] || []).forEach(function (x) { var t = HR.dnum(x['Ngày hiệu lực']); if (t !== null && t <= r && x['Phụ cấp chức vụ'] !== '' && x['Phụ cấp chức vụ'] != null) v = qdNum(x['Phụ cấp chức vụ']); }); return v; }
+  function qdPccvAt(u, id, iso) { var r = HR.dnum(iso), v = '', by = HRR.contractsOf(u.data), h = HRR.effContract(by[id] || [], r); if (h && h['Phụ cấp chức vụ'] !== '' && h['Phụ cấp chức vụ'] != null) v = qdNum(h['Phụ cấp chức vụ']); (HRR.lsOf(u.data)[id] || []).forEach(function (x) { var t = HR.dnum(x['Ngày hiệu lực']); if (t !== null && t <= r && x['Phụ cấp chức vụ'] !== '' && x['Phụ cấp chức vụ'] != null && HRR.lsLive(x, by, r, 'Phụ cấp chức vụ')) v = qdNum(x['Phụ cấp chức vụ']); }); return v; }
   function qdCur(u, e, iso) {
     var id = e['Mã NV'], pv = dcPrev(iso || HR.isoToday()), r = HR.dnum(pv), sal = HRR.salaryAt(id, r, HRR.contractsOf(u.data), HRR.lsOf(u.data));
     return { pb: deptAt(u, e, pv) || e['Phòng ban'] || '', cd: cdAt(u, e, pv) || e['Chức danh công việc'] || '', cv: e['Chức vụ'] || '', luong: sal ? sal.amount : '', pccv: qdPccvAt(u, id, pv) };
@@ -25272,9 +25302,9 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
   // lương cơ bản (mức lương theo HĐ / quyết định / phụ lục, hoặc nhập tay ở Cơ cấu nhân sự) + trợ cấp cố định đóng BH tại ngày iso
   function dcSal(u, id, iso) {
     var s = lgOf(u), ym = iso.slice(0, 7), E = lgEmpM(u, s, ym, id), r = HR.dnum(iso), byHd = HRR.contractsOf(u.data), byLs = HRR.lsOf(u.data);
-    var sal = HRR.salaryAt(id, r, byHd, byLs), c = HRR.currentContract(byHd[id], r), ov = E.cb != null && E.cb !== '', cb = ov ? +E.cb : sal ? +sal.amount || 0 : 0;
+    var sal = HRR.salaryAt(id, r, byHd, byLs), c = HRR.effContract(byHd[id], r), ov = E.cb != null && E.cb !== '', cb = ov ? +E.cb : sal ? +sal.amount || 0 : 0;
     var pcv = c && c['Phụ cấp chức vụ'] ? lgAmt(c['Phụ cấp chức vụ']) : 0;
-    (byLs[id] || []).forEach(function (x) { var d = lgIso(x['Ngày hiệu lực']); if (d && d <= iso && x['Phụ cấp chức vụ'] !== '' && x['Phụ cấp chức vụ'] != null) pcv = lgAmt(x['Phụ cấp chức vụ']); });
+    (byLs[id] || []).forEach(function (x) { var d = lgIso(x['Ngày hiệu lực']); if (d && d <= iso && x['Phụ cấp chức vụ'] !== '' && x['Phụ cấp chức vụ'] != null && HRR.lsLive(x, byHd, r, 'Phụ cấp chức vụ')) pcv = lgAmt(x['Phụ cấp chức vụ']); });
     var cd = 0; (s.items || []).filter(function (it) { return it.cat === 'cd'; }).forEach(function (it) { cd += +lgEmpAmt(E, it, it.src === 'hd' ? pcv : +it.amt || 0) || 0; });
     var unitH = +E.hourly || (+E.hrsHD ? cb / +E.hrsHD : 0);
     var bhr = E.bhr != null && E.bhr !== '' ? +E.bhr : null; // 1.0.9: lương đóng BHXH khai riêng ở Cơ cấu nhân sự
@@ -25284,7 +25314,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
   function dcIn(u, id, iso) {
     var e = dcEmp(u, id); if (!e['Mã NV'] || !HR.isActive(e, iso)) return null;
     var hu = typeof lgHuu === 'function' ? lgHuu(e, iso) : ''; if (hu === 'huu' || hu === 'tc') return null; // 1.0.12: đang hưởng lương hưu / trợ cấp BHXH hằng tháng – không thuộc diện đóng, không báo tăng
-    var r = HR.dnum(iso), c = HRR.currentContract(HRR.contractsOf(u.data)[id], r); if (!c) return null;
+    var r = HR.dnum(iso), c = HRR.effContract(HRR.contractsOf(u.data)[id], r); if (!c) return null;
     var t = String(c['Loại hợp đồng'] || ''); if (HRR.isCtv(t) || HRR.isProb(t) || /cộng tác viên/i.test(dcLd(e))) return null;
     if (HRR.contractState(c, r) !== 'Đang hiệu lực') return null;
     var hl = HR.dnum(c['Ngày hiệu lực']), het = HR.dnum(c['Ngày hết hạn']); if (hl !== null && het !== null && het - hl < 28) return null; // HĐ dưới 1 tháng: không thuộc diện đóng bắt buộc
@@ -25313,7 +25343,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     var byHd = HRR.contractsOf(u.data);
     (u.data.NV || []).forEach(function (e) {
       var id = e['Mã NV']; if (!id || !HR.isActive(e, moc)) return;
-      var c = HRR.currentContract(byHd[id], HR.dnum(moc)), t = c ? String(c['Loại hợp đồng'] || '') : '';
+      var c = HRR.effContract(byHd[id], HR.dnum(moc)), t = c ? String(c['Loại hợp đồng'] || '') : '';
       if (HRR.isCtv(t) || /cộng tác viên/i.test(dcLd(e))) { skip.ctv++; return; }
       if (HRR.isProb(t)) { skip.tv++; return; }
       var A = dcSal(u, id, pre), B = dcSal(u, id, moc), part = /bán thời gian/i.test(dcLd(e)), st, need = 0;
@@ -25407,7 +25437,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
       var done = [], skip = [], cc = [], ccSkip = [], noHdDone = [], mx = 0, r0 = HR.dnum(E), ymE = E.slice(0, 7);
       (u.data.PL || []).forEach(function (z) { mx = Math.max(mx, +z['STT'] || 0); });
       picked.forEach(function (r) {
-        var h = HRR.currentContract(HRR.contractsOf(u.data)[r.id], r0), nw = dcNew(f, r);
+        var h = HRR.effContract(HRR.contractsOf(u.data)[r.id], r0), nw = dcNew(f, r);
         if (h) { var st = HRR.contractState(h, r0); if (st === 'Đã hết hạn' || st === 'Đã chấm dứt') { skip.push(r.name + ' (HĐ ' + h['Số hợp đồng'] + ' ' + st.toLowerCase() + ' trước ngày hiệu lực – cần ký HĐ mới)'); return; } }
         // 03/12 15:43 (anh): chưa có HĐ trong phần mềm vẫn lập phụ lục – ghi số HĐ đã ký nếu có, tải HĐ lên sau thì phụ lục tự gắn theo số HĐ
         var hdNo = h ? h['Số hợp đồng'] : (hdIn[r.id] || ''), old = dcSal(u, r.id, E), oldCb = old.sal ? +old.sal.amount || 0 : r.B.cb, no = plNextNo(u, hdNo || r.id);
@@ -25817,7 +25847,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
   }
 
   /* ---------- 1. Danh sách nhân sự ---------- */
-  function bxStaffAt(u, iso) { var mat = HR.maternitySet(u.data, iso), byHd = HRR.contractsOf(u.data), byLs = HRR.lsOf(u.data), r = HR.dnum(iso); return (u.data.NV || []).filter(function (e) { var s = HR.staffState(e, iso, mat); return e['Mã NV'] && (s === 'working' || s === 'maternity'); }).map(function (e) { var id = e['Mã NV'], c = HRR.currentContract(byHd[id] || [], r), sl = HRR.salaryAt(id, r, byHd, byLs); return { u: u, e: e, id: id, st: HR.staffState(e, iso, mat), c: c, sal: sl ? sl.amount : null, pb: deptAt(u, e, iso) || e['Phòng ban'] || '', cd: cdAt(u, e, iso) || e['Chức danh công việc'] || '', iso: iso }; }); }
+  function bxStaffAt(u, iso) { var mat = HR.maternitySet(u.data, iso), byHd = HRR.contractsOf(u.data), byLs = HRR.lsOf(u.data), r = HR.dnum(iso); return (u.data.NV || []).filter(function (e) { var s = HR.staffState(e, iso, mat); return e['Mã NV'] && (s === 'working' || s === 'maternity'); }).map(function (e) { var id = e['Mã NV'], c = HRR.effContract(byHd[id] || [], r), sl = HRR.salaryAt(id, r, byHd, byLs); return { u: u, e: e, id: id, st: HR.staffState(e, iso, mat), c: c, sal: sl ? sl.amount : null, pb: deptAt(u, e, iso) || e['Phòng ban'] || '', cd: cdAt(u, e, iso) || e['Chức danh công việc'] || '', iso: iso }; }); }
   function bxStaffCols(withMove) {
     return bxU().concat([{ t: 'Mã NV', f: function (x) { return x.id; } }, { t: 'Họ và tên', f: function (x) { return x.e['Họ và tên']; } }, { t: 'Giới tính', f: function (x) { return x.e['Giới tính']; } }, { t: 'Ngày sinh', f: function (x) { return x.e['Ngày sinh']; } },
       { t: 'Phòng ban', f: function (x) { return x.pb; } }, { t: 'Chức vụ', f: function (x) { return x.e['Chức vụ']; } }, { t: 'Chức danh', f: function (x) { return x.cd; } }, { t: 'Loại lao động', f: function (x) { return x.e['Loại lao động'] || 'Toàn thời gian'; } }, { t: 'Ngày vào làm', f: function (x) { return x.e['Ngày vào làm']; } },
@@ -26533,7 +26563,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     var ppl = (d.NV || []).filter(function (e) { if (!e['Mã NV']) return false; var j = String(e['Ngày vào làm'] || '').slice(0, 10), l = String(e['Ngày nghỉ việc'] || '').slice(0, 10); if (j && j > den) return false; if (l && l < tu) return false; return X.ctv || bnLd(e) !== 'Cộng tác viên'; })
       .sort(function (a, b) { return cmp(bnDept(u, a, den), bnDept(u, b, den)) || cmp(a['Họ và tên'], b['Họ và tên']); });
     ppl.forEach(function (e, i) {
-      var id = e['Mã NV'], l = String(e['Ngày nghỉ việc'] || '').slice(0, 10), at = l && l <= den ? l : den, ra = HR.dnum(at), hds = byHd[id] || [], cur = HRR.currentContract(hds, ra), T = cur ? HRR.termsAt(d, cur, ra) : null, sal = HRR.salaryAt(id, ra, byHd, byLs), c = cc[id] || null;
+      var id = e['Mã NV'], l = String(e['Ngày nghỉ việc'] || '').slice(0, 10), at = l && l <= den ? l : den, ra = HR.dnum(at), hds = byHd[id] || [], cur = HRR.effContract(hds, ra), T = cur ? HRR.termsAt(d, cur, ra) : null, sal = HRR.salaryAt(id, ra, byHd, byLs), c = cc[id] || null;
       var vt = bnVtGuess(u, e, at), row = []; row[0] = i + 1; row[1] = e['Họ và tên'] || id; row[2] = e['Số sổ BHXH'] || ''; row[3] = bnVn(String(e['Ngày sinh'] || '').slice(0, 10)); row[4] = e['Giới tính'] || ''; row[5] = e['Số CCCD/Mã số thuế'] || '';
       row[6] = [e['Chức vụ'], bnCd(u, e, at) !== e['Chức vụ'] ? bnCd(u, e, at) : '', bnDept(u, e, at)].filter(Boolean).join(', ');
       BN_VT.forEach(function (v, k) { row[7 + k] = vt.v === v[0] ? 'x' : ''; }); if (vt.g) flag[i + ':vt'] = 1;
@@ -27326,7 +27356,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
       var left = nghi && nghi <= den;
       if (scope === 'dang' && left) return;
       if (scope === 'nam' && left && nghi < y0) return;
-      var L = byHd[id] || [], c = HRR.currentContract(L, r) || L.filter(function (h) { return (h['Ngày hiệu lực'] || h['Ngày ký'] || '') <= den; }).slice(-1)[0] || null;
+      var L = byHd[id] || [], c = HRR.effContract(L, r) || L.filter(function (h) { return (h['Ngày hiệu lực'] || h['Ngày ký'] || '') <= den; }).slice(-1)[0] || null;
       var sal = HRR.salaryAt(id, r, byHd, byLs), bh = typeof dcIn === 'function' ? dcIn(u, id, left ? nghi : den) : null;
       var tang = (byLs[id] || []).filter(function (x) { var d = lgIso(x['Ngày hiệu lực']); return x['Lương cũ'] && d && d <= den && lgAmt(x['Lương cũ']) !== lgAmt(x['Lương mới']); }).map(function (x) { return HR.vnDate(lgIso(x['Ngày hiệu lực'])) + ': ' + money(x['Lương cũ']) + ' → ' + money(x['Lương mới']) + (x['Lý do'] ? ' (' + x['Lý do'] + ')' : ''); });
       var Y = Yr[id] || {}, dept = deptAt(u, e, left ? nghi : den) || e['Phòng ban'] || '', vt = e['Chức danh công việc'] || e['Chức vụ'] || '';
@@ -27514,7 +27544,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
       if (vao && vao > den) return;
       if (scope === 'dang' && left) return;
       if (left && nghi < y0) return; // sổ theo năm: người đã nghỉ trước năm không ghi vào sổ năm đó
-      var c = HRR.currentContract(L, r) || L.filter(function (h) { return (lgIso(h['Ngày hiệu lực']) || lgIso(h['Ngày ký'])) <= den; }).slice(-1)[0] || null;
+      var c = HRR.effContract(L, r) || L.filter(function (h) { return (lgIso(h['Ngày hiệu lực']) || lgIso(h['Ngày ký'])) <= den; }).slice(-1)[0] || null;
       var loai = sqcLoai(u, e), X = CC.nv[id] || {}, B = BH[id] || {}, ns = lgIso(e['Ngày sinh']) || String(e['Ngày sinh'] || '').slice(0, 10);
       var td = [e['Trình độ'], e['Chuyên ngành']].filter(Boolean).join(' – ');
       var ghi = [X.ghi || '', left ? 'Nghỉ việc từ ' + HR.vnDate(nghi) : ''].filter(Boolean).join('; ');
@@ -27732,7 +27762,7 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     opt = opt || {}; var d = u.data, mat = HR.maternitySet(d, iso), r = HR.dnum(iso), byHd = HRR.contractsOf(d), out = [];
     (d.NV || []).forEach(function (e) {
       if (!e['Mã NV'] || !HR.isActive(e, iso, mat)) return;
-      var id = e['Mã NV'], c = HRR.currentContract(byHd[id] || [], r); if (c && HRR.contractState(c, r) !== 'Đang hiệu lực') c = null;
+      var id = e['Mã NV'], c = HRR.effContract(byHd[id] || [], r); if (c && HRR.contractState(c, r) !== 'Đang hiệu lực') c = null;
       if (!opt.ctv && clIsCtv(e, c)) return;
       var vao = String(e['Ngày vào làm'] || '').slice(0, 10), tn = /^\d{4}-\d{2}-\d{2}$/.test(vao) ? (r - HR.dnum(vao)) / 365.25 : null;
       var bh = false; try { bh = typeof dcIn === 'function' ? !!dcIn(u, id, iso) : false; } catch (er) { bh = false; }
