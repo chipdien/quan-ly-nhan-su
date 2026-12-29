@@ -28,7 +28,11 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
     '.ext-kfp-sticky{position:sticky;bottom:0;z-index:15;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:16px;background:var(--mcard,#fff);border:1px solid var(--mline,rgba(0,0,0,.1));box-shadow:0 -4px 18px rgba(15,23,42,.1)}',
     '.ext-kfp-mnav{display:inline-flex;align-items:center;gap:4px;background:var(--mcard,#fff);border:1px solid var(--mline,#cbd5e1);border-radius:999px;padding:3px 6px;font-size:12.5px;font-weight:700}',
     '.ext-kfp-mnav button{border:0;background:none;color:inherit;cursor:pointer;padding:2px 6px;font:700 14px inherit}',
-    '.ext-kfp-prev-box{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;border-radius:11px;background:rgba(47,125,79,.1);color:var(--m,#2F7D4F);font-size:13px;margin-bottom:10px}'
+    '.ext-kfp-prev-box{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;border-radius:11px;background:rgba(47,125,79,.1);color:var(--m,#2F7D4F);font-size:13px;margin-bottom:10px}',
+    '.ext-kfp-mota{font-size:13px;line-height:1.5;opacity:.88;margin-bottom:10px}',
+    '.ext-kfp-mota p{margin:4px 0}',
+    '.ext-kfp-mota ul,.ext-kfp-mota ol{padding-left:18px;margin:4px 0}',
+    '.ext-kfp-mota img{max-width:100%;border-radius:8px;margin:6px 0;display:block}'
   ].join('\n');
   document.head.appendChild(style);
 
@@ -50,6 +54,49 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function sanitizeRichHtmlEs5(raw) {
+    var s = String(raw || '').trim();
+    if (!s) return '';
+    var out = s
+      .replace(/<(script|style|iframe|object|embed|svg|math)[^>]*>[\s\S]*?<\/\1>/gi, '')
+      .replace(/<(script|style|iframe|object|embed|svg|math)[^>]*\/?>/gi, '');
+    var allowed = { p: 1, br: 1, b: 1, strong: 1, i: 1, em: 1, u: 1, s: 1, strike: 1, ul: 1, ol: 1, li: 1, h3: 1, h4: 1, blockquote: 1, span: 1, div: 1, font: 1, a: 1, img: 1 };
+    return out.replace(/<(\/?)([a-zA-Z0-9]+)([^>]*)>/g, function (full, slash, tagRaw, attrsRaw) {
+      var tag = tagRaw.toLowerCase();
+      if (!allowed[tag]) return '';
+      if (slash) return '</' + tag + '>';
+      if (tag === 'br') return '<br>';
+      if (tag === 'img') {
+        var srcM = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrsRaw);
+        var src = srcM ? String(srcM[1] || srcM[2] || srcM[3] || '').trim() : '';
+        if (!/^(\/api\/ext\/kpi\/form\/file\?key=|https?:\/\/)/i.test(src)) return '';
+        return '<img src="' + esc(src) + '" style="max-width:100%;border-radius:8px;margin:6px 0;display:block">';
+      }
+      if (tag === 'a') {
+        var hrefM = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrsRaw);
+        var href = hrefM ? String(hrefM[1] || hrefM[2] || hrefM[3] || '').trim() : '';
+        if (!/^(\/|https?:\/\/)/i.test(href)) return '<a>';
+        return '<a href="' + esc(href) + '" target="_blank" rel="noopener">';
+      }
+      var styleM = /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrsRaw);
+      var colorM = tag === 'font' ? /\bcolor\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrsRaw) : null;
+      var safeStyles = [];
+      if (styleM) {
+        var st = styleM[1] || styleM[2] || '';
+        var c = /(?:^|;)\s*color\s*:\s*([#a-zA-Z0-9(),.\s%-]+)/i.exec(st);
+        if (c) safeStyles.push('color:' + c[1].trim());
+        var bg = /(?:^|;)\s*background-color\s*:\s*([#a-zA-Z0-9(),.\s%-]+)/i.exec(st);
+        if (bg) safeStyles.push('background-color:' + bg[1].trim());
+        var ta = /(?:^|;)\s*text-align\s*:\s*(left|center|right)/i.exec(st);
+        if (ta) safeStyles.push('text-align:' + ta[1].toLowerCase());
+      }
+      if (colorM && (colorM[1] || colorM[2])) {
+        safeStyles.push('color:' + String(colorM[1] || colorM[2]).replace(/[^#a-zA-Z0-9(),.\s%-]/g, ''));
+      }
+      return safeStyles.length ? '<' + tag + ' style="' + esc(safeStyles.join(';')) + '">' : '<' + tag + '>';
     });
   }
 
@@ -623,7 +670,8 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
         var curFiles = Array.isArray(curV) ? curV : (curV ? [curV] : []);
         var curFileChips = curFiles.map(function (fn, idx) {
           var matchedObj = editS && Array.isArray(editS.files)
-            ? editS.files.filter(function (fl) { return fl && fl.ten === fn; })[0]
+            ? (editS.files.filter(function (fl) { return fl && fl.field_key === f.key && fl.ten === fn; })[0] ||
+               editS.files.filter(function (fl) { return fl && !fl.field_key && fl.ten === fn; })[0])
             : null;
           var lnk = matchedObj && matchedObj.key
             ? ('<a href="/api/ext/kpi/form/file?key=' + encodeURIComponent(matchedObj.key) + '" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">' + esc(fn) + '</a>')
@@ -682,7 +730,7 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
     return formChips +
       '<div class="ext-km-card">' +
         '<div class="ext-km-row" style="margin-bottom:8px"><b>' + esc(editS ? ('Sửa: ' + curForm.ten) : curForm.ten) + '</b><span class="ext-km-badge ext-km-b-info">' + esc((curForm.che_do_tinh || 'avg').toUpperCase()) + '</span></div>' +
-        (curForm.mo_ta ? '<div style="font-size:12.5px;opacity:.75;margin-bottom:10px">' + esc(curForm.mo_ta) + '</div>' : '') +
+        (curForm.mo_ta ? '<div class="ext-kfp-mota">' + sanitizeRichHtmlEs5(curForm.mo_ta) + '</div>' : '') +
         '<div class="ext-km-row" style="margin-bottom:10px;gap:8px"><label for="kfa-tuan" style="font-size:13px;font-weight:600;white-space:nowrap">Tuần nộp form:</label><select id="kfa-tuan" class="ext-km-ta" style="width:auto;min-width:190px;max-width:100%">' + tuanOptsHtml + '</select></div>' +
         fieldsHtml +
         '<div id="kfa-live-preview" style="padding:8px 10px;border-radius:10px;background:rgba(47,125,79,.08);border:1px solid rgba(47,125,79,.22);font-size:13px;margin-bottom:10px"></div>' +
@@ -940,7 +988,18 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
         arr.splice(fIdx, 1);
         dObj[fKey] = arr;
         if (removedName && Array.isArray(fst.editSub.files)) {
-          fst.editSub.files = fst.editSub.files.filter(function (fl) { return fl && fl.ten !== removedName; });
+          var rmIdx = -1;
+          for (var ri = 0; ri < fst.editSub.files.length; ri++) {
+            var rf = fst.editSub.files[ri];
+            if (rf && rf.field_key === fKey && rf.ten === removedName) { rmIdx = ri; break; }
+          }
+          if (rmIdx < 0) {
+            for (var rj = 0; rj < fst.editSub.files.length; rj++) {
+              var rfb = fst.editSub.files[rj];
+              if (rfb && !rfb.field_key && rfb.ten === removedName) { rmIdx = rj; break; }
+            }
+          }
+          if (rmIdx >= 0) fst.editSub.files.splice(rmIdx, 1);
         }
         renderPage();
       };
@@ -1103,6 +1162,7 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
         var fd = new FormData();
         fd.append('file', pf.file);
         fd.append('form_code', curForm.ma || curForm.id || 'general');
+        fd.append('field_key', pf.key || '');
         return fetch('/api/ext/kpi/form/upload', { method: 'POST', credentials: 'same-origin', body: fd })
           .then(function (r) { return r.json(); })
           .then(function (ur) {
@@ -1113,7 +1173,7 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
             } else {
               data[pf.key] = ur.ten;
             }
-            return { key: ur.key, ten: ur.ten, mime: ur.mime, size: ur.size };
+            return { key: ur.key, ten: ur.ten, mime: ur.mime, size: ur.size, field_key: pf.key };
           });
       }));
 

@@ -162,7 +162,27 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
                   '<option value="pct_target"' + (ef.che_do_tinh === 'pct_target' ? ' selected' : '') + '>% so với Mục tiêu tháng (SUM / Mục tiêu)</option>' +
                 '</select></div>' +
               '</div>' +
-              '<div style="margin-top:8px"><label class="ext-kpi-lbl">Mô tả / Hướng dẫn điền form</label><input id="kf-mota" class="ext-kpi-inp" style="width:100%" value="' + esc(ef.mo_ta || '') + '"></div>' +
+              '<div style="margin-top:8px"><label class="ext-kpi-lbl">Mô tả / Hướng dẫn điền form (hỗ trợ định dạng chữ &amp; chèn ảnh)</label>' +
+                '<div id="kf-mota-tb" style="display:flex;flex-wrap:wrap;gap:4px;padding:6px;border:1px solid var(--line,#cbd5e1);border-bottom:0;border-radius:8px 8px 0 0;background:#f8fafc;align-items:center">' +
+                  '<button type="button" class="btn btn-soft" style="padding:3px 8px;font-weight:700" data-kf-cmd="bold" title="In đậm">B</button>' +
+                  '<button type="button" class="btn btn-soft" style="padding:3px 8px;font-style:italic" data-kf-cmd="italic" title="In nghiêng">I</button>' +
+                  '<button type="button" class="btn btn-soft" style="padding:3px 8px;text-decoration:underline" data-kf-cmd="underline" title="Gạch chân">U</button>' +
+                  '<button type="button" class="btn btn-soft" style="padding:3px 8px" data-kf-cmd="insertUnorderedList" title="Danh sách gạch đầu dòng">• List</button>' +
+                  '<button type="button" class="btn btn-soft" style="padding:3px 8px" data-kf-cmd="insertOrderedList" title="Danh sách đánh số">1. List</button>' +
+                  '<select id="kf-mota-clr" class="ext-kpi-inp" style="padding:3px 6px;font-size:12px;width:auto" title="Màu chữ">' +
+                    '<option value="">Màu chữ</option>' +
+                    '<option value="#0f172a">Đen</option>' +
+                    '<option value="#dc2626">Đỏ</option>' +
+                    '<option value="#16a34a">Xanh lá</option>' +
+                    '<option value="#2563eb">Xanh dương</option>' +
+                    '<option value="#d97706">Cam</option>' +
+                  '</select>' +
+                  '<button type="button" class="btn btn-soft" style="padding:3px 8px" id="kf-mota-img-btn" title="Tải ảnh lên và chèn vào hướng dẫn">🖼 Chèn ảnh</button>' +
+                  '<input type="file" id="kf-mota-img-in" accept="image/*" style="display:none">' +
+                  '<button type="button" class="btn btn-soft" style="padding:3px 8px" data-kf-cmd="removeFormat" title="Xóa định dạng">Xóa style</button>' +
+                '</div>' +
+                '<div id="kf-mota-ed" contenteditable="true" class="ext-kpi-inp" style="width:100%;min-height:84px;max-height:260px;overflow-y:auto;border-radius:0 0 8px 8px;padding:8px 10px;line-height:1.5;background:#fff">' + (ef.mo_ta || '') + '</div>' +
+              '</div>' +
               '<div style="margin-top:12px"><label class="ext-kpi-lbl">Các trường dữ liệu của Form (mỗi form có cấu trúc trường riêng)</label>' + fldRows +
               '<button type="button" id="kf-add-fld" class="btn btn-soft">+ Thêm trường</button></div>' +
               '<div class="ext-kpi-box" style="margin-top:12px;background:#fff">' +
@@ -322,7 +342,8 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
         if (pm) fst.editForm.public_mode = pm.value;
         fst.editForm.kho_id = document.getElementById('kf-kho').value;
         fst.editForm.che_do_tinh = document.getElementById('kf-chedo').value;
-        fst.editForm.mo_ta = document.getElementById('kf-mota').value;
+        var motaEd = document.getElementById('kf-mota-ed');
+        fst.editForm.mo_ta = motaEd ? motaEd.innerHTML : '';
         var alFm = document.getElementById('kf-al-fm');
         var alTrue = document.getElementById('kf-al-true');
         var alFalse = document.getElementById('kf-al-false');
@@ -371,6 +392,58 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
       bd.querySelectorAll('.kf-ftype').forEach(function (s) {
         s.onchange = function () { syncFormEditor(); render(); };
       });
+      var motaEdEl = document.getElementById('kf-mota-ed');
+      if (motaEdEl) {
+        bd.querySelectorAll('[data-kf-cmd]').forEach(function (b) {
+          b.onmousedown = function (ev) { ev.preventDefault(); };
+          b.onclick = function () {
+            motaEdEl.focus();
+            try { document.execCommand(b.getAttribute('data-kf-cmd'), false, null); } catch (e) {}
+          };
+        });
+        var clrSel = document.getElementById('kf-mota-clr');
+        if (clrSel) clrSel.onchange = function () {
+          if (!clrSel.value) return;
+          motaEdEl.focus();
+          try { document.execCommand('foreColor', false, clrSel.value); } catch (e) {}
+          clrSel.value = '';
+        };
+        var imgBtn = document.getElementById('kf-mota-img-btn');
+        var imgIn = document.getElementById('kf-mota-img-in');
+        if (imgBtn && imgIn) {
+          imgBtn.onclick = function () { imgIn.click(); };
+          imgIn.onchange = function () {
+            var file = imgIn.files && imgIn.files[0];
+            if (!file) return;
+            var fd = new FormData();
+            fd.append('file', file);
+            fd.append('form_code', 'guides');
+            imgBtn.disabled = true;
+            imgBtn.textContent = 'Đang tải...';
+            fetch('/api/ext/kpi/form/upload', { method: 'POST', credentials: 'same-origin', body: fd })
+              .then(function (r) { return r.json(); })
+              .then(function (ur) {
+                imgBtn.disabled = false;
+                imgBtn.textContent = '🖼 Chèn ảnh';
+                imgIn.value = '';
+                if (!ur || !ur.ok) { alert((ur && ur.error) || 'Tải ảnh thất bại'); return; }
+                var imgUrl = '/api/ext/kpi/form/file?key=' + encodeURIComponent(ur.key);
+                motaEdEl.focus();
+                try {
+                  document.execCommand('insertHTML', false, '<img src="' + esc(imgUrl) + '" style="max-width:100%;border-radius:8px;margin:6px 0;display:block">');
+                } catch (e) {
+                  motaEdEl.innerHTML += '<img src="' + esc(imgUrl) + '" style="max-width:100%;border-radius:8px;margin:6px 0;display:block">';
+                }
+              })
+              .catch(function () {
+                imgBtn.disabled = false;
+                imgBtn.textContent = '🖼 Chèn ảnh';
+                imgIn.value = '';
+                alert('Lỗi tải ảnh hướng dẫn.');
+              });
+          };
+        }
+      }
       var addF = document.getElementById('kf-add');
       if (addF) addF.onclick = function () {
         fst.editForm = { ma: '', ten: '', mo_ta: '', loai_form: 'nv_report', public_mode: 'open', kho_id: '', che_do_tinh: 'avg', fields: [{ key: 'diem', label: 'Kết quả / Điểm', type: 'number', required: true, options: [] }], score_cfg: { mode: 'direct', field_key: 'diem', formula: '' } };

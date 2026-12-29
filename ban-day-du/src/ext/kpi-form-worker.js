@@ -107,6 +107,52 @@ function parseJsonSafe(s, fallback) {
   }
 }
 
+export function kpiSanitizeRichHtml(raw) {
+  const s = String(raw || '').trim().slice(0, 8000);
+  if (!s) return '';
+  let out = s
+    .replace(/<(script|style|iframe|object|embed|svg|math)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(script|style|iframe|object|embed|svg|math)[^>]*\/?>/gi, '');
+  const allowed = ['p', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'strike', 'ul', 'ol', 'li', 'h3', 'h4', 'blockquote', 'span', 'div', 'font', 'a', 'img'];
+  out = out.replace(/<(\/?)([a-zA-Z0-9]+)([^>]*)>/g, (full, slash, tagRaw, attrsRaw) => {
+    const tag = tagRaw.toLowerCase();
+    if (!allowed.includes(tag)) return '';
+    if (slash) return `</${tag}>`;
+    if (tag === 'br') return '<br>';
+    if (tag === 'img') {
+      const srcM = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrsRaw);
+      const src = srcM ? (srcM[1] || srcM[2] || srcM[3] || '').trim() : '';
+      if (!/^(\/api\/ext\/kpi\/form\/file\?key=|https?:\/\/)/i.test(src)) return '';
+      const altM = /\balt\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrsRaw);
+      const alt = altM ? String(altM[1] || altM[2] || '').replace(/"/g, '&quot;') : '';
+      return `<img src="${src.replace(/"/g, '&quot;')}"${alt ? ` alt="${alt}"` : ''} style="max-width:100%;border-radius:8px;margin:6px 0;display:block">`;
+    }
+    if (tag === 'a') {
+      const hrefM = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrsRaw);
+      const href = hrefM ? (hrefM[1] || hrefM[2] || hrefM[3] || '').trim() : '';
+      if (!/^(\/|https?:\/\/)/i.test(href)) return '<a>';
+      return `<a href="${href.replace(/"/g, '&quot;')}" target="_blank" rel="noopener">`;
+    }
+    const styleM = /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrsRaw);
+    const colorM = tag === 'font' ? /\bcolor\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrsRaw) : null;
+    const safeStyles = [];
+    if (styleM) {
+      const st = styleM[1] || styleM[2] || '';
+      const c = /(?:^|;)\s*color\s*:\s*([#a-zA-Z0-9(),.\s%-]+)/i.exec(st);
+      if (c) safeStyles.push('color:' + c[1].trim());
+      const bg = /(?:^|;)\s*background-color\s*:\s*([#a-zA-Z0-9(),.\s%-]+)/i.exec(st);
+      if (bg) safeStyles.push('background-color:' + bg[1].trim());
+      const ta = /(?:^|;)\s*text-align\s*:\s*(left|center|right)/i.exec(st);
+      if (ta) safeStyles.push('text-align:' + ta[1].toLowerCase());
+    }
+    if (colorM && (colorM[1] || colorM[2])) {
+      safeStyles.push('color:' + (colorM[1] || colorM[2]).replace(/[^#a-zA-Z0-9(),.\s%-]/g, ''));
+    }
+    return safeStyles.length ? `<${tag} style="${safeStyles.join(';')}">` : `<${tag}>`;
+  });
+  return out;
+}
+
 function makeId(prefix) {
   const rnd = Math.random().toString(36).slice(2, 8);
   return `${prefix}_${Date.now().toString(36)}_${rnd}`;
@@ -434,7 +480,7 @@ function publicFormHtml(form, ticket, emps) {
   const needEmpPick = !ticket || !ticket.ma_nv;
   const formJson = JSON.stringify({
     ten: form.ten,
-    mo_ta: form.mo_ta || '',
+    mo_ta: kpiSanitizeRichHtml(form.mo_ta || ''),
     public_mode: form.public_mode || 'open',
     token: ticket ? ticket.token : form.public_token,
     ma_nv: ticket ? ticket.ma_nv : '',
@@ -484,7 +530,7 @@ function publicFormHtml(form, ticket, emps) {
 
   function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 
-  var h = '<h1>'+esc(CFG.ten)+'</h1>' + (CFG.mo_ta ? '<p class="mut">'+esc(CFG.mo_ta)+'</p>' : '');
+  var h = '<h1>'+esc(CFG.ten)+'</h1>' + (CFG.mo_ta ? '<div class="mut" style="line-height:1.5">'+CFG.mo_ta+'</div>' : '');
   if (CFG.ref_code) h += '<p class="mut">Mã phiên: <b>'+esc(CFG.ref_code)+'</b></p>';
   if (preNv) {
     var emp = CFG.emps.filter(function(x){return x.ma===preNv;})[0];
@@ -738,9 +784,11 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     if (!hasR2(env)) return bad('Chưa cấu hình R2.', 503);
     const key = cleanStr(url.searchParams.get('key') || '', 240);
     if (!key.startsWith('kpi-form/')) return bad('Key không hợp lệ.', 400);
-    const nvS = await helpers.session(db, req, 'nv').catch(() => null);
-    const qtU = await helpers.qtUser(db, req).catch(() => null);
-    if (!nvS && !qtU) return bad('Cần đăng nhập để xem tệp.', 401);
+    if (!key.startsWith('kpi-form/guides/')) {
+      const nvS = await helpers.session(db, req, 'nv').catch(() => null);
+      const qtU = await helpers.qtUser(db, req).catch(() => null);
+      if (!nvS && !qtU) return bad('Cần đăng nhập để xem tệp.', 401);
+    }
     const obj = await env.R2.get(key);
     if (!obj) return bad('Không tìm thấy tệp.', 404);
     const ct = (obj.httpMetadata && obj.httpMetadata.contentType) || 'application/octet-stream';
@@ -791,10 +839,13 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     if (!ext) return bad('Chỉ hỗ trợ ảnh (JPG, PNG, WEBP, GIF) và tài liệu (PDF, DOC, DOCX, XLS, XLSX).');
 
     const formCode = String(fd.get('form_code') || '').trim().replace(/[^a-zA-Z0-9_-]/g, '') || 'general';
+    const fieldKey = cleanStr(fd.get('field_key') || '', 60).replace(/[^a-zA-Z0-9_-]/g, '');
     const prefix = ct.startsWith('image/') ? 'img' : 'file';
-    const key = `kpi-form/${formCode}/${monthNowVn(Date.now())}/${makeId(prefix)}.${ext}`;
+    const key = fieldKey
+      ? `kpi-form/${formCode}/${monthNowVn(Date.now())}/${fieldKey}/${makeId(prefix)}.${ext}`
+      : `kpi-form/${formCode}/${monthNowVn(Date.now())}/${makeId(prefix)}.${ext}`;
     await env.R2.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: ct } });
-    return json({ ok: true, key, ten: cleanStr(file.name || ('tep.' + ext), 100), mime: ct, size: file.size });
+    return json({ ok: true, key, ten: cleanStr(file.name || ('tep.' + ext), 100), mime: ct, size: file.size, field_key: fieldKey });
   }
 
   // Employee: list available nv_report forms + my submissions
@@ -885,7 +936,7 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     const thang = /^\d{4}-\d{2}$/.test(cleanStr(body.thang, 7)) ? cleanStr(body.thang, 7) : monthNowVn(now);
     const tuan = /^\d{4}-W\d{2}$/.test(cleanStr(body.tuan, 10)) ? cleanStr(body.tuan, 10) : isoWeekNow(now);
     const dataObj = body.data && typeof body.data === 'object' ? body.data : {};
-    const filesArr = Array.isArray(body.files) ? body.files.slice(0, 10) : [];
+    const filesArr = Array.isArray(body.files) ? body.files.slice(0, 20) : [];
 
     // Duplicate guard for teaching session reports (same ngay_day + ten_lop in same month)
     const ngayDay = cleanStr(dataObj.ngay_day || '', 30);
@@ -953,7 +1004,7 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     const now = Date.now();
     const nextTuan = /^\d{4}-W\d{2}$/.test(cleanStr(body.tuan, 10)) ? cleanStr(body.tuan, 10) : sub.tuan;
     const dataObj = body.data && typeof body.data === 'object' ? body.data : {};
-    const filesArr = Array.isArray(body.files) ? body.files.slice(0, 8) : parseJsonSafe(sub.files_json, []);
+    const filesArr = Array.isArray(body.files) ? body.files.slice(0, 20) : parseJsonSafe(sub.files_json, []);
     const diemGoc = kpiComputeFormRecordScore(form, dataObj, filesArr);
     const alertRes = kpiEvaluateFormAlert(form, dataObj, filesArr);
     const diemCuoi = round2(diemGoc + (Number(sub.diem_dieu_chinh) || 0));
@@ -1009,7 +1060,7 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
 
     const ma = cleanStr(body.ma, 40).toUpperCase().replace(/\s+/g, '_');
     const ten = cleanStr(body.ten, 150);
-    const moTa = cleanStr(body.mo_ta, 400);
+    const moTa = kpiSanitizeRichHtml(body.mo_ta);
     const loaiForm = ['public_rate', 'nv_report', 'qa_review'].includes(body.loai_form) ? body.loai_form : 'nv_report';
     const publicMode = body.public_mode === 'ticket' ? 'ticket' : 'open';
     const khoId = cleanStr(body.kho_id, 60);
