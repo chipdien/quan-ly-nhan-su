@@ -196,6 +196,16 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
                   '<div><label class="ext-kpi-lbl">Tên biến trường (nếu lấy trực tiếp)</label><input id="kf-scfk" class="ext-kpi-inp" style="width:100%" value="' + esc(sc.field_key || '') + '" placeholder="VD: so_bai"></div>' +
                   '<div><label class="ext-kpi-lbl">Công thức (hỗ trợ +, -, *, /, &gt;=, &lt;, ==, if(đk, đúng, sai), so_file)</label><input id="kf-scfm" class="ext-kpi-inp" style="width:100%" value="' + esc(sc.formula || '') + '" placeholder="VD: if(file_kich_ban >= so_kich_ban, so_hs * thoi_luong, so_hs * thoi_luong * 0.5)"></div>' +
                 '</div>' +
+                (function () {
+                  var dateFlds = (ef.fields || []).filter(function (f) { return f && f.type === 'date' && f.key; });
+                  var wkOpts = '<option value="">-- Không (NV tự chọn tuần) --</option>' + dateFlds.map(function (df) {
+                    return '<option value="' + esc(df.key) + '"' + (sc.week_date_field === df.key ? ' selected' : '') + '>' + esc((df.label || df.key) + ' (' + df.key + ')') + '</option>';
+                  }).join('');
+                  return '<div class="ext-kpi-grid" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--line,#e2e8f0)">' +
+                    '<div><label class="ext-kpi-lbl">Tự xác định Tuần nộp form theo trường Ngày</label><select id="kf-wk-df" class="ext-kpi-inp" style="width:100%">' + wkOpts + '</select></div>' +
+                    '<div style="display:flex;align-items:flex-end;padding-bottom:6px"><label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input type="checkbox" id="kf-wk-hide"' + (sc.hide_week_select ? ' checked' : '') + '> Ẩn ô chọn Tuần nộp form trên app NV</label></div>' +
+                  '</div>';
+                })() +
               '</div>' +
               (function () {
                 var al = sc.alert_cfg || {};
@@ -347,10 +357,15 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
         var alFm = document.getElementById('kf-al-fm');
         var alTrue = document.getElementById('kf-al-true');
         var alFalse = document.getElementById('kf-al-false');
+        var wkDfEl = document.getElementById('kf-wk-df');
+        var wkHideEl = document.getElementById('kf-wk-hide');
+        var wkDfVal = wkDfEl ? wkDfEl.value : '';
         fst.editForm.score_cfg = {
           mode: document.getElementById('kf-scmode').value,
           field_key: document.getElementById('kf-scfk').value,
           formula: document.getElementById('kf-scfm').value,
+          week_date_field: wkDfVal,
+          hide_week_select: !!(wkDfVal && wkHideEl && wkHideEl.checked),
           alert_cfg: {
             formula: alFm ? alFm.value : '',
             msg_true: alTrue ? alTrue.value : '',
