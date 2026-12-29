@@ -10,8 +10,12 @@ export const EXT_KPI_MGR_APP_JS = String.raw`;(function () {
     '.ext-kmg-stat{background:var(--mcard,#fff);border:1px solid var(--mline,rgba(0,0,0,.08));border-radius:14px;padding:10px 12px}',
     '.ext-kmg-stat small{display:block;font-size:11.5px;opacity:.7}',
     '.ext-kmg-stat b{font-size:17px}',
-    '.ext-kmg-emp{border:1px solid var(--mline,rgba(0,0,0,.1));border-radius:14px;padding:11px 13px;background:var(--mcard,#fff);cursor:pointer;transition:border-color .15s}',
+    '.ext-kmg-emp{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--mline,rgba(0,0,0,.1));border-radius:14px;padding:11px 13px;background:var(--mcard,#fff);cursor:pointer;transition:border-color .15s}',
     '.ext-kmg-emp.on{border-color:var(--m,#2F7D4F);background:rgba(47,125,79,.06)}',
+    '.ext-kmg-emp-main{flex:1;min-width:0}',
+    '.ext-kmg-emp-chev{flex:none;opacity:.45;font-size:18px;font-weight:700;line-height:1}',
+    '.ext-kmg-subbar{position:sticky;top:0;z-index:12;background:var(--mcard,#fff);border:1px solid var(--mline,rgba(0,0,0,.1));border-radius:14px;padding:10px 12px;box-shadow:0 4px 14px rgba(15,23,42,.06)}',
+    '.ext-kmg-navrow{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:8px;padding-top:8px;border-top:1px dashed var(--mline,rgba(0,0,0,.1))}',
     '.ext-kmg-subrec{padding:8px 10px;border-radius:10px;background:rgba(148,163,184,.06);border:1px dashed var(--mline,#cbd5e1);margin-top:6px;font-size:12.5px}',
     '.ext-kmg-adjbox{margin-top:8px;padding:10px;border-radius:11px;background:#fffbeb;border:1px solid #fcd34d;color:#1b241d;font-size:12.5px}',
     '.ext-kmg-violbox{margin-top:8px;padding:10px;border-radius:11px;background:#fef2f2;border:1px solid #fca5a5;color:#1b241d;font-size:12.5px}',
@@ -28,6 +32,8 @@ export const EXT_KPI_MGR_APP_JS = String.raw`;(function () {
     thang: new Date().toISOString().slice(0, 7),
     tuan: '',
     flt: 'all', // all | pending | locked
+    q: '',
+    view: 'list', // list | detail
     selMa: '',
     activeAdj: null, // { kind:'sub'|'viol', cIdx, sIdx?, subId?, khoId }
     data: null,
@@ -219,29 +225,56 @@ export const EXT_KPI_MGR_APP_JS = String.raw`;(function () {
       '<button type="button" id="kmg-lock-all" class="ext-km-btn sm warn">Chốt cả tuần</button>' +
     '</div>';
 
+    var qNorm = (mst.q || '').trim().toLowerCase();
     var viewEmps = emps.filter(function (e) {
-      if (mst.flt === 'pending') return e.tuan_trang_thai !== 'da_chot';
-      if (mst.flt === 'locked') return e.tuan_trang_thai === 'da_chot';
+      if (mst.flt === 'pending' && e.tuan_trang_thai === 'da_chot') return false;
+      if (mst.flt === 'locked' && e.tuan_trang_thai !== 'da_chot') return false;
+      if (qNorm) {
+        var hay = (String(e.ma_nv || '') + ' ' + String(e.ten_nv || '') + ' ' + String(e.pb || '')).toLowerCase();
+        if (hay.indexOf(qNorm) < 0) return false;
+      }
       return true;
     });
+
+    var searchHtml = '<div style="margin:2px 0"><input id="kmg-q" type="search" class="ext-km-ta" style="height:40px;padding:8px 12px" placeholder="Tìm tên hoặc mã nhân viên..." value="' + esc(mst.q || '') + '"></div>';
 
     var empListHtml = viewEmps.map(function (e) {
       var isL = e.tuan_trang_thai === 'da_chot';
       var violCnt = (e.items || []).reduce(function (s, it) { return s + (it.viols ? it.viols.length : 0); }, 0);
       var eU = e.phuong_phap_thuong === 'theo_moc_tien' ? ' điểm' : '%';
       return '<div class="ext-kmg-emp' + (e.ma_nv === mst.selMa ? ' on' : '') + '" data-kmg-emp="' + esc(e.ma_nv) + '">' +
-        '<div class="ext-km-row"><div><b>' + esc(e.ten_nv) + '</b> <small style="opacity:.7">(' + esc(e.ma_nv) + ')</small></div>' +
-        '<span class="ext-km-badge ' + (isL ? 'ext-km-b-ok' : 'ext-km-b-warn') + '">' + (isL ? 'Đã chốt tuần' : 'Chờ chốt') + '</span></div>' +
-        '<div class="ext-km-row" style="margin-top:5px;font-size:12.5px">' +
-          '<span>Tự chấm: <b>' + esc(e.diem_tu_cham) + eU + '</b> · QL/Chốt: <b style="color:var(--m,#2F7D4F)">' + esc(e.diem_chot) + eU + '</b></span>' +
-          (violCnt ? ('<span class="ext-km-badge" style="background:#FEE2E2;color:#991B1B">' + violCnt + ' vi phạm</span>') : '') +
+        '<div class="ext-kmg-emp-main">' +
+          '<div class="ext-km-row"><div><b>' + esc(e.ten_nv) + '</b> <small style="opacity:.7">(' + esc(e.ma_nv) + ')</small></div>' +
+          '<span class="ext-km-badge ' + (isL ? 'ext-km-b-ok' : 'ext-km-b-warn') + '">' + (isL ? 'Đã chốt tuần' : 'Chờ chốt') + '</span></div>' +
+          '<div class="ext-km-row" style="margin-top:5px;font-size:12.5px">' +
+            '<span>Tự chấm: <b>' + esc(e.diem_tu_cham) + eU + '</b> · QL/Chốt: <b style="color:var(--m,#2F7D4F)">' + esc(e.diem_chot) + eU + '</b></span>' +
+            (violCnt ? ('<span class="ext-km-badge" style="background:#FEE2E2;color:#991B1B">' + violCnt + ' vi phạm</span>') : '') +
+          '</div>' +
         '</div>' +
+        '<span class="ext-kmg-emp-chev" aria-hidden="true">›</span>' +
       '</div>';
     }).join('') || '<div class="ext-km-card soft">Không có nhân viên phù hợp.</div>';
 
-    var cur = emps.filter(function (e) { return e.ma_nv === mst.selMa; })[0] || emps[0] || null;
+    var cur = emps.filter(function (e) { return e.ma_nv === mst.selMa; })[0] || null;
+    if (mst.view === 'detail' && !cur) {
+      cur = viewEmps[0] || emps[0] || null;
+      if (cur) mst.selMa = cur.ma_nv;
+      else mst.view = 'list';
+    }
     var detailHtml = '';
-    if (cur) {
+    if (mst.view === 'detail' && cur) {
+      var navList = viewEmps.length ? viewEmps : emps;
+      var curIdx = -1;
+      for (var ni = 0; ni < navList.length; ni++) {
+        if (navList[ni].ma_nv === cur.ma_nv) { curIdx = ni; break; }
+      }
+      if (curIdx < 0) { navList = emps; for (var nj = 0; nj < emps.length; nj++) { if (emps[nj].ma_nv === cur.ma_nv) { curIdx = nj; break; } } }
+      var prevEmp = curIdx > 0 ? navList[curIdx - 1] : null;
+      var nextEmp = (curIdx >= 0 && curIdx < navList.length - 1) ? navList[curIdx + 1] : null;
+      var empSelOpts = navList.map(function (e) {
+        var stMark = e.tuan_trang_thai === 'da_chot' ? ' ✓' : '';
+        return '<option value="' + esc(e.ma_nv) + '"' + (e.ma_nv === cur.ma_nv ? ' selected' : '') + '>' + esc(e.ten_nv + ' (' + e.ma_nv + ')' + stMark) + '</option>';
+      }).join('');
       var isL = cur.tuan_trang_thai === 'da_chot';
       var itemsHtml = (cur.items || []).map(function (it, cIdx) {
         var isA = it.loai === 'auto';
@@ -322,10 +355,18 @@ export const EXT_KPI_MGR_APP_JS = String.raw`;(function () {
 
       var curU = cur.phuong_phap_thuong === 'theo_moc_tien' ? ' điểm' : '%';
       detailHtml =
-        '<div class="ext-km-card">' +
+        '<div class="ext-kmg-subbar">' +
           '<div class="ext-km-row">' +
-            '<div><b style="font-size:15px">' + esc(cur.ten_nv) + ' (' + esc(cur.ma_nv) + ')</b><div style="font-size:12px;opacity:.7">' + esc(cur.pb) + ' · Điểm KPI: <b style="color:var(--m,#2F7D4F)">' + esc(cur.diem_chot) + curU + '</b></div></div>' +
+            '<div><b style="font-size:15px">' + esc(cur.ten_nv) + ' (' + esc(cur.ma_nv) + ')</b><div style="font-size:12px;opacity:.75">' + esc(cur.pb) + ' · ' + esc(fmtWeekShort(mst.tuan, sysCurWk)) + ' · Điểm KPI: <b style="color:var(--m,#2F7D4F)">' + esc(cur.diem_chot) + curU + '</b></div></div>' +
             '<span class="ext-km-badge ' + (isL ? 'ext-km-b-ok' : 'ext-km-b-warn') + '">' + (isL ? 'Đã khóa tuần' : 'Đang mở') + '</span>' +
+          '</div>' +
+          '<div class="ext-kmg-navrow">' +
+            '<button type="button" id="kmg-to-list" class="ext-km-btn sm">‹ Danh sách</button>' +
+            '<select id="kmg-emp-sel" class="ext-km-ta" style="flex:1;min-width:0;height:34px;padding:4px 8px;font-size:12.5px">' + empSelOpts + '</select>' +
+            '<div style="display:flex;gap:4px">' +
+              '<button type="button" id="kmg-prev-emp" class="ext-km-btn sm"' + (prevEmp ? (' data-go="' + esc(prevEmp.ma_nv) + '"') : ' disabled') + ' title="NV trước">‹</button>' +
+              '<button type="button" id="kmg-next-emp" class="ext-km-btn sm"' + (nextEmp ? (' data-go="' + esc(nextEmp.ma_nv) + '"') : ' disabled') + ' title="NV sau">›</button>' +
+            '</div>' +
           '</div>' +
         '</div>' +
         (itemsHtml || '<div class="ext-km-card soft">Nhân viên chưa có phiếu KPI tháng này.</div>') +
@@ -340,18 +381,33 @@ export const EXT_KPI_MGR_APP_JS = String.raw`;(function () {
         '</div>';
     }
 
+    var bodyHtml = mst.view === 'detail' && cur
+      ? (wkStrip +
+          (mst.err ? '<div class="ext-hs-err">' + esc(mst.err) + '</div>' : '') +
+          (mst.msg ? '<div class="ext-hs-ok">' + esc(mst.msg) + '</div>' : '') +
+          detailHtml)
+      : (wkStrip +
+          statsHtml +
+          (mst.err ? '<div class="ext-hs-err">' + esc(mst.err) + '</div>' : '') +
+          (mst.msg ? '<div class="ext-hs-ok">' + esc(mst.msg) + '</div>' : '') +
+          fltBar +
+          searchHtml +
+          empListHtml);
+
     pg.innerHTML = hdr +
       '<main class="nvx-main" id="ext-kpi-mgr-main">' +
-        wkStrip +
-        statsHtml +
-        (mst.err ? '<div class="ext-hs-err">' + esc(mst.err) + '</div>' : '') +
-        (mst.msg ? '<div class="ext-hs-ok">' + esc(mst.msg) + '</div>' : '') +
-        fltBar +
-        empListHtml +
-        detailHtml +
+        bodyHtml +
       '</main>';
 
-    document.getElementById('ext-kmg-back').onclick = function () { closePage(false); };
+    document.getElementById('ext-kmg-back').onclick = function () {
+      if (mst.view === 'detail') {
+        mst.view = 'list';
+        mst.activeAdj = null;
+        renderPage();
+        return;
+      }
+      closePage(false);
+    };
     document.getElementById('kmg-m-prev').onclick = function () { mst.thang = shiftMonth(mst.thang, -1); mst.tuan = ''; mst.activeAdj = null; loadOverview(); };
     document.getElementById('kmg-m-next').onclick = function () { mst.thang = shiftMonth(mst.thang, 1); mst.tuan = ''; mst.activeAdj = null; loadOverview(); };
 
@@ -361,9 +417,36 @@ export const EXT_KPI_MGR_APP_JS = String.raw`;(function () {
     pg.querySelectorAll('[data-kmg-flt]').forEach(function (b) {
       b.onclick = function () { mst.flt = b.getAttribute('data-kmg-flt'); renderPage(); };
     });
+    var qEl = document.getElementById('kmg-q');
+    if (qEl) qEl.oninput = function () {
+      var pos = qEl.selectionStart;
+      mst.q = qEl.value;
+      renderPage();
+      var q2 = document.getElementById('kmg-q');
+      if (q2) { q2.focus(); try { q2.setSelectionRange(pos, pos); } catch (_) {} }
+    };
+    function openEmpDetail(ma) {
+      if (!ma) return;
+      mst.selMa = ma;
+      mst.view = 'detail';
+      mst.activeAdj = null;
+      mst.err = '';
+      mst.msg = '';
+      renderPage();
+      var scrEl = document.querySelector('#app .nvx-scr');
+      if (scrEl) scrEl.scrollTop = 0;
+    }
     pg.querySelectorAll('[data-kmg-emp]').forEach(function (el) {
-      el.onclick = function () { mst.selMa = el.getAttribute('data-kmg-emp'); mst.activeAdj = null; renderPage(); };
+      el.onclick = function () { openEmpDetail(el.getAttribute('data-kmg-emp')); };
     });
+    var toListBtn = document.getElementById('kmg-to-list');
+    if (toListBtn) toListBtn.onclick = function () { mst.view = 'list'; mst.activeAdj = null; renderPage(); };
+    var empSel = document.getElementById('kmg-emp-sel');
+    if (empSel) empSel.onchange = function () { openEmpDetail(empSel.value); };
+    var prevEmpBtn = document.getElementById('kmg-prev-emp');
+    if (prevEmpBtn && !prevEmpBtn.disabled) prevEmpBtn.onclick = function () { openEmpDetail(prevEmpBtn.getAttribute('data-go')); };
+    var nextEmpBtn = document.getElementById('kmg-next-emp');
+    if (nextEmpBtn && !nextEmpBtn.disabled) nextEmpBtn.onclick = function () { openEmpDetail(nextEmpBtn.getAttribute('data-go')); };
 
     pg.querySelectorAll('[data-kmg-subadj]').forEach(function (b) {
       b.onclick = function () {

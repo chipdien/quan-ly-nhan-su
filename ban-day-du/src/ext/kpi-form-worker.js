@@ -164,6 +164,17 @@ function makeToken() {
   return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+function isoWeekFromYmd(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || '').trim());
+  if (!m) return '';
+  const utc = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  const dayNum = utc.getUTCDay() || 7;
+  utc.setUTCDate(utc.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((utc - yearStart) / 86400000) + 1) / 7);
+  return `${utc.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
 function isoWeekNow(ts) {
   const d = new Date((Number(ts) || Date.now()) + 7 * 3600000);
   const utc = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
@@ -934,8 +945,10 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
 
     const now = Date.now();
     const thang = /^\d{4}-\d{2}$/.test(cleanStr(body.thang, 7)) ? cleanStr(body.thang, 7) : monthNowVn(now);
-    const tuan = /^\d{4}-W\d{2}$/.test(cleanStr(body.tuan, 10)) ? cleanStr(body.tuan, 10) : isoWeekNow(now);
     const dataObj = body.data && typeof body.data === 'object' ? body.data : {};
+    const formSc = parseJsonSafe(form.score_cfg_json, {});
+    const wkFromDate = formSc.week_date_field ? isoWeekFromYmd(dataObj[formSc.week_date_field]) : '';
+    const tuan = wkFromDate || (/^\d{4}-W\d{2}$/.test(cleanStr(body.tuan, 10)) ? cleanStr(body.tuan, 10) : isoWeekNow(now));
     const filesArr = Array.isArray(body.files) ? body.files.slice(0, 20) : [];
 
     // Duplicate guard for teaching session reports (same ngay_day + ten_lop in same month)
@@ -1002,8 +1015,10 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     if (!form) return bad('Không tìm thấy cấu hình form.', 404);
 
     const now = Date.now();
-    const nextTuan = /^\d{4}-W\d{2}$/.test(cleanStr(body.tuan, 10)) ? cleanStr(body.tuan, 10) : sub.tuan;
     const dataObj = body.data && typeof body.data === 'object' ? body.data : {};
+    const formSc = parseJsonSafe(form.score_cfg_json, {});
+    const wkFromDate = formSc.week_date_field ? isoWeekFromYmd(dataObj[formSc.week_date_field]) : '';
+    const nextTuan = wkFromDate || (/^\d{4}-W\d{2}$/.test(cleanStr(body.tuan, 10)) ? cleanStr(body.tuan, 10) : sub.tuan);
     const filesArr = Array.isArray(body.files) ? body.files.slice(0, 20) : parseJsonSafe(sub.files_json, []);
     const diemGoc = kpiComputeFormRecordScore(form, dataObj, filesArr);
     const alertRes = kpiEvaluateFormAlert(form, dataObj, filesArr);

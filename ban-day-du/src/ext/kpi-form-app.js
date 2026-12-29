@@ -139,6 +139,12 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
     return utc.getUTCFullYear() + '-W' + (weekNo < 10 ? '0' : '') + weekNo;
   }
 
+  function isoWeekFromYmd(ymd) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || '').trim());
+    if (!m) return '';
+    return isoWeekFromUtcDate(new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))));
+  }
+
   function weeksInMonth(ym, extraWeeks, curWk) {
     var out = [];
     var seen = {};
@@ -720,20 +726,39 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
     }).join('') || '<div class="ext-km-card soft">Chưa có bản ghi nào cho form này trong tháng ' + esc(fmtMonthVn(fst.thang)) + '.</div>';
 
     var curWk = d.current_tuan || (fst.kpiData && fst.kpiData.current_tuan) || '';
-    var formWeeks = weeksInMonth(fst.thang, editS && editS.tuan ? [editS.tuan] : [], curWk);
-    var selTuan = editS ? editS.tuan : fst.tuan;
+    var fSc = curForm.score_cfg || {};
+    var wkDateKey = fSc.week_date_field || '';
+    var hasWkDateField = !!(wkDateKey && (curForm.fields || []).some(function (f) { return f.key === wkDateKey && f.type === 'date'; }));
+    var hideWkSel = !!(hasWkDateField && fSc.hide_week_select);
+    var derivedWk = '';
+    if (hasWkDateField) {
+      var dfDef = null;
+      for (var di = 0; di < (curForm.fields || []).length; di++) {
+        if (curForm.fields[di].key === wkDateKey) { dfDef = curForm.fields[di]; break; }
+      }
+      var initDateV = editS ? editData[wkDateKey] : (dfDef && dfDef.default_value != null ? dfDef.default_value : '');
+      if (!editS && typeof initDateV === 'string' && initDateV.toLowerCase() === 'today') {
+        initDateV = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+      }
+      derivedWk = isoWeekFromYmd(initDateV);
+    }
+    var formWeeks = weeksInMonth(fst.thang, (editS && editS.tuan ? [editS.tuan] : []).concat(derivedWk ? [derivedWk] : []), curWk);
+    var selTuan = derivedWk || (editS ? editS.tuan : fst.tuan);
     if (!selTuan || (formWeeks.length && formWeeks.indexOf(selTuan) < 0)) {
       selTuan = (curWk && formWeeks.indexOf(curWk) >= 0) ? curWk : (formWeeks[formWeeks.length - 1] || curWk || '');
     }
     var tuanOptsHtml = formWeeks.map(function (wk) {
       return '<option value="' + esc(wk) + '"' + (wk === selTuan ? ' selected' : '') + '>' + esc(isoWeekRangeLabel(wk, curWk)) + '</option>';
     }).join('');
+    var tuanRowHtml = hideWkSel
+      ? '<input type="hidden" id="kfa-tuan" value="' + esc(selTuan) + '">'
+      : '<div class="ext-km-row" style="margin-bottom:10px;gap:8px"><label for="kfa-tuan" style="font-size:13px;font-weight:600;white-space:nowrap">Tuần nộp form:</label><select id="kfa-tuan" class="ext-km-ta" style="width:auto;min-width:190px;max-width:100%">' + tuanOptsHtml + '</select></div>';
 
     return formChips +
       '<div class="ext-km-card">' +
         '<div class="ext-km-row" style="margin-bottom:8px"><b>' + esc(editS ? ('Sửa: ' + curForm.ten) : curForm.ten) + '</b><span class="ext-km-badge ext-km-b-info">' + esc((curForm.che_do_tinh || 'avg').toUpperCase()) + '</span></div>' +
         (curForm.mo_ta ? '<div class="ext-kfp-mota">' + sanitizeRichHtmlEs5(curForm.mo_ta) + '</div>' : '') +
-        '<div class="ext-km-row" style="margin-bottom:10px;gap:8px"><label for="kfa-tuan" style="font-size:13px;font-weight:600;white-space:nowrap">Tuần nộp form:</label><select id="kfa-tuan" class="ext-km-ta" style="width:auto;min-width:190px;max-width:100%">' + tuanOptsHtml + '</select></div>' +
+        tuanRowHtml +
         fieldsHtml +
         '<div id="kfa-live-preview" style="padding:8px 10px;border-radius:10px;background:rgba(47,125,79,.08);border:1px solid rgba(47,125,79,.22);font-size:13px;margin-bottom:10px"></div>' +
         '<div style="display:flex;gap:8px">' +
@@ -1100,9 +1125,36 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
     updateFormLivePreview();
 
     var tuanSel = document.getElementById('kfa-tuan');
-    if (tuanSel) tuanSel.onchange = function () {
+    if (tuanSel && tuanSel.tagName === 'SELECT') tuanSel.onchange = function () {
       if (!fst.editSub && tuanSel.value) fst.tuan = tuanSel.value;
     };
+    (function () {
+      var forms = (fst.data && fst.data.forms) || [];
+      var curForm = forms.filter(function (f) { return f.id === fst.selectedFormId; })[0] || forms[0];
+      var wkDateKey = curForm && curForm.score_cfg && curForm.score_cfg.week_date_field;
+      var dateEl = wkDateKey ? document.getElementById('kfa-' + wkDateKey) : null;
+      if (dateEl && tuanSel) {
+        var syncWeekFromDate = function () {
+          var wk = isoWeekFromYmd(dateEl.value);
+          if (!wk) return;
+          if (tuanSel.tagName === 'SELECT') {
+            var hasOpt = false;
+            for (var oi = 0; oi < tuanSel.options.length; oi++) {
+              if (tuanSel.options[oi].value === wk) { hasOpt = true; break; }
+            }
+            if (!hasOpt) {
+              var opt = document.createElement('option');
+              opt.value = wk;
+              opt.textContent = isoWeekRangeLabel(wk, (fst.data && fst.data.current_tuan) || '');
+              tuanSel.appendChild(opt);
+            }
+          }
+          tuanSel.value = wk;
+        };
+        dateEl.addEventListener('change', syncWeekFromDate);
+        dateEl.addEventListener('input', syncWeekFromDate);
+      }
+    })();
 
     var subBtn = document.getElementById('kfa-submit');
     if (subBtn) subBtn.onclick = function () {
