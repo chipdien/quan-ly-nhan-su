@@ -32,7 +32,9 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
     '.ext-kfp-mota{font-size:13px;line-height:1.5;opacity:.88;margin-bottom:10px}',
     '.ext-kfp-mota p{margin:4px 0}',
     '.ext-kfp-mota ul,.ext-kfp-mota ol{padding-left:18px;margin:4px 0}',
-    '.ext-kfp-mota img{max-width:100%;border-radius:8px;margin:6px 0;display:block}'
+    '.ext-kfp-mota img{max-width:100%;border-radius:8px;margin:6px 0;display:block}',
+    '#ext-kpi-form-page input.ext-km-ta:not([type="file"]){height:44px;min-height:44px;padding:9px 12px;line-height:1.4;box-sizing:border-box}',
+    '#ext-kpi-form-page select.ext-km-ta{height:44px;min-height:44px;padding:9px 34px 9px 12px;line-height:1.4;box-sizing:border-box;-webkit-appearance:none;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'16\' height=\'16\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%2364748b\' stroke-width=\'2.2\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M6 9l6 6 6-6\'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;background-size:16px 16px}'
   ].join('\n');
   document.head.appendChild(style);
 

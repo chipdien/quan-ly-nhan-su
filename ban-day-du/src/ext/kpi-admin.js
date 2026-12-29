@@ -514,7 +514,9 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     if (canEdit && e) {
       var cf = e.cong_thuc || {};
       var isAuto = e.loai === 'auto';
-      var isBk = e.nguon !== 'cham_cong';
+      var isForm = e.nguon === 'form';
+      var isCc = e.nguon === 'cham_cong';
+      var isBk = !isForm && !isCc;
       formHtml =
         '<div class="ext-kpi-box">' +
           '<h3 style="margin:0 0 10px;font-size:15px">' + (e.id ? 'Sửa tiêu chí' : 'Thêm tiêu chí mới') + '</h3>' +
@@ -533,12 +535,12 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
               '<option value="auto"' + (isAuto ? ' selected' : '') + '>Hệ thống tự tính</option>' +
             '</select></div>' +
             '<div id="kk-nguon-wrap" style="' + (isAuto ? '' : 'display:none') + '"><label class="ext-kpi-lbl">Nguồn dữ liệu</label><select id="kk-nguon" class="ext-kpi-inp" style="width:100%">' +
-              '<option value="bang_ke"' + (isBk && e.nguon !== 'form' ? ' selected' : '') + '>Bảng kê dữ liệu ngoài (Rating/Doanh số...)</option>' +
-              '<option value="cham_cong"' + (e.nguon === 'cham_cong' ? ' selected' : '') + '>Chấm công nội bộ (Đi muộn/Vắng)</option>' +
-              '<option value="form"' + (e.nguon === 'form' ? ' selected' : '') + '>Từ Form báo cáo KPI (Public / NV)</option>' +
+              '<option value="bang_ke"' + (isBk ? ' selected' : '') + '>Bảng kê dữ liệu ngoài (Rating/Doanh số...)</option>' +
+              '<option value="cham_cong"' + (isCc ? ' selected' : '') + '>Chấm công nội bộ (Đi muộn/Vắng)</option>' +
+              '<option value="form"' + (isForm ? ' selected' : '') + '>Từ Form báo cáo KPI (Public / NV)</option>' +
             '</select></div>' +
           '</div>' +
-          '<div id="kk-form-cfg" class="ext-kpi-grid" style="margin-top:10px;' + (isAuto && e.nguon === 'form' ? '' : 'display:none') + '">' +
+          '<div id="kk-form-cfg" class="ext-kpi-grid" style="margin-top:10px;' + (isAuto && isForm ? '' : 'display:none') + '">' +
             '<div><label class="ext-kpi-lbl">Form báo cáo liên kết *</label><select id="kk-fid" class="ext-kpi-inp" style="width:100%">' +
               '<option value="">-- Chọn Form --</option>' +
               (st.formsList || []).map(function (fm) {
@@ -566,7 +568,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
             '<div><label class="ext-kpi-lbl">Mức chuẩn (=100%, trống = giữ nguyên)' + tip('Nhập số để quy đổi ra % (VD: 4.5 = 100%). Để trống nếu muốn giữ nguyên tổng điểm từ bảng kê.') + '</label><input id="kk-chuan" type="number" step="0.01" class="ext-kpi-inp" style="width:100%" value="' + esc(cf.muc_chuan == null ? '' : cf.muc_chuan) + '" placeholder="VD: 4.5 (trống = giữ nguyên điểm)"></div>' +
             '<div><label class="ext-kpi-lbl">Ngưỡng đạt (cho pct_ge)</label><input id="kk-ngdat" type="number" step="0.01" class="ext-kpi-inp" style="width:100%" value="' + esc(cf.nguong_dat == null ? '4' : cf.nguong_dat) + '"></div>' +
           '</div>' +
-          '<div id="kk-cc-cfg" class="ext-kpi-grid" style="margin-top:10px;' + (isAuto && !isBk ? '' : 'display:none') + '">' +
+          '<div id="kk-cc-cfg" class="ext-kpi-grid" style="margin-top:10px;' + (isAuto && isCc ? '' : 'display:none') + '">' +
             '<div><label class="ext-kpi-lbl">Điểm gốc (%)</label><input id="kk-cc-goc" type="number" class="ext-kpi-inp" style="width:100%" value="' + esc(cf.diem_goc == null ? '100' : cf.diem_goc) + '"></div>' +
             '<div><label class="ext-kpi-lbl">Trừ mỗi lần đi muộn</label><input id="kk-cc-muon" type="number" class="ext-kpi-inp" style="width:100%" value="' + esc(cf.tru_di_muon == null ? '2' : cf.tru_di_muon) + '"></div>' +
             '<div><label class="ext-kpi-lbl">Trừ mỗi lần về sớm</label><input id="kk-cc-som" type="number" class="ext-kpi-inp" style="width:100%" value="' + esc(cf.tru_ve_som == null ? '2' : cf.tru_ve_som) + '"></div>' +
