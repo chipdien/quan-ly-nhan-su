@@ -16,7 +16,7 @@ import { tramEnsureSchema, tramPinFetch } from './tram-pin.js';
 import { devEnsureSchema, devFetch } from './dev-worker.js';
 import { tbEnsureSchema, tbFetch } from './tb-worker.js';
 
-export const EXT_REV = 38;
+export const EXT_REV = 39;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }
