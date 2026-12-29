@@ -13,6 +13,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     '.ext-kpi-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}',
     '.ext-kpi-inp{padding:6px 10px;border-radius:8px;border:1px solid var(--line,#cbd5e1);font:inherit;font-size:13px;background:var(--card,#fff);color:inherit;box-sizing:border-box}',
     'input.ext-kpi-inp,select.ext-kpi-inp{height:38px}',
+    'select.ext-kpi-inp{-webkit-appearance:none;appearance:none;padding-right:28px;background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 20 20%27 fill=%27none%27 stroke=%27%2364748b%27 stroke-width=%272%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M6 8l4 4 4-4%27/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center;background-size:14px 14px}',
     'textarea.ext-kpi-inp{height:auto;min-height:60px}',
     '.ext-kpi-lbl{display:block;font-size:12px;font-weight:600;color:var(--muted,#64748b);margin-bottom:4px}',
     '.ext-kpi-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700}',
