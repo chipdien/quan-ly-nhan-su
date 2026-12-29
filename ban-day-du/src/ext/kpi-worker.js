@@ -1554,8 +1554,8 @@ export async function kpiFetch(req, env, url, helpers) {
       const khoId = cleanStr(tc.kho_id, 60);
       const impact = (tc.tac_dong_luong === 0 || tc.tac_dong_luong === '0' || tc.tac_dong_luong === false) ? 0 : 1;
       const w = Number(tc.trong_so);
-      if (!khoId || !Number.isFinite(w) || (impact !== 0 && w <= 0) || (impact === 0 && w < 0)) {
-        return bad(impact !== 0 ? 'Tiêu chí tác động lương phải có trọng số > 0.' : 'Trọng số không được âm.');
+      if (!khoId || !Number.isFinite(w) || w < 0) {
+        return bad('Trọng số không được âm.');
       }
       if (impact !== 0) {
         hasPayrollItems = true;
