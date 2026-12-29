@@ -1978,7 +1978,7 @@ export async function kpiFetch(req, env, url, helpers) {
     const qlActuals = body.actuals_ql && typeof body.actuals_ql === 'object' ? body.actuals_ql : {};
     const targets = body.targets && typeof body.targets === 'object' ? body.targets : {};
     const impacts = body.tac_dong_luong && typeof body.tac_dong_luong === 'object' ? body.tac_dong_luong : {};
-    let tuChamTotal = 0;
+    let needAutoRefresh = false;
     const nextItems = curItems.map(it => {
       let impact = it.tac_dong_luong === 0 ? 0 : 1;
       if (Object.prototype.hasOwnProperty.call(impacts, it.kho_id)) {
@@ -1990,15 +1990,15 @@ export async function kpiFetch(req, env, url, helpers) {
         nextTarget = (tRaw === '' || tRaw == null) ? null : (Number.isFinite(Number(tRaw)) && Number(tRaw) > 0 ? Number(tRaw) : null);
       }
       if (it.loai === 'auto') {
-        const autoS = Number(it.diem_auto) || 0;
-        if (impact !== 0) tuChamTotal += round2((autoS * (Number(it.trong_so) || 0)) / 100);
+        if (it.nguon === 'form' && nextTarget !== (it.chi_tieu != null ? it.chi_tieu : null)) {
+          needAutoRefresh = true;
+        }
         return Object.assign({}, it, { tac_dong_luong: impact, chi_tieu: nextTarget });
       }
       let nextTuCham = it.diem_tu_cham;
       if (nextTarget !== null && it.thuc_dat_nv != null) {
         nextTuCham = clampCap((Number(it.thuc_dat_nv) / nextTarget) * 100, it.tran_vuot);
       }
-      if (impact !== 0) tuChamTotal += round2(((Number(nextTuCham) || 0) * (Number(it.trong_so) || 0)) / 100);
 
       let nextThucDatQl = it.thuc_dat_ql != null ? it.thuc_dat_ql : null;
       let nextQl = it.diem_ql;
@@ -2022,7 +2022,21 @@ export async function kpiFetch(req, env, url, helpers) {
       return Object.assign({}, it, { tac_dong_luong: impact, chi_tieu: nextTarget, diem_tu_cham: nextTuCham, thuc_dat_ql: nextThucDatQl, diem_ql: nextQl });
     });
 
-    const calc = kpiCalcTicketTotal(nextItems);
+    let finalItems = nextItems;
+    if (needAutoRefresh) {
+      const khoRows = (await db.prepare('SELECT * FROM ext_kpi_kho WHERE uid = ?').bind(uid).all()).results;
+      const khoMap = Object.fromEntries(khoRows.map(k => [k.id, k]));
+      const ccStatsMap = await kpiLoadChamCongStatsMonth(db, ph.thang);
+      finalItems = await kpiRefreshAutoForTicket(db, uid, ph.thang, ph.ma_nv, nextItems, khoMap, ccStatsMap);
+    }
+    let tuChamTotal = 0;
+    for (const it of finalItems) {
+      if (it.tac_dong_luong === 0) continue;
+      const sc = it.loai === 'auto' ? (Number(it.diem_auto) || 0) : (Number(it.diem_tu_cham) || 0);
+      tuChamTotal += round2((sc * (Number(it.trong_so) || 0)) / 100);
+    }
+
+    const calc = kpiCalcTicketTotal(finalItems);
     let adjList = kpiParseDieuChinhList(ph);
     if (Array.isArray(body.dieu_chinh_list)) {
       adjList = body.dieu_chinh_list
@@ -2213,9 +2227,15 @@ export async function kpiFetch(req, env, url, helpers) {
        ON CONFLICT(uid, thang) DO NOTHING`
     ).bind(makeId('kky'), uid, thang, actor, now).run();
 
+    const targets = body.targets && typeof body.targets === 'object' ? body.targets : {};
     const tplItems = parseJsonSafe(tpl.tieu_chi_json, []);
     const rawItems = tplItems.map(ti => {
       const k = khoMap[ti.kho_id];
+      let chiTieu = ti.chi_tieu_mac_dinh != null ? Number(ti.chi_tieu_mac_dinh) : null;
+      if (Object.prototype.hasOwnProperty.call(targets, ti.kho_id)) {
+        const tRaw = targets[ti.kho_id];
+        chiTieu = (tRaw === '' || tRaw == null) ? null : (Number.isFinite(Number(tRaw)) && Number(tRaw) > 0 ? Number(tRaw) : null);
+      }
       return {
         kho_id: ti.kho_id,
         ma: k ? k.ma : '',
@@ -2226,7 +2246,7 @@ export async function kpiFetch(req, env, url, helpers) {
         trong_so: Number(ti.trong_so) || 0,
         tac_dong_luong: ti.tac_dong_luong != null ? (Number(ti.tac_dong_luong) ? 1 : 0) : (k && k.tac_dong_luong != null ? (Number(k.tac_dong_luong) ? 1 : 0) : 1),
         tran_vuot: ti.tran_vuot_rieng != null ? Number(ti.tran_vuot_rieng) : (k && k.tran_vuot != null ? Number(k.tran_vuot) : null),
-        chi_tieu: ti.chi_tieu_mac_dinh != null ? Number(ti.chi_tieu_mac_dinh) : null,
+        chi_tieu: chiTieu,
         thuc_dat_nv: null,
         gia_tri_tho: null,
         diem_tu_cham: null,
