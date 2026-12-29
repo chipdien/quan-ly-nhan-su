@@ -120,6 +120,21 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
     return (curWk && wk === curWk) ? (base + ' (Nay)') : base;
   }
 
+  function isoWeekRangeLabel(wk, curWk) {
+    var m = /^(\d{4})-W(\d{2})$/.exec(String(wk || ''));
+    if (!m) return String(wk || '');
+    var yr = Number(m[1]);
+    var wn = Number(m[2]);
+    var jan4 = new Date(Date.UTC(yr, 0, 4));
+    var dow = jan4.getUTCDay() || 7;
+    var w1Mon = new Date(jan4.getTime() - (dow - 1) * 86400000);
+    var mon = new Date(w1Mon.getTime() + (wn - 1) * 7 * 86400000);
+    var sun = new Date(mon.getTime() + 6 * 86400000);
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    var rng = p(mon.getUTCDate()) + '/' + p(mon.getUTCMonth() + 1) + ' - ' + p(sun.getUTCDate()) + '/' + p(sun.getUTCMonth() + 1);
+    return 'Tuần ' + wn + ' (' + rng + ')' + (curWk && wk === curWk ? ' · Nay' : '');
+  }
+
   function fmtTs(ms) {
     if (!ms) return '';
     var d = new Date(Number(ms));
@@ -647,11 +662,21 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
       '</div>';
     }).join('') || '<div class="ext-km-card soft">Chưa có bản ghi nào cho form này trong tháng ' + esc(fmtMonthVn(fst.thang)) + '.</div>';
 
+    var curWk = d.current_tuan || (fst.kpiData && fst.kpiData.current_tuan) || '';
+    var formWeeks = weeksInMonth(fst.thang, editS && editS.tuan ? [editS.tuan] : [], curWk);
+    var selTuan = editS ? editS.tuan : fst.tuan;
+    if (!selTuan || (formWeeks.length && formWeeks.indexOf(selTuan) < 0)) {
+      selTuan = (curWk && formWeeks.indexOf(curWk) >= 0) ? curWk : (formWeeks[formWeeks.length - 1] || curWk || '');
+    }
+    var tuanOptsHtml = formWeeks.map(function (wk) {
+      return '<option value="' + esc(wk) + '"' + (wk === selTuan ? ' selected' : '') + '>' + esc(isoWeekRangeLabel(wk, curWk)) + '</option>';
+    }).join('');
+
     return formChips +
       '<div class="ext-km-card">' +
         '<div class="ext-km-row" style="margin-bottom:8px"><b>' + esc(editS ? ('Sửa: ' + curForm.ten) : curForm.ten) + '</b><span class="ext-km-badge ext-km-b-info">' + esc((curForm.che_do_tinh || 'avg').toUpperCase()) + '</span></div>' +
         (curForm.mo_ta ? '<div style="font-size:12.5px;opacity:.75;margin-bottom:10px">' + esc(curForm.mo_ta) + '</div>' : '') +
-        '<div class="ext-km-row" style="margin-bottom:10px"><label style="font-size:13px;font-weight:600">Tuần nộp form:</label><input type="week" id="kfa-tuan" class="ext-km-inp" style="width:auto" value="' + esc(editS ? editS.tuan : (fst.tuan || d.current_tuan || '')) + '"></div>' +
+        '<div class="ext-km-row" style="margin-bottom:10px;gap:8px"><label for="kfa-tuan" style="font-size:13px;font-weight:600;white-space:nowrap">Tuần nộp form:</label><select id="kfa-tuan" class="ext-km-ta" style="width:auto;min-width:190px;max-width:100%">' + tuanOptsHtml + '</select></div>' +
         fieldsHtml +
         '<div id="kfa-live-preview" style="padding:8px 10px;border-radius:10px;background:rgba(47,125,79,.08);border:1px solid rgba(47,125,79,.22);font-size:13px;margin-bottom:10px"></div>' +
         '<div style="display:flex;gap:8px">' +
@@ -998,6 +1023,11 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
       el.addEventListener('change', updateFormLivePreview);
     });
     updateFormLivePreview();
+
+    var tuanSel = document.getElementById('kfa-tuan');
+    if (tuanSel) tuanSel.onchange = function () {
+      if (!fst.editSub && tuanSel.value) fst.tuan = tuanSel.value;
+    };
 
     var subBtn = document.getElementById('kfa-submit');
     if (subBtn) subBtn.onclick = function () {
