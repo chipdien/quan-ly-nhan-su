@@ -291,8 +291,11 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
           }
           return 0;
         }
-        var n = Number(vMap[name]);
-        return isFinite(n) ? n : 0;
+          var lowName = name.toLowerCase();
+          if (lowName === 'true') return 1;
+          if (lowName === 'false') return 0;
+          var n = Number(vMap[name]);
+          return isFinite(n) ? n : 0;
       }
       return 0;
     }
@@ -653,10 +656,14 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
       var lockBadge = s.locked
         ? '<span class="ext-km-badge ext-km-b-mut">Đã khóa</span>'
         : '<span class="ext-km-badge ext-km-b-ok">Chưa khóa</span>';
+      var warnHtml = s.canh_bao
+        ? '<div style="margin-top:5px;padding:5px 8px;border-radius:8px;background:rgba(245,158,11,.12);color:#b45309;font-size:12px">⚠️ ' + esc(s.canh_bao) + '</div>'
+        : '';
       return '<div class="ext-km-card soft">' +
         '<div class="ext-km-row"><b>' + esc(fmtWeekShort(s.tuan, '')) + ' · ' + esc(fmtTs(s.tao)) + '</b><div style="display:flex;align-items:center;gap:6px">' + lockBadge + '<span>Điểm: <b>' + esc(s.diem_cuoi) + '</b>' + (s.diem_dieu_chinh ? (' (Gốc ' + esc(s.diem_goc) + ', ĐC ' + esc(s.diem_dieu_chinh) + ')') : '') + '</span></div></div>' +
         '<div style="font-size:12.5px;margin-top:4px">' + dataStr + '</div>' +
         (fLinks ? '<div style="margin-top:4px">' + fLinks + '</div>' : '') +
+        warnHtml +
         subAdjs +
         (!s.locked ? '<div class="ext-km-row" style="justify-content:flex-end;margin-top:8px"><button type="button" class="ext-km-btn sm" data-kfa-edit="' + esc(s.id) + '">Sửa bản ghi</button></div>' : '') +
       '</div>';
@@ -1012,7 +1019,14 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
         }
       }
       var warnTxt = '';
-      if (vars.so_kich_ban > 0 && totalFiles < vars.so_kich_ban) {
+      var alCfg = cfg && cfg.alert_cfg && typeof cfg.alert_cfg === 'object' ? cfg.alert_cfg : null;
+      if (alCfg && String(alCfg.formula || '').trim()) {
+        var alVal = evalFormFormulaEs5(alCfg.formula, vars);
+        var alMsg = String((alVal ? alCfg.msg_true : alCfg.msg_false) || '').trim();
+        if (alMsg) {
+          warnTxt = '<div style="color:#b45309;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.35);padding:6px 9px;border-radius:8px;font-size:12.5px;margin-top:6px">⚠️ ' + esc(alMsg) + '</div>';
+        }
+      } else if (vars.so_kich_ban > 0 && totalFiles < vars.so_kich_ban) {
         warnTxt = '<div style="color:#b45309;font-size:12px;margin-top:3px">⚠️ Đính kèm ' + totalFiles + '/' + vars.so_kich_ban + ' file kịch bản — điểm hiện tính 50%</div>';
       }
       prevEl.innerHTML = 'Điểm tạm tính cho bản ghi này: <b style="color:var(--m,#2F7D4F);font-size:15px">' + esc(est) + '</b>' + warnTxt;

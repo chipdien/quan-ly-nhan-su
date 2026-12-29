@@ -283,6 +283,9 @@ export function kpiEvalFormula(formula, vars) {
         }
         return 0;
       }
+      const lowName = name.toLowerCase();
+      if (lowName === 'true') return 1;
+      if (lowName === 'false') return 0;
       const rawV = vMap[name];
       const n = Number(rawV);
       return Number.isFinite(n) ? n : 0;
@@ -294,9 +297,8 @@ export function kpiEvalFormula(formula, vars) {
   return Number.isFinite(out) ? round2(out) : 0;
 }
 
-export function kpiComputeFormRecordScore(form, dataObj, filesArr) {
+function kpiComputeFormVars(form, dataObj, filesArr) {
   const fields = Array.isArray(form.fields) ? form.fields : parseJsonSafe(form.fields_json, []);
-  const cfg = form.score_cfg && typeof form.score_cfg === 'object' ? form.score_cfg : parseJsonSafe(form.score_cfg_json, { mode: 'direct' });
   const data = dataObj && typeof dataObj === 'object' ? dataObj : {};
 
   const vars = {};
@@ -338,6 +340,23 @@ export function kpiComputeFormRecordScore(form, dataObj, filesArr) {
       }
     }
   }
+  return { fields, vars, checklistChecked, checklistTotal };
+}
+
+export function kpiEvaluateFormAlert(form, dataObj, filesArr) {
+  const cfg = form.score_cfg && typeof form.score_cfg === 'object' ? form.score_cfg : parseJsonSafe(form.score_cfg_json, {});
+  const al = cfg && cfg.alert_cfg && typeof cfg.alert_cfg === 'object' ? cfg.alert_cfg : null;
+  if (!al || !cleanStr(al.formula, 500)) return { matched: false, result: false, message: '' };
+  const { vars } = kpiComputeFormVars(form, dataObj, filesArr);
+  const val = kpiEvalFormula(al.formula, vars);
+  const isTrue = !!val;
+  const msg = cleanStr(isTrue ? al.msg_true : al.msg_false, 300);
+  return { matched: !!msg, result: isTrue, message: msg };
+}
+
+export function kpiComputeFormRecordScore(form, dataObj, filesArr) {
+  const cfg = form.score_cfg && typeof form.score_cfg === 'object' ? form.score_cfg : parseJsonSafe(form.score_cfg_json, { mode: 'direct' });
+  const { fields, vars, checklistChecked, checklistTotal } = kpiComputeFormVars(form, dataObj, filesArr);
 
   const mode = cfg.mode || 'direct';
   if (mode === 'checklist') {
@@ -815,7 +834,7 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     }
 
     const subs = (await db.prepare(
-      "SELECT id, form_id, thang, tuan, kho_id, data_json, files_json, diem_goc, diem_dieu_chinh, diem_cuoi, trang_thai, khoa_at, nguoi_khoa, tao FROM ext_kpi_form_sub WHERE uid = ? AND thang = ? AND UPPER(ma_nv) = ? AND trang_thai = 'hop_le' ORDER BY tao DESC LIMIT 100"
+      "SELECT id, form_id, thang, tuan, kho_id, data_json, files_json, diem_goc, diem_dieu_chinh, diem_cuoi, canh_bao, trang_thai, khoa_at, nguoi_khoa, tao FROM ext_kpi_form_sub WHERE uid = ? AND thang = ? AND UPPER(ma_nv) = ? AND trang_thai = 'hop_le' ORDER BY tao DESC LIMIT 100"
     ).bind(uid, thang, ma).all()).results;
 
     const adjs = (await db.prepare(
@@ -835,6 +854,7 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
         id: x.id, form_id: x.form_id, thang: x.thang, tuan: x.tuan, kho_id: x.kho_id,
         data: parseJsonSafe(x.data_json, {}), files: parseJsonSafe(x.files_json, []),
         diem_goc: x.diem_goc, diem_dieu_chinh: x.diem_dieu_chinh, diem_cuoi: x.diem_cuoi,
+        canh_bao: x.canh_bao || '',
         khoa_at: x.khoa_at || null, nguoi_khoa: x.nguoi_khoa || '', locked: !!x.khoa_at, tao: x.tao
       })),
       adjustments: adjs.map(a => ({
@@ -888,22 +908,23 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     }
 
     const diemGoc = kpiComputeFormRecordScore(form, dataObj, filesArr);
+    const alertRes = kpiEvaluateFormAlert(form, dataObj, filesArr);
     const subId = makeId('kfsub');
 
     await db.prepare(
       `INSERT INTO ext_kpi_form_sub
        (id, uid, form_id, ticket_id, thang, tuan, ma_nv, kho_id, data_json, files_json, diem_goc, diem_dieu_chinh, diem_cuoi, nguoi_nop, ip_ua, canh_bao, trang_thai, tao, cap_nhat)
-       VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, '', '', 'hop_le', ?, ?)`
+       VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, '', ?, 'hop_le', ?, ?)`
     ).bind(
       subId, uid, form.id, thang, tuan, ma, form.kho_id || '',
-      JSON.stringify(dataObj), JSON.stringify(filesArr), diemGoc, diemGoc, ma, now, now
+      JSON.stringify(dataObj), JSON.stringify(filesArr), diemGoc, diemGoc, ma, alertRes.message || '', now, now
     ).run();
 
     if (form.kho_id && syncTicketAutoByKho) {
       await syncTicketAutoByKho(db, uid, thang, ma, form.kho_id);
     }
 
-    return json({ ok: true, id: subId, diem_goc: diemGoc, tuan });
+    return json({ ok: true, id: subId, diem_goc: diemGoc, tuan, canh_bao: alertRes.message || '' });
   }
 
   // Employee: update own unlocked submission
@@ -934,18 +955,19 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     const dataObj = body.data && typeof body.data === 'object' ? body.data : {};
     const filesArr = Array.isArray(body.files) ? body.files.slice(0, 8) : parseJsonSafe(sub.files_json, []);
     const diemGoc = kpiComputeFormRecordScore(form, dataObj, filesArr);
+    const alertRes = kpiEvaluateFormAlert(form, dataObj, filesArr);
     const diemCuoi = round2(diemGoc + (Number(sub.diem_dieu_chinh) || 0));
 
     await db.prepare(
       `UPDATE ext_kpi_form_sub
-       SET tuan = ?, data_json = ?, files_json = ?, diem_goc = ?, diem_cuoi = ?, cap_nhat = ?
+       SET tuan = ?, data_json = ?, files_json = ?, diem_goc = ?, diem_cuoi = ?, canh_bao = ?, cap_nhat = ?
        WHERE id = ?`
-    ).bind(nextTuan, JSON.stringify(dataObj), JSON.stringify(filesArr), diemGoc, diemCuoi, now, sub.id).run();
+    ).bind(nextTuan, JSON.stringify(dataObj), JSON.stringify(filesArr), diemGoc, diemCuoi, alertRes.message || '', now, sub.id).run();
 
     if (sub.kho_id && syncTicketAutoByKho) {
       await syncTicketAutoByKho(db, uid, sub.thang, ma, sub.kho_id);
     }
-    return json({ ok: true, id: sub.id, diem_goc: diemGoc, diem_cuoi: diemCuoi });
+    return json({ ok: true, id: sub.id, diem_goc: diemGoc, diem_cuoi: diemCuoi, canh_bao: alertRes.message || '' });
   }
 
   // ---------- Admin / QA / Manager Routes ----------

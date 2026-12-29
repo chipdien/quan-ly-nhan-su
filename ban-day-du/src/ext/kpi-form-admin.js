@@ -177,6 +177,17 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
                   '<div><label class="ext-kpi-lbl">Công thức (hỗ trợ +, -, *, /, &gt;=, &lt;, ==, if(đk, đúng, sai), so_file)</label><input id="kf-scfm" class="ext-kpi-inp" style="width:100%" value="' + esc(sc.formula || '') + '" placeholder="VD: if(file_kich_ban >= so_kich_ban, so_hs * thoi_luong, so_hs * thoi_luong * 0.5)"></div>' +
                 '</div>' +
               '</div>' +
+              (function () {
+                var al = sc.alert_cfg || {};
+                return '<div class="ext-kpi-box" style="margin-top:10px;background:#fff">' +
+                  '<label class="ext-kpi-lbl">Thiết lập cảnh báo tự động (tùy chọn — hiển thị trên app nhân viên &amp; quản trị)</label>' +
+                  '<div class="ext-kpi-grid">' +
+                    '<div><label class="ext-kpi-lbl">Điều kiện cảnh báo (công thức if trả về true / false)</label><input id="kf-al-fm" class="ext-kpi-inp" style="width:100%" value="' + esc(al.formula || '') + '" placeholder="VD: if(file_kich_ban &lt; so_kich_ban, true, false)"></div>' +
+                    '<div><label class="ext-kpi-lbl">Nội dung hiển thị khi kết quả TRUE</label><input id="kf-al-true" class="ext-kpi-inp" style="width:100%" value="' + esc(al.msg_true || '') + '" placeholder="VD: Thiếu file kịch bản — điểm chỉ tính 50%"></div>' +
+                    '<div><label class="ext-kpi-lbl">Nội dung hiển thị khi kết quả FALSE</label><input id="kf-al-false" class="ext-kpi-inp" style="width:100%" value="' + esc(al.msg_false || '') + '" placeholder="Để trống nếu không cần hiện khi false"></div>' +
+                  '</div>' +
+                '</div>';
+              })() +
               '<div class="ext-acts">' +
                 '<button type="button" id="kf-cancel" class="btn btn-soft">Hủy</button>' +
                 '<button type="button" id="kf-save" class="btn btn-pri">Lưu Form</button>' +
@@ -262,10 +273,13 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
             ? '<button type="button" class="btn btn-soft" data-kadj="' + esc(s.id) + '" data-nv="' + esc(s.ma_nv) + '" data-kho="' + esc(s.kho_id) + '">+/- Điểm</button> ' +
               '<button type="button" class="btn btn-soft" data-klock="' + esc(s.id) + '" data-act="' + (s.locked ? '0' : '1') + '">' + (s.locked ? 'Mở khóa' : 'Khóa') + '</button>'
             : '';
+          var warnHtml = s.canh_bao
+            ? '<div class="ext-req-meta" style="color:#b45309;font-weight:600;margin-top:3px">⚠️ ' + esc(s.canh_bao) + '</div>'
+            : '';
           return '<tr>' +
             '<td><b>' + esc(s.ma_nv) + '</b><div class="ext-req-meta">' + esc(s.tuan) + ' · ' + esc(fmtTs(s.tao)) + '</div><div>' + lockBadge + '</div></td>' +
             '<td><b>' + esc(formNameMap[s.form_id] || s.form_id) + '</b><div class="ext-req-meta">Nguồn: ' + esc(s.nguoi_nop) + '</div></td>' +
-            '<td><div style="font-size:12.5px">' + dataSummary + '</div>' + filesHtml + adjHtml + '</td>' +
+            '<td><div style="font-size:12.5px">' + dataSummary + '</div>' + filesHtml + warnHtml + adjHtml + '</td>' +
             '<td>Gốc: <b>' + esc(s.diem_goc) + '</b><br>Điều chỉnh: <b>' + esc(s.diem_dieu_chinh) + '</b><br>Cuối: <b style="color:var(--pri,#2F7D4F)">' + esc(s.diem_cuoi) + '</b></td>' +
             '<td>' + actBtns + '</td>' +
           '</tr>';
@@ -309,10 +323,18 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
         fst.editForm.kho_id = document.getElementById('kf-kho').value;
         fst.editForm.che_do_tinh = document.getElementById('kf-chedo').value;
         fst.editForm.mo_ta = document.getElementById('kf-mota').value;
+        var alFm = document.getElementById('kf-al-fm');
+        var alTrue = document.getElementById('kf-al-true');
+        var alFalse = document.getElementById('kf-al-false');
         fst.editForm.score_cfg = {
           mode: document.getElementById('kf-scmode').value,
           field_key: document.getElementById('kf-scfk').value,
-          formula: document.getElementById('kf-scfm').value
+          formula: document.getElementById('kf-scfm').value,
+          alert_cfg: {
+            formula: alFm ? alFm.value : '',
+            msg_true: alTrue ? alTrue.value : '',
+            msg_false: alFalse ? alFalse.value : ''
+          }
         };
         var fkeys = bd.querySelectorAll('.kf-fkey');
         var flbls = bd.querySelectorAll('.kf-flbl');
@@ -372,7 +394,16 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
             { key: 'so_kich_ban', label: 'Số lượng phiếu kịch bản giảng dạy', type: 'number', required: true, placeholder: 'VD: 1', default_value: '1', options: [] },
             { key: 'file_kich_ban', label: 'File kịch bản giảng dạy đính kèm', type: 'files', required: false, placeholder: '', default_value: '', options: [] }
           ],
-          score_cfg: { mode: 'formula', field_key: '', formula: 'if(file_kich_ban >= so_kich_ban, so_hs * thoi_luong, so_hs * thoi_luong * 0.5)' }
+          score_cfg: {
+            mode: 'formula',
+            field_key: '',
+            formula: 'if(file_kich_ban >= so_kich_ban, so_hs * thoi_luong, so_hs * thoi_luong * 0.5)',
+            alert_cfg: {
+              formula: 'if(file_kich_ban < so_kich_ban, true, false)',
+              msg_true: 'Thiếu file kịch bản đính kèm — điểm buổi dạy chỉ tính 50%',
+              msg_false: ''
+            }
+          }
         };
         render();
       };
