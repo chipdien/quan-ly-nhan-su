@@ -3359,7 +3359,8 @@ var HR = (function () {
   // files: [{path, mtime, sheets:[parseSheet(...)] , error}]
   function mergeFiles(files, log) {
     log = log || function () {};
-    var data = { NV: [], PB: [], CV: [], CA: [], KH: [], HD: [], PL: [], LS: [], DON: [], QP: [], GT: [], QT: [], CC: {}, BL: {} };
+    var data = { NV: [], PB: [], CV: [], CA: [], KH: [], HD: [], PL: [], LS: [], DON: [], QP: [], GT: [], QT: [], QD: [], CC: {}, BL: {} };
+    TYPES.forEach(function (t) { if (!data[t.k]) data[t.k] = t.monthly ? {} : []; }); // 30/12/2026 (1.0.15): loại bảng thêm sau (QD từ 1.0.12) thiếu ở đây làm Chọn thư mục, Chọn các file Excel ở trang bắt đầu báo Chưa đọc được dữ liệu
     var report = [], cand = {};
     files.forEach(function (f) {
       if (f.error) { report.push({ path: f.path, sheet: '', type: null, error: f.error }); log('  ✕ ' + f.path + ': KHÔNG ĐỌC ĐƯỢC – ' + f.error + '. Các file khác vẫn đọc tiếp.'); return; }
@@ -3387,7 +3388,7 @@ var HR = (function () {
       list.slice(1).forEach(function (o) { o.item.note = 'Trùng với ' + win.item.path + ', không dùng'; log('  ! Trùng ' + TYPE[tk].name + (ym ? ' tháng ' + ym : '') + ': dùng ' + win.item.path + ', bỏ qua ' + o.item.path); });
     });
     ['CC', 'BL'].forEach(function (k) { var o = {}; Object.keys(data[k]).sort().forEach(function (m) { o[m] = data[k][m]; }); data[k] = o; });
-    TYPES.forEach(function (t) { if (!t.monthly && !data[t.k].length && t.k !== 'PL') log('  ! Không tìm thấy bảng ' + t.name); });
+    TYPES.forEach(function (t) { if (!t.monthly && !data[t.k].length && t.k !== 'PL' && t.k !== 'QD') log('  ! Không tìm thấy bảng ' + t.name); });
     return { data: data, report: report };
   }
 
