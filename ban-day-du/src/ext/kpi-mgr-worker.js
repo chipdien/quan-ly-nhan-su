@@ -1,6 +1,8 @@
 // Middle Manager KPI Weekly/Stage Evaluation, Comments, Record Adjustments & Violation Deductions
 import {
   kpiCalcTicketTotal,
+  kpiCalcScoreByDirection,
+  kpiItemUsesActual,
   kpiEvalGrade,
   kpiEvalBonus,
   kpiEvalBonusAmount,
@@ -255,16 +257,16 @@ export async function kpiMgrFetch(req, env, url, helpers) {
       const qlActuals = body.actuals_ql && typeof body.actuals_ql === 'object' ? body.actuals_ql : {};
       const nextItems = curItems.map(it => {
         if (it.loai === 'auto') return it;
-        const target = it.chi_tieu != null && Number(it.chi_tieu) > 0 ? Number(it.chi_tieu) : null;
+        const useActual = kpiItemUsesActual(it);
         let nextThucDatQl = it.thuc_dat_ql != null ? it.thuc_dat_ql : null;
         let nextQl = it.diem_ql;
-        if (target !== null && Object.prototype.hasOwnProperty.call(qlActuals, it.kho_id)) {
+        if (useActual && Object.prototype.hasOwnProperty.call(qlActuals, it.kho_id)) {
           const aRaw = qlActuals[it.kho_id];
           if (aRaw === '' || aRaw === null || aRaw === undefined) {
             nextThucDatQl = null;
           } else if (Number.isFinite(Number(aRaw))) {
             nextThucDatQl = Math.max(0, Number(aRaw));
-            nextQl = clampCap((nextThucDatQl / target) * 100, it.tran_vuot);
+            nextQl = kpiCalcScoreByDirection(nextThucDatQl, it.chi_tieu, it.huong_tinh, it.cong_thuc, it.tran_vuot);
           }
         } else if (Object.prototype.hasOwnProperty.call(qlScores, it.kho_id)) {
           const val = qlScores[it.kho_id];
