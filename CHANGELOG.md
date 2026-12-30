@@ -13,6 +13,7 @@
 - **Sửa: mất đơn cũ ở phần mềm quản trị**: đơn đi muộn, về sớm, giải trình, làm thêm, đổi ca trước đầu tháng trước bị mất khỏi danh sách sau khi đồng bộ (máy chủ vẫn còn), tính lại tháng cũ thì thiếu căn cứ đơn đã duyệt. Nay giữ đủ, và lần đồng bộ đầu tiên tự tải bù khoảng 2 năm gần đây.
 - **Sửa: đã lập hợp đồng mới vẫn tính lương theo phụ lục, quyết định cũ** (góp ý người dùng): nay căn cứ có ngày hiệu lực muộn hơn thì áp dụng, và chỉ tính từ ngày hiệu lực. Hợp đồng ký sớm không còn bị áp dụng ngay từ ngày ký. Lời nhắc lập phụ lục, rà soát lương tối thiểu vùng, BHXH, báo cáo tính theo cùng cách. Bảng lương đã chốt giữ nguyên.
 - **Sửa: không xóa được phụ lục mất hợp đồng gốc** (góp ý người dùng): thêm nút Xóa ở dòng phụ lục, hoặc gắn phụ lục vào đúng hợp đồng. Xóa hợp đồng thì phụ lục của hợp đồng đó xóa theo, có báo trước.
+- **Sửa: màn hình treo khi gửi email kèm phiếu đánh giá thử việc** (góp ý người dùng): khung chờ luôn tắt, ghi nhận đã gửi cho ai; thư không gửi được thì hiện tên người nhận kèm lý do. Trước đây thư có thể đã gửi mà màn hình vẫn treo.
 - **Sửa: duyệt đơn nghỉ ở phần mềm quản trị** nay gửi thông báo tới điện thoại nhân viên như các loại đơn khác.
 
 ## 1.0.14 – Kỳ công theo ngày bắt đầu tùy chọn (ví dụ 26 tháng trước – 25 tháng này); đổi số hợp đồng lao động; sổ theo dõi việc sử dụng lao động theo mẫu TP-CC-36 cho văn phòng, phòng công chứng; tiết kiệm hạn mức gói miễn phí Cloudflare (sửa lỗi đồng bộ với đơn vị trên khoảng 48 người, đồng bộ lượt chấm chỉ nhận phần mới) (22/12/2026)

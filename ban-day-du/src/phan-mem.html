@@ -28230,11 +28230,14 @@ var cur = ndSnap(u), out = cur, sd = { n: 0, kept: 0 };
     });
     $('#dgMk', m).addEventListener('click', function () { dgMark(p, 'tự gửi (Zalo, giấy…)'); m.close(); render(); toast('Đã ghi nhận gửi phiếu', 'ok'); });
     var go2 = $('#dgGo', m); if (go2) go2.addEventListener('click', function () {
-      var b = busy('Đang gửi email…'); Promise.all([eN ? dgSendMail(p, 'nv') : null, eT ? dgSendMail(p, 'tbp') : null]).then(function (R) {
-        b(); var ok = R.filter(function (r) { return r && r.ok; }).length, err = R.filter(function (r) { return r && !r.ok; }).map(function (r) { return r.loi; });
-        if (ok) { dgMark(p, 'email ' + ok + ' người', [eN, eT].filter(Boolean).join(', ')); m.close(); render(); toast('Đã gửi ' + ok + ' email kèm phiếu', 'ok'); }
-        if (err.length) toast('Chưa gửi được ' + err.length + ' email', 'err', err[0] || '');
-      }, function (er) { b(); showErr('Chưa gửi được email', er); });
+      /* 30/12/2026 1.0.16 (góp ý người dùng): trước đây gọi sai lệnh tắt khung chờ nên thư đã gửi mà màn hình treo, không ghi nhận đã gửi */
+      var b = busy('Đang gửi email…'), L = [['nv', eN, 'nhân viên'], ['tbp', eT, 'trưởng bộ phận']].filter(function (z) { return z[1]; }), ok = [], err = [];
+      go2.disabled = true;
+      L.reduce(function (P, z) { return P.then(function () { return dgSendMail(p, z[0]); }).then(function (r) { if (r && r.ok) ok.push(z[1]); else err.push(z[2] + ' (' + z[1] + '): ' + ((r && r.loi) || 'không rõ lỗi')); }, function (er) { logErr('Gửi phiếu đánh giá thử việc', er); err.push(z[2] + ' (' + z[1] + '): ' + (er && er.message || er)); }); }, Promise.resolve()).then(function () {
+        b.done(); go2.disabled = false;
+        if (ok.length) { dgMark(p, 'email ' + ok.length + ' người', ok.join(', ')); m.close(); render(); toast('Đã gửi ' + ok.length + ' email kèm phiếu', 'ok', ok.join(', ')); }
+        if (err.length) toast('Chưa gửi được ' + err.length + ' email', 'err', err.join('; '));
+      });
     });
   };
   // tự gửi khi đến hạn (bản đầy đủ, đã thiết lập email) – mỗi người 1 lần, khi phần mềm được mở
