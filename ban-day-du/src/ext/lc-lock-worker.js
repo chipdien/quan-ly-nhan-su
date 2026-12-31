@@ -603,13 +603,27 @@ export async function lcLockFetch(req, env, url, helpers) {
     const shifts = {};
     for (const sh of (ccset.shifts || [])) {
       if (!sh || !sh.id) continue;
+      const baseH = shiftHours(sh);
+      const dayOvr = {};
+      for (let dow = 0; dow <= 6; dow++) {
+        const dt = sh.dayT && sh.dayT[dow];
+        const dk = sh.days && sh.days[dow];
+        if (dt && dt.inT && dt.outT) {
+          dayOvr[dow] = { inT: dt.inT, outT: dt.outT, hours: shiftHours(dt) };
+        } else if (dk === 'h') {
+          const hOut = sh.bFrom || sh.outT || '';
+          dayOvr[dow] = { inT: sh.inT || '', outT: hOut, hours: shiftHours({ inT: sh.inT, outT: hOut }) };
+        }
+      }
       shifts[sh.id] = {
         id: sh.id,
         name: sh.name || sh.id,
         inT: sh.inT || '',
         outT: sh.outT || '',
+        bFrom: sh.bFrom || '',
         k: sh.k || 'vp',
-        hours: shiftHours(sh)
+        hours: baseH,
+        dayOvr: dayOvr
       };
     }
 

@@ -535,7 +535,18 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     return !!code && code !== 'N' && code !== 'L' && code !== 'P' && code !== 'KL' && code !== 'Ô' && code !== 'TS' && code !== 'R';
   }
 
-  function formatShiftDesc(shiftsMap, code) {
+  function shiftOnIso(sh, iso) {
+    if (!sh) return null;
+    if (iso && sh.dayOvr) {
+      var dw = new Date(iso + 'T00:00:00Z').getUTCDay();
+      if (sh.dayOvr[dw]) {
+        return { id: sh.id, name: sh.name, inT: sh.dayOvr[dw].inT, outT: sh.dayOvr[dw].outT, hours: sh.dayOvr[dw].hours, k: sh.k };
+      }
+    }
+    return sh;
+  }
+
+  function formatShiftDesc(shiftsMap, code, iso) {
     if (!code) return '–';
     var special = {
       N: 'Nghỉ theo lịch (nghỉ hằng tuần)',
@@ -550,7 +561,7 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     var parts = String(code).split('+');
     var out = [];
     for (var i = 0; i < parts.length; i++) {
-      var sh = shiftsMap[parts[i]];
+      var sh = shiftOnIso(shiftsMap[parts[i]], iso);
       if (sh) {
         out.push(sh.id + ' (' + sh.name + (sh.inT && sh.outT ? ' · ' + sh.inT + '–' + sh.outT : '') + (sh.hours ? ' · ' + sh.hours + 'h' : '') + ')');
       } else {
@@ -577,7 +588,7 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
 
     var activeHtml = !cell
       ? '<span class="faint">Không có lịch phân ca ngày này</span>'
-      : '<b>' + esc(formatShiftDesc(shiftsMap, cell.k)) + '</b> ' +
+      : '<b>' + esc(formatShiftDesc(shiftsMap, cell.k, iso)) + '</b> ' +
         (cell.locked ? '<span class="ext-bd-pill ok">🔒 Đã chốt & hiệu lực</span>' : '<span class="ext-bd-pill warn">⏳ Nháp (chưa chốt)</span>');
 
     var bg = document.createElement('div');
@@ -596,10 +607,10 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
           (cell && cell.lock_info ? '<dt>Trạng thái khóa</dt><dd>' + esc(cell.lock_info) + '</dd>' : '') +
         '</dl>' +
         (cell ? '<div class="ext-bd-box"><h4>Đối chiếu các lớp dữ liệu ngày ' + esc(vnIso) + '</h4><dl class="ext-bd-kv">' +
-          '<dt>Lịch app nhân viên</dt><dd>' + (cell.d1_ca ? '<b>' + esc(formatShiftDesc(shiftsMap, cell.d1_ca)) + '</b>' : '<span class="faint">Chưa đẩy lên app</span>') + '</dd>' +
-          '<dt>Xếp ca trên phần mềm</dt><dd>' + (cell.sx_ca ? '<b>' + esc(formatShiftDesc(shiftsMap, cell.sx_ca)) + '</b>' : '<span class="faint">Không xếp ca riêng</span>') + '</dd>' +
-          '<dt>Ca hành chính phòng</dt><dd>' + (cell.vp_ca ? esc(formatShiftDesc(shiftsMap, cell.vp_ca)) : '<span class="faint">Không áp dụng (khối sản xuất)</span>') + '</dd>' +
-          '<dt>Đơn nghỉ đã duyệt</dt><dd>' + (cell.don_ca ? '<b>' + esc(formatShiftDesc(shiftsMap, cell.don_ca)) + '</b>' : '<span class="faint">Không có</span>') + '</dd>' +
+          '<dt>Lịch app nhân viên</dt><dd>' + (cell.d1_ca ? '<b>' + esc(formatShiftDesc(shiftsMap, cell.d1_ca, iso)) + '</b>' : '<span class="faint">Chưa đẩy lên app</span>') + '</dd>' +
+          '<dt>Xếp ca trên phần mềm</dt><dd>' + (cell.sx_ca ? '<b>' + esc(formatShiftDesc(shiftsMap, cell.sx_ca, iso)) + '</b>' : '<span class="faint">Không xếp ca riêng</span>') + '</dd>' +
+          '<dt>Ca hành chính phòng</dt><dd>' + (cell.vp_ca ? esc(formatShiftDesc(shiftsMap, cell.vp_ca, iso)) : '<span class="faint">Không áp dụng (khối sản xuất)</span>') + '</dd>' +
+          '<dt>Đơn nghỉ đã duyệt</dt><dd>' + (cell.don_ca ? '<b>' + esc(formatShiftDesc(shiftsMap, cell.don_ca, iso)) + '</b>' : '<span class="faint">Không có</span>') + '</dd>' +
           '<dt>Ngày lễ, tết</dt><dd>' + (cell.hol ? '<b>' + esc(cell.hol) + '</b>' : '<span class="faint">Không phải ngày lễ</span>') + '</dd>' +
         '</dl></div>' : '') +
         '<div style="display:flex;justify-content:flex-end;margin-top:14px"><button type="button" class="btn btn-sm btn-primary" id="extBdMOk">Đóng</button></div>' +
@@ -612,11 +623,11 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     bg.onclick = function (ev) { if (ev.target === bg) close(); };
   }
 
-  function boardShiftHours(shiftsMap, code) {
+  function boardShiftHours(shiftsMap, code, iso) {
     if (!code || code === 'N' || code === 'L' || code === 'P' || code === 'KL' || code === 'Ô' || code === 'TS' || code === 'R') return 0;
     var parts = String(code).split('+'), tot = 0;
     for (var i = 0; i < parts.length; i++) {
-      var sh = shiftsMap[parts[i]];
+      var sh = shiftOnIso(shiftsMap[parts[i]], iso);
       if (sh && sh.hours) tot += +sh.hours;
     }
     return tot;
@@ -646,7 +657,7 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
       var cols = days.map(function (iso) {
         var c = r.days && r.days[iso];
         if (!c || (boardState.status === 'locked' && !c.locked)) return '';
-        var h = boardShiftHours(d.shifts || {}, c.k);
+        var h = boardShiftHours(d.shifts || {}, c.k, iso);
         if (isBoardWorkCode(c.k)) { nCa++; hrs += h; }
         return c.k || '';
       });
@@ -747,7 +758,7 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
         if (boardState.status === 'locked' && !c.locked) {
           return '<td class="c draft"><button type="button" data-bd-cell="' + esc(r.id + '|' + iso) + '" title="Chưa chốt lịch">–</button></td>';
         }
-        var h = boardShiftHours(shiftsMap, c.k);
+        var h = boardShiftHours(shiftsMap, c.k, iso);
         if (isBoardWorkCode(c.k)) { nCa++; hrs += h; empDayAdds.push({ iso: iso, h: h }); }
         var cls = boardCellClass(c, shiftsMap) + (!c.locked ? ' draft' : '');
         return '<td class="c ' + cls + '"><button type="button" data-bd-cell="' + esc(r.id + '|' + iso) + '">' + esc(c.k) + '</button></td>';
