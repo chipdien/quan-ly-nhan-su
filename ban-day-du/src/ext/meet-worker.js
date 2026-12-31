@@ -332,7 +332,8 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
     const file = String(url.searchParams.get('file') || '').trim();
     const allow = {
       'tinyasr.wasm': 'https://dkaraush.github.io/tinyasr/web/tinyasr.wasm',
-      'vi.tzf': 'https://dkaraush.github.io/tinyasr/models/vi.tzf.gz'
+      'vi.tzf': 'https://dkaraush.github.io/tinyasr/models/vi.tzf.gz',
+      'silero_vad.onnx': 'https://dkaraush.github.io/tinyasr/models/silero_vad.onnx.gz'
     };
     const remoteUrl = allow[file];
     if (!remoteUrl) return bad('File tinyasr không hợp lệ.', 400);

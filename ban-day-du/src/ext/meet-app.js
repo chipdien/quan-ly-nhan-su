@@ -366,6 +366,7 @@ export const EXT_MEET_APP_JS = String.raw`
     Promise.all([
       fetchCachedAsset('tinyasr.wasm', setSt),
       fetchCachedAsset('vi.tzf', setSt),
+      fetchCachedAsset('silero_vad.onnx', setSt),
       fetch('/api/ext/meet/audio?id=' + encodeURIComponent(state.current.id), { credentials: 'same-origin' }).then(function(r){
         if (!r.ok) throw new Error('Không tải được file audio từ R2');
         return r.arrayBuffer();
@@ -374,7 +375,8 @@ export const EXT_MEET_APP_JS = String.raw`
       setSt('⏳ Đang giải mã âm thanh...');
       var wasmBuf = res[0];
       var modelBuf = res[1];
-      return decodeAudioTo16kMono(res[2]).then(function(pcm){
+      var vadBuf = res[2];
+      return decodeAudioTo16kMono(res[3]).then(function(pcm){
         setSt('⏳ tinyasr đang nhận diện...');
         return WebAssembly.instantiate(wasmBuf, { env: { now: function(){ return performance.now(); } } }).then(function(inst){
           var ex = inst.instance.exports;
@@ -382,9 +384,13 @@ export const EXT_MEET_APP_JS = String.raw`
           var mBytes = new Uint8Array(modelBuf);
           var mPtr = ex.tinyasr_alloc(mBytes.length);
           mem().set(mBytes, mPtr);
+          var vBytes = new Uint8Array(vadBuf);
+          var vPtr = ex.tinyasr_alloc(vBytes.length);
+          mem().set(vBytes, vPtr);
           var errPtr = ex.tinyasr_alloc(256);
-          var modelsPtr = ex.tinyasr_load(mPtr, mBytes.length, 0, 0, errPtr, 256);
+          var modelsPtr = ex.tinyasr_load(mPtr, mBytes.length, vPtr, vBytes.length, errPtr, 256);
           ex.tinyasr_dealloc(mPtr, mBytes.length);
+          ex.tinyasr_dealloc(vPtr, vBytes.length);
           if (!modelsPtr) {
             var eb = mem().subarray(errPtr, errPtr + 256);
             var ez = eb.indexOf(0);
