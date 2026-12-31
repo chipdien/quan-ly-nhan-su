@@ -135,12 +135,27 @@ export const EXT_MEET_APP_JS = String.raw`
         shareNames.push(esc(state.shares[s].ten_nv || state.shares[s].ma_nv) + ' (' + state.shares[s].role + ')');
       }
 
-      var audioHtml = c.r2_key
-        ? '<div style="display:flex;align-items:center;gap:10px;background:var(--moff,#F1EFE8);padding:10px 12px;border-radius:10px;margin-bottom:12px;flex-wrap:wrap;">' +
-            '<audio controls src="/api/ext/meet/audio?id=' + encodeURIComponent(c.id) + '" style="height:36px;flex:1;min-width:220px;"></audio>' +
-            '<span style="font-size:12px;color:var(--mmut,#5F6B5A);">R2: ' + fmtSize(c.r2_size) + '</span>' +
-          '</div>'
-        : '<div style="background:var(--moff,#F1EFE8);border:1px dashed var(--mline,#EAE6DA);padding:10px 12px;border-radius:10px;margin-bottom:12px;font-size:12.5px;color:var(--mmut,#5F6B5A);">Chưa có file ghi âm trên R2. Bạn có thể ghi âm trực tiếp hoặc upload file âm thanh.</div>';
+      var audios = [];
+      try { audios = JSON.parse(c.audios || '[]'); } catch (e) {}
+      if (!Array.isArray(audios)) audios = [];
+      if (audios.length === 0 && c.r2_key) {
+        audios.push({ id: 'legacy', name: 'audio', size: c.r2_size || 0 });
+      }
+      var audioHtml = '';
+      if (audios.length > 0) {
+        for (var ai = 0; ai < audios.length; ai++) {
+          var au = audios[ai];
+          audioHtml +=
+            '<div style="display:flex;align-items:center;gap:8px;background:var(--moff,#F1EFE8);padding:8px 12px;border-radius:10px;margin-bottom:8px;flex-wrap:wrap;">' +
+              '<audio controls src="/api/ext/meet/audio?id=' + encodeURIComponent(c.id) + '&aid=' + encodeURIComponent(au.id) + '" style="height:34px;flex:1;min-width:200px;"></audio>' +
+              '<span style="font-size:12px;color:var(--mmut,#5F6B5A);">' + esc(au.name || 'audio') + ' (' + fmtSize(au.size) + ')</span>' +
+              (canEdit ? '<button class="ext-m-btn pri ext-btn-asr-one" data-aid="' + esc(au.id) + '" style="min-height:32px;padding:0 10px;font-size:12px;">🗣️ Chuyển văn bản</button>' : '') +
+              (canEdit ? '<button class="ext-m-btn err ext-btn-del-aud" data-aid="' + esc(au.id) + '" style="min-height:32px;padding:0 10px;font-size:12px;">🗑</button>' : '') +
+            '</div>';
+        }
+      } else {
+        audioHtml = '<div style="background:var(--moff,#F1EFE8);border:1px dashed var(--mline,#EAE6DA);padding:10px 12px;border-radius:10px;margin-bottom:12px;font-size:12.5px;color:var(--mmut,#5F6B5A);">Chưa có file ghi âm trên R2. Bạn có thể ghi âm trực tiếp hoặc upload nhiều file âm thanh.</div>';
+      }
 
       var recControls = '';
       if (canEdit) {
@@ -316,8 +331,23 @@ export const EXT_MEET_APP_JS = String.raw`
 
     var btnAsr = document.getElementById('ext-btn-asr');
     if (btnAsr) btnAsr.onclick = function() {
-      runTinyAsrFromR2(btnAsr);
+      runTinyAsrFromR2(btnAsr, '');
     };
+    var asrOnes = document.querySelectorAll('.ext-btn-asr-one');
+    for (var k = 0; k < asrOnes.length; k++) {
+      asrOnes[k].onclick = function() {
+        runTinyAsrFromR2(this, this.getAttribute('data-aid'));
+      };
+    }
+    var delAuds = document.querySelectorAll('.ext-btn-del-aud');
+    for (var d = 0; d < delAuds.length; d++) {
+      delAuds[d].onclick = function() {
+        var aid = this.getAttribute('data-aid');
+        if (!confirm('Xóa file ghi âm này khỏi R2?')) return;
+        api('/api/ext/meet/audio/delete', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ id: state.current.id, aid: aid }) })
+          .then(function(r){ if (r && r.ok) loadDetail(state.current.id); else alert((r && r.error) || 'Lỗi xóa file'); });
+      };
+    }
   }
 
   function fetchCachedAsset(file, onStatus) {
@@ -358,16 +388,17 @@ export const EXT_MEET_APP_JS = String.raw`
     });
   }
 
-  function runTinyAsrFromR2(btn) {
+  function runTinyAsrFromR2(btn, aid) {
     btn.disabled = true;
     var setSt = function(t){ btn.textContent = t; };
     setSt('⏳ Đang tải tinyasr WASM...');
 
+    var audioUrl = '/api/ext/meet/audio?id=' + encodeURIComponent(state.current.id) + (aid ? '&aid=' + encodeURIComponent(aid) : '');
     Promise.all([
       fetchCachedAsset('tinyasr.wasm', setSt),
       fetchCachedAsset('vi.tzf', setSt),
       fetchCachedAsset('silero_vad.onnx', setSt),
-      fetch('/api/ext/meet/audio?id=' + encodeURIComponent(state.current.id), { credentials: 'same-origin' }).then(function(r){
+      fetch(audioUrl, { credentials: 'same-origin' }).then(function(r){
         if (!r.ok) throw new Error('Không tải được file audio từ R2');
         return r.arrayBuffer();
       })

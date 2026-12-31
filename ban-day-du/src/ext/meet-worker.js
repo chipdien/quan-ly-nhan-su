@@ -42,6 +42,9 @@ export async function meetEnsureSchema(db) {
     )`),
     db.prepare(`CREATE INDEX IF NOT EXISTS ext_meeting_logs_mid ON ext_meeting_logs (meeting_id, at DESC)`)
   ]);
+  try {
+    await db.prepare(`ALTER TABLE ext_meetings ADD COLUMN audios TEXT DEFAULT '[]'`).run();
+  } catch {}
 }
 
 function uid(prefix) {
@@ -231,32 +234,84 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
 
     const key = `meetings/${id}/${now}-${filename}`;
     await env.R2.put(key, buf, { httpMetadata: { contentType: mime } });
-    if (m.r2_key && m.r2_key !== key) {
-      try { await env.R2.delete(m.r2_key); } catch {}
-    }
     const dur = Number(url.searchParams.get('duration') || 0) || 0;
+    let audios = [];
+    try { audios = JSON.parse(m.audios || '[]'); } catch {}
+    if (!Array.isArray(audios)) audios = [];
+    if (audios.length === 0 && m.r2_key) {
+      audios.push({ id: 'legacy', r2_key: m.r2_key, name: 'audio', size: Number(m.r2_size || 0), mime: m.mime_type || 'audio/webm', duration_sec: Number(m.duration_sec || 0), created_at: m.created_at });
+    }
+    const newAudio = { id: uid('aud'), r2_key: key, name: filename, size: buf.byteLength, mime, duration_sec: dur, created_at: now };
+    audios.push(newAudio);
+    const totalSize = audios.reduce((sum, a) => sum + Number(a.size || 0), 0);
     await db.prepare(
-      'UPDATE ext_meetings SET r2_key = ?, r2_size = ?, mime_type = ?, duration_sec = ?, updated_at = ? WHERE id = ?'
-    ).bind(key, buf.byteLength, mime, dur, now, id).run();
+      'UPDATE ext_meetings SET r2_key = ?, r2_size = ?, mime_type = ?, duration_sec = ?, audios = ?, updated_at = ? WHERE id = ?'
+    ).bind(key, totalSize, mime, dur, JSON.stringify(audios), now, id).run();
     await addLog(db, id, actorMa, 'upload_audio', `${filename} (${buf.byteLength} bytes)`);
-    return json({ ok: true, r2_key: key, r2_size: buf.byteLength });
+    return json({ ok: true, audio: newAudio, audios, r2_size: totalSize });
+  }
+
+  // 6b. Xóa 1 file ghi âm trong cuộc họp
+  if (p === '/api/ext/meet/audio/delete' && req.method === 'POST') {
+    let body = {};
+    try { body = await req.json(); } catch {}
+    const id = String(body.id || '').trim();
+    const aid = String(body.aid || '').trim();
+    const m = await db.prepare('SELECT * FROM ext_meetings WHERE id = ? AND deleted_at IS NULL').bind(id).first();
+    if (!m) return bad('Không tìm thấy cuộc họp.', 404);
+    if (m.is_locked && !isAdmin) return bad('Cuộc họp đã bị khóa chỉnh sửa.', 403);
+    if (!isAdmin && m.owner_ma !== actorMa) {
+      const sh = await db.prepare("SELECT 1 FROM ext_meeting_shares WHERE meeting_id = ? AND ma_nv = ? AND role = 'editor'").bind(id, actorMa).first();
+      if (!sh) return bad('Bạn không có quyền xóa file ghi âm.', 403);
+    }
+    let audios = [];
+    try { audios = JSON.parse(m.audios || '[]'); } catch {}
+    if (!Array.isArray(audios)) audios = [];
+    if (audios.length === 0 && m.r2_key && aid === 'legacy') {
+      if (env.R2) { try { await env.R2.delete(m.r2_key); } catch {} }
+      await db.prepare("UPDATE ext_meetings SET r2_key = '', r2_size = 0, audios = '[]', updated_at = ? WHERE id = ?").bind(now, id).run();
+      return json({ ok: true, audios: [] });
+    }
+    const target = audios.find(a => a.id === aid);
+    if (!target) return bad('Không tìm thấy file ghi âm.', 404);
+    if (target.r2_key && env.R2) {
+      try { await env.R2.delete(target.r2_key); } catch {}
+    }
+    audios = audios.filter(a => a.id !== aid);
+    const totalSize = audios.reduce((sum, a) => sum + Number(a.size || 0), 0);
+    const lastKey = audios.length ? audios[audios.length - 1].r2_key : '';
+    await db.prepare('UPDATE ext_meetings SET r2_key = ?, r2_size = ?, audios = ?, updated_at = ? WHERE id = ?')
+      .bind(lastKey, totalSize, JSON.stringify(audios), now, id).run();
+    await addLog(db, id, actorMa, 'delete_audio', target.name || aid);
+    return json({ ok: true, audios, r2_size: totalSize });
   }
 
   // 7. Stream / tải audio từ R2
   if (p === '/api/ext/meet/audio' && req.method === 'GET') {
     if (!env.R2) return bad('Chưa cấu hình R2 bucket.', 500);
     const id = String(url.searchParams.get('id') || '').trim();
-    const m = await db.prepare('SELECT owner_ma, r2_key, mime_type, deleted_at FROM ext_meetings WHERE id = ?').bind(id).first();
-    if (!m || !m.r2_key) return bad('Không có file ghi âm.', 404);
+    const aid = String(url.searchParams.get('aid') || '').trim();
+    const m = await db.prepare('SELECT owner_ma, r2_key, mime_type, audios, deleted_at FROM ext_meetings WHERE id = ?').bind(id).first();
+    if (!m) return bad('Không tìm thấy cuộc họp.', 404);
     if (m.deleted_at && !isAdmin) return bad('Cuộc họp đã bị xóa.', 404);
     if (!isAdmin && m.owner_ma !== actorMa) {
       const sh = await db.prepare('SELECT 1 FROM ext_meeting_shares WHERE meeting_id = ? AND ma_nv = ?').bind(id, actorMa).first();
       if (!sh) return bad('Không có quyền nghe file này.', 403);
     }
-    const obj = await env.R2.get(m.r2_key);
+    let r2Key = m.r2_key;
+    let mime = m.mime_type || 'audio/webm';
+    if (aid) {
+      try {
+        const audios = JSON.parse(m.audios || '[]');
+        const found = Array.isArray(audios) ? audios.find(a => a.id === aid) : null;
+        if (found) { r2Key = found.r2_key; mime = found.mime || mime; }
+      } catch {}
+    }
+    if (!r2Key) return bad('Không có file ghi âm.', 404);
+    const obj = await env.R2.get(r2Key);
     if (!obj) return bad('File không tồn tại trên R2.', 404);
     const headers = new Headers();
-    headers.set('Content-Type', m.mime_type || 'audio/webm');
+    headers.set('Content-Type', mime);
     headers.set('Cache-Control', 'private, max-age=3600');
     return new Response(obj.body, { headers });
   }
@@ -292,39 +347,43 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
     return json({ ok: true });
   }
 
-  // 9. AI xử lý văn bản (tóm tắt, biên bản, action items, sửa chính tả)
+  // 9. AI xử lý văn bản (tóm tắt, biên bản, action items, sửa chính tả) qua gpt-6-luna
   if (p === '/api/ext/meet/ai' && req.method === 'POST') {
     let body = {};
     try { body = await req.json(); } catch {}
-    const id = String(body.id || '').trim();
     const task = String(body.task || 'summary'); // summary | minutes | actions | spellcheck
     const text = String(body.text || '').trim();
     if (!text) return bad('Chưa có nội dung văn bản để AI xử lý.', 400);
 
-    if (env.AI) {
-      const prompts = {
-        summary: 'Hãy tóm tắt ngắn gọn nội dung chính của cuộc họp sau bằng tiếng Việt (3-5 gạch đầu dòng):',
-        minutes: 'Hãy soạn biên bản cuộc họp chuyên nghiệp bằng tiếng Việt (gồm: Mục tiêu, Nội dung thảo luận, Kết luận) từ văn bản sau:',
-        actions: 'Hãy trích xuất danh sách Action Items (công việc cần làm, người phụ trách nếu có, hạn chót nếu có) dưới dạng JSON array [{"text":"...","assignee":"...","due":"...","done":false}] từ văn bản sau:',
-        spellcheck: 'Hãy sửa lỗi chính tả, dấu câu và chuẩn hóa lại đoạn văn bản tiếng Việt sau nhưng giữ nguyên ý nghĩa:'
-      };
-      try {
-        const res = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
+    const prompts = {
+      summary: 'Hãy tóm tắt ngắn gọn nội dung chính của cuộc họp sau bằng tiếng Việt (3-5 gạch đầu dòng):',
+      minutes: 'Hãy soạn biên bản cuộc họp chuyên nghiệp bằng tiếng Việt (gồm: Mục tiêu, Nội dung thảo luận, Kết luận) từ văn bản sau:',
+      actions: 'Hãy trích xuất danh sách Action Items (công việc cần làm, người phụ trách nếu có, hạn chót nếu có) dưới dạng JSON array [{"text":"...","assignee":"...","due":"...","done":false}] từ văn bản sau:',
+      spellcheck: 'Hãy sửa lỗi chính tả, dấu câu và chuẩn hóa lại đoạn văn bản tiếng Việt sau nhưng giữ nguyên ý nghĩa:'
+    };
+
+    try {
+      const aiRes = await fetch('https://omni.chipdien.net/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer sk-43f069d5eff02c56-7c4f13-25735a57'
+        },
+        body: JSON.stringify({
+          model: 'gpt-6-luna',
           messages: [
             { role: 'system', content: prompts[task] || prompts.summary },
-            { role: 'user', content: text.slice(0, 12000) }
+            { role: 'user', content: text.slice(0, 24000) }
           ]
-        });
-        return json({ ok: true, result: res.response || '', ai: true });
-      } catch (e) {
-        return bad('Lỗi gọi Workers AI: ' + (e.message || e), 500);
-      }
+        })
+      });
+      const data = await aiRes.json();
+      if (!aiRes.ok) return bad('Lỗi AI (' + aiRes.status + '): ' + (data && data.error && data.error.message ? data.error.message : JSON.stringify(data)), 502);
+      const out = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+      return json({ ok: true, result: out, ai: true });
+    } catch (e) {
+      return bad('Lỗi kết nối AI: ' + (e.message || e), 500);
     }
-    return json({
-      ok: true,
-      ai: false,
-      result: `[Chưa bật binding AI trong wrangler.jsonc]\n\nBản nháp ${task} từ ${text.length} ký tự:\n` + text.slice(0, 400) + (text.length > 400 ? '...' : '')
-    });
   }
 
   // 9b. Phục vụ & cache tinyasr.wasm + vi.tzf trên R2 của công ty
