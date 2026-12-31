@@ -18,7 +18,7 @@ import { devEnsureSchema, devFetch } from './dev-worker.js';
 import { tbEnsureSchema, tbFetch } from './tb-worker.js';
 import { lcLockEnsureSchema, lcLockFetch } from './lc-lock-worker.js';
 
-export const EXT_REV = 43;
+export const EXT_REV = 44;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }
@@ -231,10 +231,10 @@ export async function extEnsureSchema(db) {
       await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '14') ON CONFLICT(k) DO UPDATE SET v = '14'").run();
     } catch { }
   }
-  if (sv < 15) {
+  if (sv < 16) {
     await lcLockEnsureSchema(db);
     try {
-      await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '15') ON CONFLICT(k) DO UPDATE SET v = '15'").run();
+      await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '16') ON CONFLICT(k) DO UPDATE SET v = '16'").run();
     } catch { }
   }
 }

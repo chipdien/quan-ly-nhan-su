@@ -10,13 +10,27 @@ export const LC_LOCK_SCHEMA = [
     locked_by TEXT NOT NULL,
     locked_at TEXT NOT NULL,
     note TEXT DEFAULT '',
+    notified_at TEXT DEFAULT '',
+    notified_by TEXT DEFAULT '',
     PRIMARY KEY (unit_id, ky_key, dept)
   )`,
   `CREATE INDEX IF NOT EXISTS ext_lc_dept_lock_uk ON ext_lc_dept_lock (unit_id, ky_key)`
 ];
 
+const LC_LOCK_MIGRATE = [
+  `ALTER TABLE ext_lc_dept_lock ADD COLUMN notified_at TEXT DEFAULT ''`,
+  `ALTER TABLE ext_lc_dept_lock ADD COLUMN notified_by TEXT DEFAULT ''`
+];
+
 export async function lcLockEnsureSchema(db) {
   await db.batch(LC_LOCK_SCHEMA.map(s => db.prepare(s)));
+  for (const sql of LC_LOCK_MIGRATE) {
+    try {
+      await db.prepare(sql).run();
+    } catch (e) {
+      if (!/duplicate column/i.test(String(e && e.message))) throw e;
+    }
+  }
 }
 
 function vnNowStr(nowMs) {
@@ -38,6 +52,24 @@ export function lcIsoToKyKey(kyMode, iso) {
   const mon = new Date(dt.getTime() - ((dow + 6) % 7) * 86400000);
   const p = n => (n < 10 ? '0' : '') + n;
   return mon.getUTCFullYear() + '-' + p(mon.getUTCMonth() + 1) + '-' + p(mon.getUTCDate());
+}
+
+export function lcKyRange(kyMode, kyKey) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(kyKey || ''))) return null;
+  if (kyMode === 'ngay') return { a: kyKey, b: kyKey };
+  if (kyMode === 'thang') {
+    const y = Number(kyKey.slice(0, 4));
+    const m = Number(kyKey.slice(5, 7));
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const p = n => (n < 10 ? '0' : '') + n;
+    return { a: kyKey.slice(0, 7) + '-01', b: kyKey.slice(0, 7) + '-' + p(last) };
+  }
+  const y = Number(kyKey.slice(0, 4));
+  const m = Number(kyKey.slice(5, 7));
+  const d = Number(kyKey.slice(8, 10));
+  const end = new Date(Date.UTC(y, m - 1, d) + 6 * 86400000);
+  const p = n => (n < 10 ? '0' : '') + n;
+  return { a: kyKey, b: end.getUTCFullYear() + '-' + p(end.getUTCMonth() + 1) + '-' + p(end.getUTCDate()) };
 }
 
 function canManageLocks(QS) {
@@ -117,8 +149,8 @@ export async function lcLockFetch(req, env, url, helpers) {
     if (!QS.unitOk(unitId)) return bad('Tài khoản không được giao công ty này.', 403);
 
     const rows = kyKey
-      ? (await db.prepare('SELECT unit_id, ky_key, dept, locked_by, locked_at, note FROM ext_lc_dept_lock WHERE unit_id = ? AND ky_key = ? ORDER BY dept').bind(unitId, kyKey).all()).results
-      : (await db.prepare('SELECT unit_id, ky_key, dept, locked_by, locked_at, note FROM ext_lc_dept_lock WHERE unit_id = ? ORDER BY ky_key DESC, dept').bind(unitId).all()).results;
+      ? (await db.prepare('SELECT unit_id, ky_key, dept, locked_by, locked_at, note, notified_at, notified_by FROM ext_lc_dept_lock WHERE unit_id = ? AND ky_key = ? ORDER BY dept').bind(unitId, kyKey).all()).results
+      : (await db.prepare('SELECT unit_id, ky_key, dept, locked_by, locked_at, note, notified_at, notified_by FROM ext_lc_dept_lock WHERE unit_id = ? ORDER BY ky_key DESC, dept').bind(unitId).all()).results;
 
     return json({
       ok: true,
@@ -167,6 +199,130 @@ export async function lcLockFetch(req, env, url, helpers) {
     }
 
     return json({ ok: true, lock: lock, unit_id: unitId, ky_key: kyKey, dept: dept });
+  }
+
+  if (p === '/api/ext/lc-lock/notify' && req.method === 'POST') {
+    if (!canManageLocks(QS)) return bad('Tài khoản không có quyền thông báo lịch phòng ban.', 403);
+    let body;
+    try {
+      body = await req.json();
+    } catch {
+      return bad('Dữ liệu gửi lên không hợp lệ.');
+    }
+    const unitId = String((body && body.unit_id) || '').trim();
+    const kyKey = String((body && body.ky_key) || '').trim();
+    const dept = String((body && body.dept) || '').trim();
+
+    if (!/^[A-Za-z0-9._-]{1,80}$/.test(unitId)) return bad('Thiếu mã công ty.');
+    if (!QS.unitOk(unitId)) return bad('Tài khoản không được giao công ty này.', 403);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(kyKey)) return bad('Mã kỳ không hợp lệ.');
+    if (!dept || dept.length > 120) return bad('Thiếu tên phòng ban.');
+
+    const lk = await db.prepare('SELECT dept FROM ext_lc_dept_lock WHERE unit_id = ? AND ky_key = ? AND dept = ?')
+      .bind(unitId, kyKey, dept).first();
+    if (!lk) return bad('Cần khóa lịch phòng ban "' + dept + '" trước khi thông báo.');
+
+    const L0 = await helpers.xcLoad(db, 'unit:' + unitId);
+    if (!L0 || L0.loi || !L0.u) return bad((L0 && L0.loi) || 'Không tải được dữ liệu công ty.', 404);
+    const u = L0.u;
+    const lich = (u && u.lich) || {};
+    const kyMode = (lich.cfg && lich.cfg.ky) || 'tuan';
+    const range = lcKyRange(kyMode, kyKey);
+    if (!range) return bad('Không xác định được khoảng ngày của kỳ.');
+
+    const empIds = [];
+    for (const e of (u.data && u.data.NV) || []) {
+      if (e && e['Mã NV'] && String(e['Phòng ban'] || '') === dept) {
+        empIds.push(String(e['Mã NV']).trim());
+      }
+    }
+    const empUpper = empIds.map(x => x.toUpperCase()).filter(Boolean);
+
+    // Ensure cfg.lich_cfg includes employees of this department so app /api/nv returns o.lich
+    const cfgRow = await db.prepare("SELECT v FROM cfg WHERE k = 'lich_cfg'").first();
+    let lc = null;
+    try { lc = cfgRow && cfgRow.v ? JSON.parse(cfgRow.v) : null; } catch { lc = null; }
+    if (!lc || typeof lc !== 'object') {
+      const ccShifts = ((u.ccset && u.ccset.shifts) || []).filter(x => x && x.k === 'sx');
+      const shifts = ccShifts.length ? ccShifts : ((u.ccset && u.ccset.shifts) || []);
+      lc = {
+        ky: kyMode,
+        mode: (lich.cfg && lich.cfg.mode === 'nv') ? 'nv' : 'ql',
+        ca: shifts.slice(0, 30).map(x => ({
+          id: String(x.id || '').slice(0, 10),
+          ten: String(x.name || x.id || '').slice(0, 60),
+          vao: String(x.inT || '').slice(0, 5),
+          ra: String(x.outT || '').slice(0, 5),
+          gio: 0,
+          mau: '#2563eb',
+          som: +x.pre || 0,
+          som_ngay: [],
+          cn: x.cn || [],
+          dow: x.dow || null
+        })).filter(x => x.id),
+        kh: [
+          { k: 'N', t: 'Nghỉ theo lịch', mau: '#64748b', chinh: 1 },
+          { k: 'P', t: 'Nghỉ phép năm', mau: '#0ea5e9', chinh: 1 },
+          { k: 'KL', t: 'Nghỉ không lương', mau: '#ef4444', chinh: 1 }
+        ],
+        mo: [],
+        sx: empUpper,
+        cn: [],
+        can: {},
+        at: Date.now()
+      };
+      await db.prepare("INSERT INTO cfg (k, v) VALUES ('lich_cfg', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")
+        .bind(JSON.stringify(lc)).run();
+    } else {
+      const sxSet = new Set((lc.sx || []).map(x => String(x).toUpperCase()));
+      let changed = false;
+      for (const ma of empUpper) {
+        if (!sxSet.has(ma)) { sxSet.add(ma); changed = true; }
+      }
+      if (changed) {
+        lc.sx = Array.from(sxSet).slice(0, 2000);
+        lc.at = Date.now();
+        await db.prepare("INSERT INTO cfg (k, v) VALUES ('lich_cfg', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")
+          .bind(JSON.stringify(lc)).run();
+      }
+    }
+
+    const dMap = lich.d || {};
+    const dcnMap = lich.dcn || {};
+    const stmts = [];
+    let cellCount = 0;
+    for (const rawId of empIds) {
+      const ma = rawId.toUpperCase();
+      stmts.push(
+        db.prepare('DELETE FROM lich WHERE ma = ? AND ngay BETWEEN ? AND ?').bind(ma, range.a, range.b),
+        db.prepare('DELETE FROM dk_ca WHERE ma = ? AND ngay BETWEEN ? AND ?').bind(ma, range.a, range.b)
+      );
+      const empDays = dMap[rawId] || dMap[ma] || {};
+      const empCn = dcnMap[rawId] || dcnMap[ma] || {};
+      for (const iso of Object.keys(empDays)) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || iso < range.a || iso > range.b) continue;
+        const c = String(empDays[iso] || '').slice(0, 40);
+        if (!c) continue;
+        const cnObj = empCn[iso];
+        const cnStr = cnObj && typeof cnObj === 'object' ? JSON.stringify(cnObj) : null;
+        stmts.push(
+          db.prepare('INSERT INTO lich (ma, ngay, ca, ky, cn) VALUES (?, ?, ?, ?, ?) ON CONFLICT(ma, ngay) DO UPDATE SET ca = excluded.ca, ky = excluded.ky, cn = excluded.cn')
+            .bind(ma, iso, c, kyKey.slice(0, 20), cnStr)
+        );
+        cellCount++;
+      }
+    }
+    for (let i = 0; i < stmts.length; i += 400) {
+      await db.batch(stmts.slice(i, i + 400));
+    }
+
+    const nowStr = vnNowStr(Date.now());
+    const actor = String(U.ten || U.tk || U.id || 'Quản trị');
+    await db.prepare('UPDATE ext_lc_dept_lock SET notified_at = ?, notified_by = ? WHERE unit_id = ? AND ky_key = ? AND dept = ?')
+      .bind(nowStr, actor, unitId, kyKey, dept).run();
+    await helpers.qtLog(db, U, 'thông báo lịch phòng ban', 'unit:' + unitId, dept + ' · kỳ ' + kyKey + ' (' + empIds.length + ' người, ' + cellCount + ' ô)');
+
+    return json({ ok: true, emp_count: empIds.length, cell_count: cellCount, notified_at: nowStr, notified_by: actor });
   }
 
   return null;
