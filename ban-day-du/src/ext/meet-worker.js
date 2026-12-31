@@ -332,7 +332,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
     const file = String(url.searchParams.get('file') || '').trim();
     const allow = {
       'tinyasr.wasm': 'https://dkaraush.github.io/tinyasr/web/tinyasr.wasm',
-      'vi.tzf': 'https://dkaraush.github.io/tinyasr/models/vi.tzf'
+      'vi.tzf': 'https://dkaraush.github.io/tinyasr/models/vi.tzf.gz'
     };
     const remoteUrl = allow[file];
     if (!remoteUrl) return bad('File tinyasr không hợp lệ.', 400);
@@ -348,7 +348,14 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
     }
     const resp = await fetch(remoteUrl);
     if (!resp.ok) return bad('Không tải được ' + file + ' (' + resp.status + ')', 502);
-    const buf = await resp.arrayBuffer();
+    let buf;
+    if (remoteUrl.endsWith('.gz')) {
+      const ds = new DecompressionStream('gzip');
+      const decompressed = resp.body.pipeThrough(ds);
+      buf = await new Response(decompressed).arrayBuffer();
+    } else {
+      buf = await resp.arrayBuffer();
+    }
     if (env.R2) {
       try {
         await env.R2.put(r2Key, buf, {
