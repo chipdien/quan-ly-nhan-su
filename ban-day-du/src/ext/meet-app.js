@@ -382,43 +382,52 @@ export const EXT_MEET_APP_JS = String.raw`
           var mBytes = new Uint8Array(modelBuf);
           var mPtr = ex.tinyasr_alloc(mBytes.length);
           mem().set(mBytes, mPtr);
-          var errPtr = ex.tinyasr_alloc(4);
-          var modelsPtr = ex.tinyasr_models_new(mPtr, mBytes.length, errPtr);
-          ex.tinyasr_free(mPtr, mBytes.length);
-          if (!modelsPtr) throw new Error('Không khởi tạo được model tinyasr vi.tzf');
+          var errPtr = ex.tinyasr_alloc(256);
+          var modelsPtr = ex.tinyasr_load(mPtr, mBytes.length, 0, 0, errPtr, 256);
+          ex.tinyasr_dealloc(mPtr, mBytes.length);
+          if (!modelsPtr) {
+            var eb = mem().subarray(errPtr, errPtr + 256);
+            var ez = eb.indexOf(0);
+            var emsg = new TextDecoder().decode(ez >= 0 ? eb.subarray(0, ez) : eb);
+            ex.tinyasr_dealloc(errPtr, 256);
+            throw new Error(emsg || 'Không khởi tạo được model tinyasr vi.tzf');
+          }
 
           var langBytes = new TextEncoder().encode('vi\0');
           var langPtr = ex.tinyasr_alloc(langBytes.length);
           mem().set(langBytes, langPtr);
-          var filePtr = ex.tinyasr_file_new(modelsPtr, langPtr, 1, errPtr, 0);
-          ex.tinyasr_free(langPtr, langBytes.length);
-          ex.tinyasr_free(errPtr, 4);
+          var filePtr = ex.tinyasr_file_new(modelsPtr, langPtr, 1, errPtr, 256);
+          ex.tinyasr_dealloc(langPtr, langBytes.length);
+          ex.tinyasr_dealloc(errPtr, 256);
           if (!filePtr) throw new Error('Không tạo được phiên nhận diện tinyasr');
 
-          var pcmBytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
-          var chunkSamples = 16000 * 10;
+          var parts = [];
+          var outBufPtr = ex.tinyasr_alloc(4096);
+          var drain = function() {
+            while (true) {
+              var nOut = ex.tinyasr_file_next(filePtr, outBufPtr, 4096);
+              if (!nOut || nOut <= 0) break;
+              parts.push(new TextDecoder().decode(new Uint8Array(ex.memory.buffer, outBufPtr, nOut)));
+            }
+          };
+
+          var chunkSamples = 80000;
           for (var off = 0; off < pcm.length; off += chunkSamples) {
             var end = Math.min(pcm.length, off + chunkSamples);
             var n = end - off;
             var pPtr = ex.tinyasr_alloc(n * 4);
             new Float32Array(ex.memory.buffer, pPtr, n).set(pcm.subarray(off, end));
-            ex.tinyasr_file_feed(filePtr, pPtr, n);
-            ex.tinyasr_free(pPtr, n * 4);
+            ex.tinyasr_file_push(filePtr, pPtr, n);
+            ex.tinyasr_dealloc(pPtr, n * 4);
+            drain();
           }
 
-          var outLenPtr = ex.tinyasr_alloc(4);
-          var outPtr = ex.tinyasr_file_finish(filePtr, outLenPtr);
-          var outLen = new Int32Array(ex.memory.buffer, outLenPtr, 1)[0];
-          var text = '';
-          if (outPtr && outLen > 0) {
-            text = new TextDecoder().decode(new Uint8Array(ex.memory.buffer, outPtr, outLen));
-            ex.tinyasr_free(outPtr, outLen);
-          }
-          ex.tinyasr_free(outLenPtr, 4);
+          ex.tinyasr_file_finish(filePtr);
+          drain();
+          ex.tinyasr_dealloc(outBufPtr, 4096);
           ex.tinyasr_file_free(filePtr);
-          ex.tinyasr_models_free(modelsPtr);
 
-          text = String(text || '').trim();
+          var text = parts.join(' ').trim();
           if (!text) throw new Error('Không nhận diện được lời nói trong file âm thanh.');
           return api('/api/ext/meet/update', {
             method: 'POST',
