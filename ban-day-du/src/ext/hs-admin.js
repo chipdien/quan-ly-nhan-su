@@ -1046,6 +1046,14 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
         ensureExtNav();
       }).observe(navEl, { childList: true });
     }
+    var pgEl = document.getElementById('page');
+    if (pgEl && window.MutationObserver) {
+      new MutationObserver(function () {
+        if (location.hash === '#ext-caidat' && !document.getElementById('ext-r2-sec')) {
+          setTimeout(renderExtSettingsPage, 0);
+        }
+      }).observe(pgEl, { childList: true });
+    }
     window.addEventListener('hashchange', function () {
       document.addEventListener('click', function (e) {
       var btn = e.target && e.target.closest ? e.target.closest('[data-act="kho"]') : null;

@@ -747,7 +747,7 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
 
     var gUid = globalUnitId();
     if (!fst.ctx || (gUid && gUid !== fst.uid)) {
-      pg.innerHTML = '<div class="card card-pad">Đang tải cấu hình Form báo cáo KPI...</div>';
+      pg.innerHTML = '<div id="ext-kpi-forms-loading" class="card card-pad">Đang tải cấu hình Form báo cáo KPI...</div>';
       var q = gUid ? ('?uid=' + encodeURIComponent(gUid)) : '';
       api('/api/ext/kpi/context' + q).then(function (r) {
         if (!r || !r.ok) {
@@ -788,6 +788,14 @@ export const EXT_KPI_FORM_ADMIN_JS = String.raw`;(function () {
       new MutationObserver(function () {
         ensureFormNav();
       }).observe(navEl, { childList: true, subtree: true });
+    }
+    var pgEl = document.getElementById('page');
+    if (pgEl && window.MutationObserver) {
+      new MutationObserver(function () {
+        if (location.hash === '#ext-kpi-forms' && !document.getElementById('ext-kpi-forms-body') && !document.getElementById('ext-kpi-forms-loading')) {
+          setTimeout(renderStandalonePage, 0);
+        }
+      }).observe(pgEl, { childList: true });
     }
     window.addEventListener('hashchange', function () {
       if (location.hash === '#ext-kpi-forms') setTimeout(renderStandalonePage, 0);
