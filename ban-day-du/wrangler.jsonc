@@ -13,7 +13,6 @@
   "r2_buckets": [
     { "binding": "R2", "bucket_name": "vietelite-nhansu-files" }
   ],
-  "ai": { "binding": "AI" },
   // Gửi báo cáo định kỳ: máy chủ tự kiểm tra 15 phút/lần, đến giờ thì gửi
   "triggers": { "crons": ["*/15 * * * *"] },
   "observability": { "enabled": true },
@@ -37,7 +36,6 @@
       "r2_buckets": [
         { "binding": "R2", "bucket_name": "vietelite-nhansu-files-dev" }
       ],
-      "ai": { "binding": "AI" },
       "triggers": { "crons": [] }
     }
   }

@@ -316,19 +316,126 @@ export const EXT_MEET_APP_JS = String.raw`
 
     var btnAsr = document.getElementById('ext-btn-asr');
     if (btnAsr) btnAsr.onclick = function() {
-      btnAsr.disabled = true;
-      btnAsr.textContent = '⏳ Đang chuyển đổi...';
-      api('/api/ext/meet/transcribe', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ id: state.current.id }) })
-        .then(function(r){
-          btnAsr.disabled = false;
-          btnAsr.textContent = '🗣️ Chuyển âm thanh sang văn bản';
-          if (r && r.ok) {
-            loadDetail(state.current.id);
-          } else {
-            alert((r && r.error) || 'Không thể chuyển đổi âm thanh.');
-          }
-        });
+      runTinyAsrFromR2(btnAsr);
     };
+  }
+
+  function fetchCachedAsset(file, onStatus) {
+    var url = '/api/ext/meet/tinyasr-asset?file=' + encodeURIComponent(file);
+    if (!window.caches) {
+      return fetch(url, { credentials: 'same-origin' }).then(function(r){
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.arrayBuffer();
+      });
+    }
+    return caches.open('ext-tinyasr-v1').then(function(cache){
+      return cache.match(url).then(function(hit){
+        if (hit) return hit.arrayBuffer();
+        if (onStatus) onStatus('⏳ Đang tải ' + file + '...');
+        return fetch(url, { credentials: 'same-origin' }).then(function(r){
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          cache.put(url, r.clone());
+          return r.arrayBuffer();
+        });
+      });
+    });
+  }
+
+  function decodeAudioTo16kMono(buf) {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    var ctx = new AC();
+    return ctx.decodeAudioData(buf).then(function(ab){
+      var len = Math.ceil(ab.duration * 16000);
+      var off = new OfflineAudioContext(1, len, 16000);
+      var src = off.createBufferSource();
+      src.buffer = ab;
+      src.connect(off.destination);
+      src.start(0);
+      return off.startRendering();
+    }).then(function(rendered){
+      try { ctx.close(); } catch (e) {}
+      return rendered.getChannelData(0);
+    });
+  }
+
+  function runTinyAsrFromR2(btn) {
+    btn.disabled = true;
+    var setSt = function(t){ btn.textContent = t; };
+    setSt('⏳ Đang tải tinyasr WASM...');
+
+    Promise.all([
+      fetchCachedAsset('tinyasr.wasm', setSt),
+      fetchCachedAsset('vi.tzf', setSt),
+      fetch('/api/ext/meet/audio?id=' + encodeURIComponent(state.current.id), { credentials: 'same-origin' }).then(function(r){
+        if (!r.ok) throw new Error('Không tải được file audio từ R2');
+        return r.arrayBuffer();
+      })
+    ]).then(function(res){
+      setSt('⏳ Đang giải mã âm thanh...');
+      var wasmBuf = res[0];
+      var modelBuf = res[1];
+      return decodeAudioTo16kMono(res[2]).then(function(pcm){
+        setSt('⏳ tinyasr đang nhận diện...');
+        return WebAssembly.instantiate(wasmBuf, { env: { now: function(){ return performance.now(); } } }).then(function(inst){
+          var ex = inst.instance.exports;
+          var mem = function(){ return new Uint8Array(ex.memory.buffer); };
+          var mBytes = new Uint8Array(modelBuf);
+          var mPtr = ex.tinyasr_alloc(mBytes.length);
+          mem().set(mBytes, mPtr);
+          var errPtr = ex.tinyasr_alloc(4);
+          var modelsPtr = ex.tinyasr_models_new(mPtr, mBytes.length, errPtr);
+          ex.tinyasr_free(mPtr, mBytes.length);
+          if (!modelsPtr) throw new Error('Không khởi tạo được model tinyasr vi.tzf');
+
+          var langBytes = new TextEncoder().encode('vi\0');
+          var langPtr = ex.tinyasr_alloc(langBytes.length);
+          mem().set(langBytes, langPtr);
+          var filePtr = ex.tinyasr_file_new(modelsPtr, langPtr, 1, errPtr, 0);
+          ex.tinyasr_free(langPtr, langBytes.length);
+          ex.tinyasr_free(errPtr, 4);
+          if (!filePtr) throw new Error('Không tạo được phiên nhận diện tinyasr');
+
+          var pcmBytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+          var chunkSamples = 16000 * 10;
+          for (var off = 0; off < pcm.length; off += chunkSamples) {
+            var end = Math.min(pcm.length, off + chunkSamples);
+            var n = end - off;
+            var pPtr = ex.tinyasr_alloc(n * 4);
+            new Float32Array(ex.memory.buffer, pPtr, n).set(pcm.subarray(off, end));
+            ex.tinyasr_file_feed(filePtr, pPtr, n);
+            ex.tinyasr_free(pPtr, n * 4);
+          }
+
+          var outLenPtr = ex.tinyasr_alloc(4);
+          var outPtr = ex.tinyasr_file_finish(filePtr, outLenPtr);
+          var outLen = new Int32Array(ex.memory.buffer, outLenPtr, 1)[0];
+          var text = '';
+          if (outPtr && outLen > 0) {
+            text = new TextDecoder().decode(new Uint8Array(ex.memory.buffer, outPtr, outLen));
+            ex.tinyasr_free(outPtr, outLen);
+          }
+          ex.tinyasr_free(outLenPtr, 4);
+          ex.tinyasr_file_free(filePtr);
+          ex.tinyasr_models_free(modelsPtr);
+
+          text = String(text || '').trim();
+          if (!text) throw new Error('Không nhận diện được lời nói trong file âm thanh.');
+          return api('/api/ext/meet/update', {
+            method: 'POST',
+            headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({ id: state.current.id, transcript: text })
+          }).then(function(){
+            btn.disabled = false;
+            btn.textContent = '🗣️ Chuyển âm thanh sang văn bản';
+            loadDetail(state.current.id);
+          });
+        });
+      });
+    }).catch(function(err){
+      btn.disabled = false;
+      btn.textContent = '🗣️ Chuyển âm thanh sang văn bản';
+      alert('Lỗi tinyasr: ' + (err && err.message ? err.message : err));
+    });
   }
 
   function bindAiBtn(btnId, task, targetId) {

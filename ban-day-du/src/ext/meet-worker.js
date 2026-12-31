@@ -327,31 +327,39 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
     });
   }
 
-  // 9b. Chuyển âm thanh từ R2 sang văn bản (Workers AI Whisper)
-  if (p === '/api/ext/meet/transcribe' && req.method === 'POST') {
-    let body = {};
-    try { body = await req.json(); } catch {}
-    const id = String(body.id || '').trim();
-    const m = await db.prepare('SELECT * FROM ext_meetings WHERE id = ? AND deleted_at IS NULL').bind(id).first();
-    if (!m) return bad('Không tìm thấy cuộc họp.', 404);
-    if (!m.r2_key) return bad('Cuộc họp chưa có file ghi âm trên R2.', 400);
-    if (m.is_locked && !isAdmin) return bad('Cuộc họp đã bị khóa chỉnh sửa.', 403);
-    if (!env.R2) return bad('Chưa cấu hình R2 bucket.', 500);
-    if (!env.AI) return bad('Chưa bật binding AI (Workers AI) trong wrangler.jsonc để chạy Whisper, hoặc cần nạp model tinyasr WASM trên trình duyệt.', 400);
-
-    const obj = await env.R2.get(m.r2_key);
-    if (!obj) return bad('Không tìm thấy file âm thanh trên R2.', 404);
-    try {
-      const audioBytes = [...new Uint8Array(await obj.arrayBuffer())];
-      const res = await env.AI.run('@cf/openai/whisper', { audio: audioBytes });
-      const text = String((res && res.text) || '').trim();
-      if (!text) return bad('Không nhận diện được giọng nói từ file âm thanh.', 400);
-      await db.prepare('UPDATE ext_meetings SET transcript = ?, updated_at = ? WHERE id = ?').bind(text, now, id).run();
-      await addLog(db, id, actorMa, 'transcribe', 'Workers AI Whisper');
-      return json({ ok: true, transcript: text });
-    } catch (e) {
-      return bad('Lỗi chuyển đổi âm thanh: ' + (e.message || e), 500);
+  // 9b. Phục vụ & cache tinyasr.wasm + vi.tzf trên R2 của công ty
+  if (p === '/api/ext/meet/tinyasr-asset' && req.method === 'GET') {
+    const file = String(url.searchParams.get('file') || '').trim();
+    const allow = {
+      'tinyasr.wasm': 'https://dkaraush.github.io/tinyasr/web/tinyasr.wasm',
+      'vi.tzf': 'https://dkaraush.github.io/tinyasr/models/vi.tzf'
+    };
+    const remoteUrl = allow[file];
+    if (!remoteUrl) return bad('File tinyasr không hợp lệ.', 400);
+    const r2Key = 'tinyasr/' + file;
+    if (env.R2) {
+      const cached = await env.R2.get(r2Key);
+      if (cached) {
+        const h = new Headers();
+        h.set('Content-Type', file.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream');
+        h.set('Cache-Control', 'public, max-age=31536000, immutable');
+        return new Response(cached.body, { headers: h });
+      }
     }
+    const resp = await fetch(remoteUrl);
+    if (!resp.ok) return bad('Không tải được ' + file + ' (' + resp.status + ')', 502);
+    const buf = await resp.arrayBuffer();
+    if (env.R2) {
+      try {
+        await env.R2.put(r2Key, buf, {
+          httpMetadata: { contentType: file.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream' }
+        });
+      } catch {}
+    }
+    const h = new Headers();
+    h.set('Content-Type', file.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream');
+    h.set('Cache-Control', 'public, max-age=31536000, immutable');
+    return new Response(buf, { headers: h });
   }
 
   // 10. Chia sẻ / thêm người xem
