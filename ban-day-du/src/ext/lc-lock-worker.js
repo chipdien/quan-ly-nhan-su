@@ -72,6 +72,34 @@ export function lcKyRange(kyMode, kyKey) {
   return { a: kyKey, b: end.getUTCFullYear() + '-' + p(end.getUTCMonth() + 1) + '-' + p(end.getUTCDate()) };
 }
 
+function vpDayKind(sh, iso) {
+  if (!sh) return 'o';
+  const dow = new Date(iso + 'T00:00:00Z').getUTCDay();
+  const k = (sh.days && sh.days[dow]) || 'o';
+  if (k !== 'a') return k;
+  if (!sh.alt) return 'f';
+  const mIso = lcIsoToKyKey('tuan', iso);
+  const mAlt = lcIsoToKyKey('tuan', String(sh.alt).slice(0, 10));
+  if (!mIso || !mAlt) return 'f';
+  const w = Math.round((Date.parse(mIso) - Date.parse(mAlt)) / 604800000);
+  return ((w % 2) + 2) % 2 === 0 ? 'f' : 'o';
+}
+
+function toLichCaEntry(x) {
+  return {
+    id: String(x.id || '').slice(0, 10),
+    ten: String(x.name || x.id || '').slice(0, 60),
+    vao: String(x.inT || '').slice(0, 5),
+    ra: String(x.outT || '').slice(0, 5),
+    gio: 0,
+    mau: x.k === 'vp' ? '#0f766e' : '#2563eb',
+    som: +x.pre || 0,
+    som_ngay: [],
+    cn: x.cn || [],
+    dow: x.dow || null
+  };
+}
+
 function canManageLocks(QS) {
   if (!QS || QS.none) return false;
   return !!(QS.sys || QS.can(['tlsx']));
@@ -152,9 +180,18 @@ export async function lcLockFetch(req, env, url, helpers) {
       ? (await db.prepare('SELECT unit_id, ky_key, dept, locked_by, locked_at, note, notified_at, notified_by FROM ext_lc_dept_lock WHERE unit_id = ? AND ky_key = ? ORDER BY dept').bind(unitId, kyKey).all()).results
       : (await db.prepare('SELECT unit_id, ky_key, dept, locked_by, locked_at, note, notified_at, notified_by FROM ext_lc_dept_lock WHERE unit_id = ? ORDER BY ky_key DESC, dept').bind(unitId).all()).results;
 
+    let kyMode = 'tuan';
+    try {
+      const L0 = await helpers.xcLoad(db, 'unit:' + unitId);
+      if (L0 && L0.u && L0.u.lich && L0.u.lich.cfg && L0.u.lich.cfg.ky) {
+        kyMode = String(L0.u.lich.cfg.ky);
+      }
+    } catch { }
+
     return json({
       ok: true,
       unit_id: unitId,
+      ky_mode: kyMode,
       locks: rows || [],
       can_manage: canManageLocks(QS)
     });
@@ -230,36 +267,52 @@ export async function lcLockFetch(req, env, url, helpers) {
     const range = lcKyRange(kyMode, kyKey);
     if (!range) return bad('Không xác định được khoảng ngày của kỳ.');
 
-    const empIds = [];
+    const empList = [];
     for (const e of (u.data && u.data.NV) || []) {
       if (e && e['Mã NV'] && String(e['Phòng ban'] || '') === dept) {
-        empIds.push(String(e['Mã NV']).trim());
+        empList.push({
+          rawId: String(e['Mã NV']).trim(),
+          join: String(e['Ngày vào làm'] || '').slice(0, 10),
+          left: String(e['Ngày nghỉ việc'] || '').slice(0, 10)
+        });
       }
     }
+    const empIds = empList.map(x => x.rawId);
     const empUpper = empIds.map(x => x.toUpperCase()).filter(Boolean);
 
-    // Ensure cfg.lich_cfg includes employees of this department so app /api/nv returns o.lich
+    const ccset = u.ccset || {};
+    const deptExc = (ccset.exc && ccset.exc.dept && ccset.exc.dept[dept]) || {};
+    const isSxDept = !!deptExc.sch;
+    const allShifts = Array.isArray(ccset.shifts) ? ccset.shifts : [];
+    const vpShiftId = (ccset.deptShift && ccset.deptShift[dept]) || ccset.def;
+    const vpShift = !isSxDept
+      ? (allShifts.find(x => x && x.id === vpShiftId) || allShifts.find(x => x && x.k !== 'sx') || allShifts[0] || null)
+      : null;
+
+    // Holiday map for range
+    const holSet = new Set();
+    const holYears = ccset.hol || {};
+    for (const y of [range.a.slice(0, 4), range.b.slice(0, 4)]) {
+      const days = (holYears[y] && holYears[y].days) || [];
+      for (const h of days) {
+        if (h && h.d && (h.k === 'le' || h.k === 'bu')) holSet.add(h.d);
+      }
+    }
+
+    // Ensure cfg.lich_cfg includes employees of this department + vpShift (if administrative dept)
     const cfgRow = await db.prepare("SELECT v FROM cfg WHERE k = 'lich_cfg'").first();
     let lc = null;
     try { lc = cfgRow && cfgRow.v ? JSON.parse(cfgRow.v) : null; } catch { lc = null; }
     if (!lc || typeof lc !== 'object') {
-      const ccShifts = ((u.ccset && u.ccset.shifts) || []).filter(x => x && x.k === 'sx');
-      const shifts = ccShifts.length ? ccShifts : ((u.ccset && u.ccset.shifts) || []);
+      const ccShifts = allShifts.filter(x => x && x.k === 'sx');
+      const baseShifts = ccShifts.length ? ccShifts.slice() : allShifts.slice();
+      if (vpShift && vpShift.id && !baseShifts.some(x => x && x.id === vpShift.id)) {
+        baseShifts.push(vpShift);
+      }
       lc = {
         ky: kyMode,
         mode: (lich.cfg && lich.cfg.mode === 'nv') ? 'nv' : 'ql',
-        ca: shifts.slice(0, 30).map(x => ({
-          id: String(x.id || '').slice(0, 10),
-          ten: String(x.name || x.id || '').slice(0, 60),
-          vao: String(x.inT || '').slice(0, 5),
-          ra: String(x.outT || '').slice(0, 5),
-          gio: 0,
-          mau: '#2563eb',
-          som: +x.pre || 0,
-          som_ngay: [],
-          cn: x.cn || [],
-          dow: x.dow || null
-        })).filter(x => x.id),
+        ca: baseShifts.slice(0, 30).map(toLichCaEntry).filter(x => x.id),
         kh: [
           { k: 'N', t: 'Nghỉ theo lịch', mau: '#64748b', chinh: 1 },
           { k: 'P', t: 'Nghỉ phép năm', mau: '#0ea5e9', chinh: 1 },
@@ -279,6 +332,10 @@ export async function lcLockFetch(req, env, url, helpers) {
       for (const ma of empUpper) {
         if (!sxSet.has(ma)) { sxSet.add(ma); changed = true; }
       }
+      if (vpShift && vpShift.id && !(lc.ca || []).some(c => c && c.id === vpShift.id)) {
+        lc.ca = (lc.ca || []).concat([toLichCaEntry(vpShift)]).slice(0, 30);
+        changed = true;
+      }
       if (changed) {
         lc.sx = Array.from(sxSet).slice(0, 2000);
         lc.at = Date.now();
@@ -287,11 +344,21 @@ export async function lcLockFetch(req, env, url, helpers) {
       }
     }
 
+    const rangeDays = [];
+    for (let cur = range.a; cur <= range.b;) {
+      rangeDays.push(cur);
+      const y = Number(cur.slice(0, 4)), m = Number(cur.slice(5, 7)), d = Number(cur.slice(8, 10));
+      const nx = new Date(Date.UTC(y, m - 1, d) + 86400000);
+      const p2 = n => (n < 10 ? '0' : '') + n;
+      cur = nx.getUTCFullYear() + '-' + p2(nx.getUTCMonth() + 1) + '-' + p2(nx.getUTCDate());
+    }
+
     const dMap = lich.d || {};
     const dcnMap = lich.dcn || {};
     const stmts = [];
     let cellCount = 0;
-    for (const rawId of empIds) {
+    for (const emp of empList) {
+      const rawId = emp.rawId;
       const ma = rawId.toUpperCase();
       stmts.push(
         db.prepare('DELETE FROM lich WHERE ma = ? AND ngay BETWEEN ? AND ?').bind(ma, range.a, range.b),
@@ -299,12 +366,18 @@ export async function lcLockFetch(req, env, url, helpers) {
       );
       const empDays = dMap[rawId] || dMap[ma] || {};
       const empCn = dcnMap[rawId] || dcnMap[ma] || {};
-      for (const iso of Object.keys(empDays)) {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || iso < range.a || iso > range.b) continue;
-        const c = String(empDays[iso] || '').slice(0, 40);
+      for (const iso of rangeDays) {
+        if ((emp.join && iso < emp.join) || (emp.left && iso > emp.left)) continue;
+        let c = String(empDays[iso] || '').slice(0, 40);
+        let cnStr = null;
+        if (c) {
+          const cnObj = empCn[iso];
+          cnStr = cnObj && typeof cnObj === 'object' ? JSON.stringify(cnObj) : null;
+        } else if (!isSxDept && vpShift && vpShift.id && !holSet.has(iso)) {
+          const dk = vpDayKind(vpShift, iso);
+          c = (dk === 'f' || dk === 'h') ? String(vpShift.id).slice(0, 40) : 'N';
+        }
         if (!c) continue;
-        const cnObj = empCn[iso];
-        const cnStr = cnObj && typeof cnObj === 'object' ? JSON.stringify(cnObj) : null;
         stmts.push(
           db.prepare('INSERT INTO lich (ma, ngay, ca, ky, cn) VALUES (?, ?, ?, ?, ?) ON CONFLICT(ma, ngay) DO UPDATE SET ca = excluded.ca, ky = excluded.ky, cn = excluded.cn')
             .bind(ma, iso, c, kyKey.slice(0, 20), cnStr)
