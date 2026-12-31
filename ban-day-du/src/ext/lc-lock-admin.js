@@ -64,6 +64,18 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     '.ext-bd-tbl td.c.ca-p{background:color-mix(in srgb,#0284c7 14%,transparent);color:#0369a1}' +
     '.ext-bd-tbl tfoot td{background:var(--paper,#f1f5f9);padding:5px 4px;font-weight:700;font-variant-numeric:tabular-nums}' +
     '.ext-bd-detail{margin-top:10px;padding:10px 14px;border-radius:10px;border:1px solid var(--line,#cbd5e1);background:var(--paper,#f8fafc);font-size:13px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}' +
+    '.ext-bd-mbg{position:fixed;inset:0;z-index:9998;background:rgba(15,23,42,.52);backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;padding:16px}' +
+    '.ext-bd-m{background:var(--surface,#fff);color:var(--ink,#0f172a);width:min(560px,100%);max-height:86vh;overflow:auto;border-radius:16px;box-shadow:0 24px 60px rgba(0,0,0,.24);padding:18px 20px}' +
+    '.ext-bd-mhd{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line,#e2e8f0);margin-bottom:12px}' +
+    '.ext-bd-mhd h3{margin:0;font-size:16.5px}' +
+    '.ext-bd-kv{display:grid;grid-template-columns:155px 1fr;gap:8px 12px;font-size:13px;margin:0}' +
+    '.ext-bd-kv dt{color:var(--muted,#64748b);font-weight:600}' +
+    '.ext-bd-kv dd{margin:0}' +
+    '.ext-bd-box{margin-top:12px;padding:10px 12px;border-radius:10px;border:1px solid var(--line,#e2e8f0);background:var(--paper,#f8fafc)}' +
+    '.ext-bd-box h4{margin:0 0 8px;font-size:12.5px;color:var(--muted,#64748b);text-transform:uppercase;letter-spacing:.03em}' +
+    '.ext-bd-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700}' +
+    '.ext-bd-pill.ok{background:#dcfce7;color:#166534}' +
+    '.ext-bd-pill.warn{background:#fef3c7;color:#92400e}' +
     '.ext-lc-toast{position:fixed;bottom:18px;right:18px;z-index:9999;max-width:380px;padding:10px 14px;border-radius:10px;background:#0f172a;color:#fff;font-size:13px;box-shadow:0 10px 28px rgba(0,0,0,.22)}';
   if (document.head) document.head.appendChild(style);
 
@@ -519,6 +531,87 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     return out;
   }
 
+  function isBoardWorkCode(code) {
+    return !!code && code !== 'N' && code !== 'L' && code !== 'P' && code !== 'KL' && code !== 'Ô' && code !== 'TS' && code !== 'R';
+  }
+
+  function formatShiftDesc(shiftsMap, code) {
+    if (!code) return '–';
+    var special = {
+      N: 'Nghỉ theo lịch (nghỉ hằng tuần)',
+      L: 'Nghỉ lễ, tết (hưởng lương)',
+      P: 'Nghỉ phép năm (đơn đã duyệt)',
+      'Ô': 'Nghỉ ốm (BHXH)',
+      TS: 'Nghỉ thai sản (BHXH)',
+      KL: 'Nghỉ không lương (đơn đã duyệt)',
+      R: 'Nghỉ việc riêng có lương'
+    };
+    if (special[code]) return code + ' – ' + special[code];
+    var parts = String(code).split('+');
+    var out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var sh = shiftsMap[parts[i]];
+      if (sh) {
+        out.push(sh.id + ' (' + sh.name + (sh.inT && sh.outT ? ' · ' + sh.inT + '–' + sh.outT : '') + (sh.hours ? ' · ' + sh.hours + 'h' : '') + ')');
+      } else {
+        out.push(parts[i]);
+      }
+    }
+    return out.join(' + ');
+  }
+
+  function openBoardCellModal(emp, iso, cell, shiftsMap) {
+    var old = document.getElementById('ext-bd-modal-bg');
+    if (old) old.remove();
+    var dowArr = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+    var dw = new Date(iso + 'T00:00:00Z').getUTCDay();
+    var vnIso = iso.split('-').reverse().join('/');
+    var srcLabels = {
+      lich: 'Lịch đã khóa & đồng bộ lên app nhân viên (bảng lich)',
+      locked: 'Lịch đã khóa trên phần mềm (Khóa lịch / Khóa phòng ban)',
+      vp: 'Lịch hành chính mặc định của phòng ban',
+      don: 'Đơn xin nghỉ đã duyệt (ưu tiên cao hơn lịch làm việc)',
+      hol: 'Ngày nghỉ lễ, tết theo quy định (BLLĐ Điều 112)',
+      draft: 'Lịch nháp trên bảng Xếp ca làm (chưa khóa)'
+    };
+
+    var activeHtml = !cell
+      ? '<span class="faint">Không có lịch phân ca ngày này</span>'
+      : '<b>' + esc(formatShiftDesc(shiftsMap, cell.k)) + '</b> ' +
+        (cell.locked ? '<span class="ext-bd-pill ok">🔒 Đã chốt & hiệu lực</span>' : '<span class="ext-bd-pill warn">⏳ Nháp (chưa chốt)</span>');
+
+    var bg = document.createElement('div');
+    bg.id = 'ext-bd-modal-bg';
+    bg.className = 'ext-bd-mbg';
+    bg.innerHTML =
+      '<div class="ext-bd-m" role="dialog" aria-modal="true">' +
+        '<div class="ext-bd-mhd">' +
+          '<div><h3>Chi tiết phân ca · ' + esc(emp.name) + '</h3><small class="faint">' + esc(emp.id + ' · ' + (emp.dept || '') + ' · ' + (emp.khoi === 'sx' ? 'Khối sản xuất, vận hành' : 'Khối văn phòng')) + '</small></div>' +
+          '<button type="button" class="btn btn-sm" id="extBdMClose">✕</button>' +
+        '</div>' +
+        '<dl class="ext-bd-kv">' +
+          '<dt>Ngày</dt><dd><b>' + dowArr[dw] + ', ' + esc(vnIso) + '</b>' + (cell && cell.ky ? ' <small class="faint">(kỳ ' + esc(cell.ky) + ')</small>' : '') + '</dd>' +
+          '<dt>Ca có hiệu lực</dt><dd>' + activeHtml + '</dd>' +
+          '<dt>Nguồn quyết định</dt><dd>' + esc(cell ? (srcLabels[cell.src] || cell.src) : 'Chưa xếp ca') + '</dd>' +
+          (cell && cell.lock_info ? '<dt>Trạng thái khóa</dt><dd>' + esc(cell.lock_info) + '</dd>' : '') +
+        '</dl>' +
+        (cell ? '<div class="ext-bd-box"><h4>Đối chiếu các lớp dữ liệu ngày ' + esc(vnIso) + '</h4><dl class="ext-bd-kv">' +
+          '<dt>Lịch app nhân viên</dt><dd>' + (cell.d1_ca ? '<b>' + esc(formatShiftDesc(shiftsMap, cell.d1_ca)) + '</b>' : '<span class="faint">Chưa đẩy lên app</span>') + '</dd>' +
+          '<dt>Xếp ca trên phần mềm</dt><dd>' + (cell.sx_ca ? '<b>' + esc(formatShiftDesc(shiftsMap, cell.sx_ca)) + '</b>' : '<span class="faint">Không xếp ca riêng</span>') + '</dd>' +
+          '<dt>Ca hành chính phòng</dt><dd>' + (cell.vp_ca ? esc(formatShiftDesc(shiftsMap, cell.vp_ca)) : '<span class="faint">Không áp dụng (khối sản xuất)</span>') + '</dd>' +
+          '<dt>Đơn nghỉ đã duyệt</dt><dd>' + (cell.don_ca ? '<b>' + esc(formatShiftDesc(shiftsMap, cell.don_ca)) + '</b>' : '<span class="faint">Không có</span>') + '</dd>' +
+          '<dt>Ngày lễ, tết</dt><dd>' + (cell.hol ? '<b>' + esc(cell.hol) + '</b>' : '<span class="faint">Không phải ngày lễ</span>') + '</dd>' +
+        '</dl></div>' : '') +
+        '<div style="display:flex;justify-content:flex-end;margin-top:14px"><button type="button" class="btn btn-sm btn-primary" id="extBdMOk">Đóng</button></div>' +
+      '</div>';
+
+    document.body.appendChild(bg);
+    var close = function () { bg.remove(); };
+    document.getElementById('extBdMClose').onclick = close;
+    document.getElementById('extBdMOk').onclick = close;
+    bg.onclick = function (ev) { if (ev.target === bg) close(); };
+  }
+
   function boardShiftHours(shiftsMap, code) {
     if (!code || code === 'N' || code === 'L' || code === 'P' || code === 'KL' || code === 'Ô' || code === 'TS' || code === 'R') return 0;
     var parts = String(code).split('+'), tot = 0;
@@ -554,7 +647,7 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
         var c = r.days && r.days[iso];
         if (!c || (boardState.status === 'locked' && !c.locked)) return '';
         var h = boardShiftHours(d.shifts || {}, c.k);
-        if (h > 0) { nCa++; hrs += h; }
+        if (isBoardWorkCode(c.k)) { nCa++; hrs += h; }
         return c.k || '';
       });
       var row = [r.dept, r.id, r.name, r.role, r.khoi === 'sx' ? 'Sản xuất' : 'Văn phòng', nCa, Math.round(hrs * 100) / 100].concat(cols);
@@ -629,7 +722,7 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
       return true;
     });
 
-    var totHours = 0, lockedEmps = 0, shownEmps = 0, dayCnt = {};
+    var totHours = 0, lockedEmps = 0, shownEmps = 0, hiddenDraftEmps = 0, dayCnt = {};
     days.forEach(function (iso) { dayCnt[iso] = 0; });
 
     var dowNames = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -644,21 +737,25 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     var lastDept = null;
     for (var rIdx = 0; rIdx < filtered.length; rIdx++) {
       var r = filtered[rIdx];
-      var nCa = 0, hrs = 0, hasLocked = false;
+      var nCa = 0, hrs = 0, hasLocked = false, hasDraftWork = false;
       var empDayAdds = [];
       var cells = days.map(function (iso) {
         var c = r.days && r.days[iso];
         if (!c) return '<td class="c"></td>';
         if (c.locked) hasLocked = true;
+        if (!c.locked && isBoardWorkCode(c.k)) hasDraftWork = true;
         if (boardState.status === 'locked' && !c.locked) {
           return '<td class="c draft"><button type="button" data-bd-cell="' + esc(r.id + '|' + iso) + '" title="Chưa chốt lịch">–</button></td>';
         }
         var h = boardShiftHours(shiftsMap, c.k);
-        if (h > 0) { nCa++; hrs += h; empDayAdds.push({ iso: iso, h: h }); }
+        if (isBoardWorkCode(c.k)) { nCa++; hrs += h; empDayAdds.push({ iso: iso, h: h }); }
         var cls = boardCellClass(c, shiftsMap) + (!c.locked ? ' draft' : '');
         return '<td class="c ' + cls + '"><button type="button" data-bd-cell="' + esc(r.id + '|' + iso) + '">' + esc(c.k) + '</button></td>';
       }).join('');
-      if (!nCa) continue;
+      if (!nCa) {
+        if (boardState.status === 'locked' && hasDraftWork) hiddenDraftEmps++;
+        continue;
+      }
       for (var aIdx = 0; aIdx < empDayAdds.length; aIdx++) {
         totHours += empDayAdds[aIdx].h;
         dayCnt[empDayAdds[aIdx].iso]++;
@@ -699,9 +796,10 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
         '<div class="field"><label for="bdStatus">Trạng thái</label><select class="input" id="bdStatus"><option value="locked"' + (boardState.status === 'locked' ? ' selected' : '') + '>Chỉ lịch đã chốt</option><option value="all"' + (boardState.status === 'all' ? ' selected' : '') + '>Tất cả (cả nháp)</option></select></div>' +
         '<div class="field" style="flex:1;min-width:180px"><label for="bdQ">Tìm nhân viên</label><input class="input" id="bdQ" value="' + esc(boardState.q) + '" placeholder="Tên hoặc mã NV…"></div>' +
       '</div></div>' +
-      '<div class="card card-pad"><div class="ext-bd-wrap"><table class="ext-bd-tbl">' + head + '<tbody>' + (body || '<tr><td colspan="' + (days.length + 3) + '" style="padding:20px">Không có nhân viên phù hợp bộ lọc.</td></tr>') + '</tbody>' + foot + '</table></div>' +
-      '<div id="bdDetail" class="ext-bd-detail" style="display:none"></div>' +
-      '<div class="lc-leg" style="margin-top:10px"><span>Ô xanh dương: ca sản xuất</span><span>Ô xanh ngọc: ca hành chính</span><span>Ô tím: nghỉ lễ</span><span>Ô xanh nhạt: đơn nghỉ duyệt</span><span>Ô mờ sọc: lịch nháp chưa chốt</span></div></div>' +
+      '<div class="card card-pad">' +
+      (hiddenDraftEmps ? '<div class="notice" style="margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>Đang ẩn <b>' + hiddenDraftEmps + '</b> nhân viên (gồm phân ca sản xuất) vì lịch mới ở trạng thái <b>nháp chưa chốt</b>.</span><button type="button" class="btn btn-sm" id="bdShowDraft">Xem cả lịch nháp</button></div>' : '') +
+      '<div class="ext-bd-wrap"><table class="ext-bd-tbl">' + head + '<tbody>' + (body || '<tr><td colspan="' + (days.length + 3) + '" style="padding:20px">Không có nhân viên phù hợp bộ lọc.</td></tr>') + '</tbody>' + foot + '</table></div>' +
+      '<div class="lc-leg" style="margin-top:10px"><span>Ô xanh dương: ca sản xuất</span><span>Ô xanh ngọc: ca hành chính</span><span>Ô tím: nghỉ lễ</span><span>Ô xanh nhạt: đơn nghỉ duyệt</span><span>Ô mờ sọc: lịch nháp chưa chốt · bấm vào từng ô để xem chi tiết ca có hiệu lực</span></div></div>' +
       '</div>';
 
     var uEl = document.getElementById('bdUnit');
@@ -714,6 +812,8 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     document.getElementById('bdRefresh').onclick = function () { loadBoardData(); };
     document.getElementById('bdPrint').onclick = function () { window.print(); };
     document.getElementById('bdXls').onclick = function () { exportBoardCsv(d, days, filtered); };
+    var showDraftBtn = document.getElementById('bdShowDraft');
+    if (showDraftBtn) showDraftBtn.onclick = function () { boardState.status = 'all'; drawBoardPage(); };
 
     var cellBtns = main.querySelectorAll('button[data-bd-cell]');
     for (var cIdx = 0; cIdx < cellBtns.length; cIdx++) {
@@ -722,14 +822,8 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
         var empId = parts[0], iso = parts[1];
         var emp = filtered.filter(function (x) { return x.id === empId; })[0];
         var cell = emp && emp.days && emp.days[iso];
-        var box = document.getElementById('bdDetail');
-        if (!box || !emp) return;
-        var shInfo = cell ? shiftsMap[String(cell.k).split('+')[0]] : null;
-        box.style.display = 'flex';
-        box.innerHTML = '<div><b>' + esc(emp.name) + '</b> (' + esc(emp.id + ' · ' + emp.dept) + ') · Ngày <b>' + esc(iso.split('-').reverse().join('/')) + '</b>: ' +
-          (!cell ? 'Trống' : (boardState.status === 'locked' && !cell.locked) ? 'Lịch nháp chưa chốt (đang ẩn)' : '<b>' + esc(cell.k) + '</b>' + (shInfo ? ' – ' + esc(shInfo.name + ' (' + shInfo.inT + '–' + shInfo.outT + ')') : '') + (cell.hol ? ' (' + esc(cell.hol) + ')' : '') + (cell.locked ? ' · 🔒 Đã chốt' : ' · Nháp chưa chốt')) +
-          '</div><button type="button" class="btn btn-sm" id="bdDetClose">Đóng</button>';
-        document.getElementById('bdDetClose').onclick = function () { box.style.display = 'none'; };
+        if (!emp) return;
+        openBoardCellModal(emp, iso, cell, shiftsMap);
       };
     }
   }

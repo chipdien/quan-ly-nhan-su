@@ -700,36 +700,56 @@ export async function lcLockFetch(req, env, url, helpers) {
 
       for (const iso of rangeDays) {
         if ((join && iso < join) || (left && iso > left)) continue;
+        const kyDay = iso;
+        const kyWeek = lcIsoToKyKey('tuan', iso);
+        const kyMonth = iso.slice(0, 7) + '-01';
         const kyCell = lcIsoToKyKey(kyMode, iso);
-        const isDeptLocked = !!(deptLocks[kyCell + '|' + dept] || pubSet.has(kyCell));
+        const deptLockRow = deptLocks[kyCell + '|' + dept] || deptLocks[kyWeek + '|' + dept] || deptLocks[kyMonth + '|' + dept] || deptLocks[kyDay + '|' + dept] || null;
+        const isPubLocked = pubSet.has(kyCell) || pubSet.has(kyWeek) || pubSet.has(kyMonth) || pubSet.has(kyDay);
+        const isDeptLocked = !!(deptLockRow || isPubLocked);
+        const lockInfo = deptLockRow
+          ? ('Khóa phòng ban (' + deptLockRow.locked_by + ' · ' + deptLockRow.locked_at + ')' + (deptLockRow.notified_at ? ' · Đã thông báo ' + deptLockRow.notified_at : ''))
+          : isPubLocked ? 'Khóa chung cả kỳ' : '';
+
+        const rawSched = empD1[iso] || empLich[iso] || '';
+        const vpFallback = (!isSxDept && vpShift && vpShift.id)
+          ? ((vpDayKind(vpShift, iso) === 'f' || vpDayKind(vpShift, iso) === 'h') ? vpShift.id : 'N')
+          : '';
+        const meta = {
+          ky: kyCell,
+          lock_info: lockInfo,
+          sx_ca: empLich[iso] || '',
+          d1_ca: empD1[iso] || '',
+          vp_ca: vpFallback,
+          don_ca: empDon[iso] || '',
+          hol: holidays[iso] || ''
+        };
 
         if (holidays[iso]) {
           const schedHol = empD1[iso] || empLich[iso] || '';
           if (schedHol && !nonWorkCodes.has(schedHol)) workDays++;
           daysOut[iso] = schedHol
-            ? { k: schedHol, locked: (empD1[iso] || isDeptLocked) ? 1 : 0, src: empD1[iso] ? 'lich' : 'draft', hol: holidays[iso] }
-            : { k: 'L', locked: 1, src: 'hol', hol: holidays[iso] };
+            ? Object.assign({ k: schedHol, locked: (empD1[iso] || isDeptLocked) ? 1 : 0, src: empD1[iso] ? 'lich' : (isDeptLocked ? 'locked' : 'draft') }, meta)
+            : Object.assign({ k: 'L', locked: 1, src: 'hol' }, meta);
           continue;
         }
         if (empDon[iso]) {
-          daysOut[iso] = { k: empDon[iso], locked: 1, src: 'don' };
+          daysOut[iso] = Object.assign({ k: empDon[iso], locked: 1, src: 'don' }, meta);
           continue;
         }
         if (empD1[iso]) {
           if (!nonWorkCodes.has(empD1[iso])) workDays++;
-          daysOut[iso] = { k: empD1[iso], locked: 1, src: 'lich' };
+          daysOut[iso] = Object.assign({ k: empD1[iso], locked: 1, src: 'lich' }, meta);
           continue;
         }
         if (empLich[iso]) {
           if (!nonWorkCodes.has(empLich[iso])) workDays++;
-          daysOut[iso] = { k: empLich[iso], locked: isDeptLocked ? 1 : 0, src: isDeptLocked ? 'locked' : 'draft' };
+          daysOut[iso] = Object.assign({ k: empLich[iso], locked: isDeptLocked ? 1 : 0, src: isDeptLocked ? 'locked' : 'draft' }, meta);
           continue;
         }
-        if (!isSxDept && vpShift && vpShift.id) {
-          const dk = vpDayKind(vpShift, iso);
-          const kVal = (dk === 'f' || dk === 'h') ? vpShift.id : 'N';
-          if (kVal !== 'N') workDays++;
-          daysOut[iso] = { k: kVal, locked: 1, src: 'vp' };
+        if (vpFallback) {
+          if (vpFallback !== 'N') workDays++;
+          daysOut[iso] = Object.assign({ k: vpFallback, locked: 1, src: 'vp' }, meta);
         }
       }
 
