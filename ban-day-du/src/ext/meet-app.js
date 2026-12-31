@@ -408,12 +408,28 @@ export const EXT_MEET_APP_JS = String.raw`
           if (!filePtr) throw new Error('Không tạo được phiên nhận diện tinyasr');
 
           var parts = [];
-          var outBufPtr = ex.tinyasr_alloc(4096);
+          var readCStr = function(ptr) {
+            if (!ptr) return '';
+            var u8 = mem();
+            var end = ptr;
+            while (u8[end] !== 0) end++;
+            return new TextDecoder().decode(u8.subarray(ptr, end));
+          };
           var drain = function() {
-            while (true) {
-              var nOut = ex.tinyasr_file_next(filePtr, outBufPtr, 4096);
-              if (!nOut || nOut <= 0) break;
-              parts.push(new TextDecoder().decode(new Uint8Array(ex.memory.buffer, outBufPtr, nOut)));
+            var r;
+            while ((r = ex.tinyasr_file_next(filePtr))) {
+              var raw = readCStr(r);
+              try {
+                var words = JSON.parse(raw);
+                if (Array.isArray(words)) {
+                  for (var wi = 0; wi < words.length; wi++) {
+                    var w = words[wi];
+                    parts.push(typeof w === 'string' ? w : (w.text || w.word || ''));
+                  }
+                }
+              } catch (e) {
+                if (raw) parts.push(raw);
+              }
             }
           };
 
@@ -430,7 +446,6 @@ export const EXT_MEET_APP_JS = String.raw`
 
           ex.tinyasr_file_finish(filePtr);
           drain();
-          ex.tinyasr_dealloc(outBufPtr, 4096);
           ex.tinyasr_file_free(filePtr);
 
           var text = parts.join(' ').trim();
