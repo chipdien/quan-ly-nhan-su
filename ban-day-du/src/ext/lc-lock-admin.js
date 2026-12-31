@@ -22,6 +22,11 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     '.ext-lc-chip:hover{border-color:var(--pri,#2563eb)}' +
     '.ext-lc-chip.on{background:color-mix(in srgb,#b91c1c 10%,var(--surface,#fff));border-color:color-mix(in srgb,#b91c1c 45%,var(--line,#cbd5e1));color:#b91c1c}' +
     '.ext-lc-chip:disabled{opacity:.65;cursor:default}' +
+    '.ext-lc-grp{display:inline-flex;align-items:center;gap:3px}' +
+    '.ext-lc-ntf{display:inline-flex;align-items:center;gap:3px;padding:4px 8px;border-radius:999px;border:1px solid var(--pri,#2563eb);background:var(--pri,#2563eb);color:#fff;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;transition:.15s}' +
+    '.ext-lc-ntf.done{background:var(--surface,#fff);color:var(--ok,#15803d);border-color:color-mix(in srgb,#15803d 40%,var(--line,#cbd5e1))}' +
+    '.ext-lc-ntf:hover{filter:brightness(1.06)}' +
+    '.ext-lc-ntf:disabled{opacity:.65;cursor:default}' +
     '.ext-lc-badge{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;background:color-mix(in srgb,#b91c1c 12%,transparent);color:#b91c1c;vertical-align:middle}' +
     'tr.ext-lc-locked td.lc-c button{opacity:.68;cursor:not-allowed}' +
     '.ext-lc-toast{position:fixed;bottom:18px;right:18px;z-index:9999;max-width:380px;padding:10px 14px;border-radius:10px;background:#0f172a;color:#fff;font-size:13px;box-shadow:0 10px 28px rgba(0,0,0,.22)}';
@@ -142,6 +147,35 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     });
   }
 
+  function notifyDeptLock(dept) {
+    if (!state.canManage || !state.unitId || !state.kyKey || state.busyDept) return;
+    if (!state.locks[dept]) {
+      showToast('Cần khóa lịch phòng ban "' + dept + '" trước khi thông báo.');
+      return;
+    }
+    state.busyDept = dept;
+    renderBar();
+    api('/api/ext/lc-lock/notify', {
+      unit_id: state.unitId,
+      ky_key: state.kyKey,
+      dept: dept
+    }).then(function (res) {
+      state.busyDept = '';
+      if (!res || !res.ok) {
+        showToast((res && res.loi) || 'Không thông báo được lịch phòng ban.');
+        renderBar();
+        return;
+      }
+      state.loadedSig = '';
+      loadLocks(state.unitId, state.kyKey);
+      showToast('Đã thông báo lịch phòng ban "' + dept + '" (' + (res.emp_count || 0) + ' người, ' + (res.cell_count || 0) + ' ô) tới app nhân viên.');
+    }).catch(function () {
+      state.busyDept = '';
+      showToast('Lỗi kết nối máy chủ.');
+      renderBar();
+    });
+  }
+
   function applyTableLocks() {
     var tbl = document.querySelector('table.lc');
     if (!tbl) return;
@@ -202,7 +236,8 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
       kyBar.parentNode.insertBefore(bar, kyBar.nextSibling);
     }
 
-    var sig = state.unitId + '|' + kyKey + '|' + depts.join(',') + '|' + Object.keys(state.locks).sort().join(',') + '|' + (state.canManage ? '1' : '0') + '|' + state.busyDept;
+    var ntfSig = depts.map(function (d) { return state.locks[d] ? (state.locks[d].notified_at || '') : ''; }).join(',');
+    var sig = state.unitId + '|' + kyKey + '|' + depts.join(',') + '|' + Object.keys(state.locks).sort().join(',') + '|' + ntfSig + '|' + (state.canManage ? '1' : '0') + '|' + state.busyDept;
     if (bar.getAttribute('data-sig') === sig) return;
     bar.setAttribute('data-sig', sig);
 
@@ -213,8 +248,17 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
       var tip = lk
         ? ('Đã khóa bởi ' + lk.locked_by + ' lúc ' + lk.locked_at + (state.canManage ? ' – bấm để mở khóa' : ''))
         : (state.canManage ? 'Bấm để khóa lịch phòng ban này trong kỳ ' + kyKey : 'Chưa khóa');
-      html += '<button type="button" class="ext-lc-chip' + (lk ? ' on' : '') + '" data-ext-dept="' + esc(d) + '" title="' + esc(tip) + '"' + ((!state.canManage || state.busyDept === d) ? ' disabled' : '') + '>' +
+      html += '<span class="ext-lc-grp"><button type="button" class="ext-lc-chip' + (lk ? ' on' : '') + '" data-ext-dept="' + esc(d) + '" title="' + esc(tip) + '"' + ((!state.canManage || state.busyDept === d) ? ' disabled' : '') + '>' +
         (lk ? '🔒 ' : '') + esc(d) + '</button>';
+      if (lk && state.canManage) {
+        var nDone = !!lk.notified_at;
+        var nTip = nDone
+          ? ('Đã thông báo lịch phòng ban này lúc ' + lk.notified_at + ' (' + (lk.notified_by || '') + ') – bấm để thông báo lại')
+          : ('Gửi lịch phòng ban "' + d + '" (kỳ ' + kyKey + ') tới app nhân viên');
+        html += '<button type="button" class="ext-lc-ntf' + (nDone ? ' done' : '') + '" data-ext-ntf="' + esc(d) + '" title="' + esc(nTip) + '"' + (state.busyDept === d ? ' disabled' : '') + '>' +
+          (nDone ? '✓ Đã báo' : '📣 Thông báo') + '</button>';
+      }
+      html += '</span>';
     }
     bar.innerHTML = html;
 
@@ -223,6 +267,13 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
       btns[j].addEventListener('click', function () {
         var dept = this.getAttribute('data-ext-dept');
         if (dept) toggleDeptLock(dept);
+      });
+    }
+    var nBtns = bar.querySelectorAll('button[data-ext-ntf]');
+    for (var k = 0; k < nBtns.length; k++) {
+      nBtns[k].addEventListener('click', function () {
+        var dept = this.getAttribute('data-ext-ntf');
+        if (dept) notifyDeptLock(dept);
       });
     }
   }
