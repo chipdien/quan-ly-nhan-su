@@ -105,6 +105,23 @@ function canManageLocks(QS) {
   return !!(QS.sys || QS.can(['tlsx']));
 }
 
+function canNotifyVp(QS) {
+  if (!QS || QS.none) return false;
+  return !!(QS.sys || QS.can(['tlsx', 'tlvp']));
+}
+
+async function resolveUnitId(db, QS, rawUnitId) {
+  let unitId = String(rawUnitId || '').trim();
+  if (!unitId) {
+    const uRows = (await db.prepare("SELECT k FROM qt_kv WHERE k LIKE 'unit:%' ORDER BY k").all()).results || [];
+    for (const ur of uRows) {
+      const cand = String(ur.k || '').slice(5);
+      if (cand && QS.unitOk(cand)) { unitId = cand; break; }
+    }
+  }
+  return unitId;
+}
+
 export async function lcLockFetch(req, env, url, helpers) {
   const p = url.pathname;
   const db = env.DB;
@@ -164,15 +181,8 @@ export async function lcLockFetch(req, env, url, helpers) {
   if (!QS || QS.none) return bad('Tài khoản chưa được gán vai trò.', 403);
 
   if (p === '/api/ext/lc-lock/list' && req.method === 'GET') {
-    let unitId = String(url.searchParams.get('unit_id') || '').trim();
+    const unitId = await resolveUnitId(db, QS, url.searchParams.get('unit_id'));
     const kyKey = String(url.searchParams.get('ky_key') || '').trim();
-    if (!unitId) {
-      const uRows = (await db.prepare("SELECT k FROM qt_kv WHERE k LIKE 'unit:%' ORDER BY k").all()).results || [];
-      for (const ur of uRows) {
-        const cand = String(ur.k || '').slice(5);
-        if (cand && QS.unitOk(cand)) { unitId = cand; break; }
-      }
-    }
     if (!/^[A-Za-z0-9._-]{1,80}$/.test(unitId)) return bad('Thiếu mã công ty.');
     if (!QS.unitOk(unitId)) return bad('Tài khoản không được giao công ty này.', 403);
 
@@ -396,6 +406,149 @@ export async function lcLockFetch(req, env, url, helpers) {
     await helpers.qtLog(db, U, 'thông báo lịch phòng ban', 'unit:' + unitId, dept + ' · kỳ ' + kyKey + ' (' + empIds.length + ' người, ' + cellCount + ' ô)');
 
     return json({ ok: true, emp_count: empIds.length, cell_count: cellCount, notified_at: nowStr, notified_by: actor });
+  }
+
+  if (p === '/api/ext/lc-lock/notify-vp' && req.method === 'POST') {
+    if (!canNotifyVp(QS)) return bad('Tài khoản không có quyền thông báo lịch làm việc.', 403);
+    let body;
+    try {
+      body = await req.json();
+    } catch {
+      return bad('Dữ liệu gửi lên không hợp lệ.');
+    }
+    const unitId = await resolveUnitId(db, QS, body && body.unit_id);
+    const dept = String((body && body.dept) || '').trim();
+    const ymRaw = String((body && body.ym) || '').trim();
+    const nowVn = new Date(Date.now() + VN_MS);
+    const ym = /^\d{4}-\d{2}$/.test(ymRaw)
+      ? ymRaw
+      : (nowVn.getUTCFullYear() + '-' + (nowVn.getUTCMonth() + 1 < 10 ? '0' : '') + (nowVn.getUTCMonth() + 1));
+
+    if (!/^[A-Za-z0-9._-]{1,80}$/.test(unitId)) return bad('Thiếu mã công ty.');
+    if (!QS.unitOk(unitId)) return bad('Tài khoản không được giao công ty này.', 403);
+    if (!dept || dept.length > 120) return bad('Thiếu tên phòng ban.');
+
+    const L0 = await helpers.xcLoad(db, 'unit:' + unitId);
+    if (!L0 || L0.loi || !L0.u) return bad((L0 && L0.loi) || 'Không tải được dữ liệu công ty.', 404);
+    const u = L0.u;
+    const ccset = u.ccset || {};
+    const deptExc = (ccset.exc && ccset.exc.dept && ccset.exc.dept[dept]) || {};
+    if (deptExc.sch) return bad('Phòng ban "' + dept + '" thuộc khối sản xuất – vui lòng thông báo ở mục Xếp ca làm.');
+
+    const allShifts = Array.isArray(ccset.shifts) ? ccset.shifts : [];
+    const vpShiftId = (ccset.deptShift && ccset.deptShift[dept]) || ccset.def;
+    const vpShift = allShifts.find(x => x && x.id === vpShiftId) || allShifts.find(x => x && x.k !== 'sx') || allShifts[0] || null;
+    if (!vpShift || !vpShift.id) return bad('Chưa tìm thấy ca hành chính của phòng ban "' + dept + '".');
+
+    const empList = [];
+    for (const e of (u.data && u.data.NV) || []) {
+      if (e && e['Mã NV'] && String(e['Phòng ban'] || '') === dept) {
+        empList.push({
+          rawId: String(e['Mã NV']).trim(),
+          join: String(e['Ngày vào làm'] || '').slice(0, 10),
+          left: String(e['Ngày nghỉ việc'] || '').slice(0, 10)
+        });
+      }
+    }
+    const empUpper = empList.map(x => x.rawId.toUpperCase()).filter(Boolean);
+
+    const lich = (u && u.lich) || {};
+    const kyMode = (lich.cfg && lich.cfg.ky) || 'tuan';
+    const range = lcKyRange('thang', ym + '-01');
+
+    const holSet = new Set();
+    const days = ((ccset.hol || {})[ym.slice(0, 4)] && ccset.hol[ym.slice(0, 4)].days) || [];
+    for (const h of days) {
+      if (h && h.d && (h.k === 'le' || h.k === 'bu')) holSet.add(h.d);
+    }
+
+    const cfgRow = await db.prepare("SELECT v FROM cfg WHERE k = 'lich_cfg'").first();
+    let lc = null;
+    try { lc = cfgRow && cfgRow.v ? JSON.parse(cfgRow.v) : null; } catch { lc = null; }
+    if (!lc || typeof lc !== 'object') {
+      const ccShifts = allShifts.filter(x => x && x.k === 'sx');
+      const baseShifts = ccShifts.length ? ccShifts.slice() : allShifts.slice();
+      if (!baseShifts.some(x => x && x.id === vpShift.id)) baseShifts.push(vpShift);
+      lc = {
+        ky: kyMode,
+        mode: (lich.cfg && lich.cfg.mode === 'nv') ? 'nv' : 'ql',
+        ca: baseShifts.slice(0, 30).map(toLichCaEntry).filter(x => x.id),
+        kh: [
+          { k: 'N', t: 'Nghỉ theo lịch', mau: '#64748b', chinh: 1 },
+          { k: 'P', t: 'Nghỉ phép năm', mau: '#0ea5e9', chinh: 1 },
+          { k: 'KL', t: 'Nghỉ không lương', mau: '#ef4444', chinh: 1 }
+        ],
+        mo: [],
+        sx: empUpper,
+        cn: [],
+        can: {},
+        at: Date.now()
+      };
+      await db.prepare("INSERT INTO cfg (k, v) VALUES ('lich_cfg', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")
+        .bind(JSON.stringify(lc)).run();
+    } else {
+      const sxSet = new Set((lc.sx || []).map(x => String(x).toUpperCase()));
+      let changed = false;
+      for (const ma of empUpper) {
+        if (!sxSet.has(ma)) { sxSet.add(ma); changed = true; }
+      }
+      if (!(lc.ca || []).some(c => c && c.id === vpShift.id)) {
+        lc.ca = (lc.ca || []).concat([toLichCaEntry(vpShift)]).slice(0, 30);
+        changed = true;
+      }
+      if (changed) {
+        lc.sx = Array.from(sxSet).slice(0, 2000);
+        lc.at = Date.now();
+        await db.prepare("INSERT INTO cfg (k, v) VALUES ('lich_cfg', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")
+          .bind(JSON.stringify(lc)).run();
+      }
+    }
+
+    const rangeDays = [];
+    for (let cur = range.a; cur <= range.b;) {
+      rangeDays.push(cur);
+      const y = Number(cur.slice(0, 4)), m = Number(cur.slice(5, 7)), d = Number(cur.slice(8, 10));
+      const nx = new Date(Date.UTC(y, m - 1, d) + 86400000);
+      const p2 = n => (n < 10 ? '0' : '') + n;
+      cur = nx.getUTCFullYear() + '-' + p2(nx.getUTCMonth() + 1) + '-' + p2(nx.getUTCDate());
+    }
+
+    const dMap = lich.d || {};
+    const dcnMap = lich.dcn || {};
+    const stmts = [];
+    let cellCount = 0;
+    for (const emp of empList) {
+      const rawId = emp.rawId;
+      const ma = rawId.toUpperCase();
+      stmts.push(db.prepare('DELETE FROM lich WHERE ma = ? AND ngay BETWEEN ? AND ?').bind(ma, range.a, range.b));
+      const empDays = dMap[rawId] || dMap[ma] || {};
+      const empCn = dcnMap[rawId] || dcnMap[ma] || {};
+      for (const iso of rangeDays) {
+        if ((emp.join && iso < emp.join) || (emp.left && iso > emp.left)) continue;
+        let c = String(empDays[iso] || '').slice(0, 40);
+        let cnStr = null;
+        if (c) {
+          const cnObj = empCn[iso];
+          cnStr = cnObj && typeof cnObj === 'object' ? JSON.stringify(cnObj) : null;
+        } else if (!holSet.has(iso)) {
+          const dk = vpDayKind(vpShift, iso);
+          c = (dk === 'f' || dk === 'h') ? String(vpShift.id).slice(0, 40) : 'N';
+        }
+        if (!c) continue;
+        const kyCell = lcIsoToKyKey(kyMode, iso);
+        stmts.push(
+          db.prepare('INSERT INTO lich (ma, ngay, ca, ky, cn) VALUES (?, ?, ?, ?, ?) ON CONFLICT(ma, ngay) DO UPDATE SET ca = excluded.ca, ky = excluded.ky, cn = excluded.cn')
+            .bind(ma, iso, c, kyCell.slice(0, 20), cnStr)
+        );
+        cellCount++;
+      }
+    }
+    for (let i = 0; i < stmts.length; i += 400) {
+      await db.batch(stmts.slice(i, i + 400));
+    }
+
+    await helpers.qtLog(db, U, 'thông báo lịch văn phòng', 'unit:' + unitId, dept + ' · tháng ' + ym + ' (' + empList.length + ' người, ' + cellCount + ' ô)');
+    return json({ ok: true, unit_id: unitId, dept: dept, ym: ym, emp_count: empList.length, cell_count: cellCount });
   }
 
   return null;

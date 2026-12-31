@@ -33,6 +33,8 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     'td.lc-c.ext-lc-cell-locked{position:relative;box-shadow:inset 0 0 0 1px color-mix(in srgb,#b91c1c 32%,transparent);background:repeating-linear-gradient(135deg,color-mix(in srgb,#b91c1c 6%,transparent) 0 5px,transparent 5px 10px)}' +
     'td.lc-c.ext-lc-cell-locked button{opacity:.76;cursor:not-allowed}' +
     '.ext-lc-cell-lk{position:absolute;top:1px;left:2px;font-size:9px;line-height:1;pointer-events:none;opacity:.85}' +
+    '.ext-vp-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 12px;margin:0 0 10px;border:1px solid var(--line,#e2e8f0);border-radius:10px;background:var(--paper,#f8fafc);font-size:12.5px}' +
+    '.ext-vp-btn{margin-left:6px}' +
     '.ext-lc-toast{position:fixed;bottom:18px;right:18px;z-index:9999;max-width:380px;padding:10px 14px;border-radius:10px;background:#0f172a;color:#fff;font-size:13px;box-shadow:0 10px 28px rgba(0,0,0,.22)}';
   if (document.head) document.head.appendChild(style);
 
@@ -341,8 +343,105 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     }
   }
 
+  function currentYmStr() {
+    var d = new Date(Date.now() + 7 * 3600000);
+    return d.getUTCFullYear() + '-' + p2(d.getUTCMonth() + 1);
+  }
+
+  function notifyVpDept(dept, btnEl, onDone) {
+    var ymEl = document.getElementById('ext-vp-ym');
+    var ym = (ymEl && ymEl.value) || currentYmStr();
+    var uid = resolveUnitId();
+    if (btnEl) btnEl.disabled = true;
+    api('/api/ext/lc-lock/notify-vp', {
+      unit_id: uid,
+      dept: dept,
+      ym: ym
+    }).then(function (res) {
+      if (btnEl) btnEl.disabled = false;
+      if (!res || !res.ok) {
+        showToast((res && res.loi) || 'Không đẩy được lịch phòng ban "' + dept + '".');
+        if (onDone) onDone(false, res);
+        return;
+      }
+      if (!onDone) {
+        showToast('Đã đẩy lịch tháng ' + ym.slice(5) + '/' + ym.slice(0, 4) + ' của phòng "' + dept + '" (' + (res.emp_count || 0) + ' người, ' + (res.cell_count || 0) + ' ô) lên app nhân viên.');
+      } else {
+        onDone(true, res);
+      }
+    }).catch(function () {
+      if (btnEl) btnEl.disabled = false;
+      showToast('Lỗi kết nối máy chủ.');
+      if (onDone) onDone(false, null);
+    });
+  }
+
+  function syncVpLichUI() {
+    if (!window.QTT_SV || !window.QTT_SV.api) return;
+    var tbl = document.querySelector('table.tl-ltbl');
+    if (!tbl) return;
+    var tblWrap = tbl.closest('.tbl-wrap');
+    if (tblWrap && !document.getElementById('ext-vp-ntf-bar')) {
+      var bar = document.createElement('div');
+      bar.id = 'ext-vp-ntf-bar';
+      bar.className = 'ext-vp-bar';
+      bar.innerHTML = '<span class="ext-lc-lbl">Đẩy lịch hành chính lên app nhân viên:</span>' +
+        '<label style="display:inline-flex;align-items:center;gap:6px">Tháng <input type="month" class="input" id="ext-vp-ym" value="' + currentYmStr() + '" style="height:30px;padding:2px 8px;width:auto"></label>' +
+        '<button type="button" class="btn btn-sm btn-primary" id="ext-vp-all">📣 Thông báo tất cả phòng ban</button>' +
+        '<span class="faint" style="font-size:12px">Áp dụng cho cả phòng ban không có ca sản xuất (giữ nguyên ca sản xuất nếu có).</span>';
+      tblWrap.parentNode.insertBefore(bar, tblWrap);
+      var allBtn = document.getElementById('ext-vp-all');
+      if (allBtn) {
+        allBtn.addEventListener('click', function () {
+          var rows = tbl.querySelectorAll('tbody tr button[data-ext-vp-dept]');
+          if (!rows.length) return;
+          allBtn.disabled = true;
+          var idx = 0, okCnt = 0, empTot = 0;
+          function next() {
+            if (idx >= rows.length) {
+              allBtn.disabled = false;
+              var ymEl = document.getElementById('ext-vp-ym');
+              var ym = (ymEl && ymEl.value) || currentYmStr();
+              showToast('Đã đẩy lịch tháng ' + ym.slice(5) + '/' + ym.slice(0, 4) + ' cho ' + okCnt + '/' + rows.length + ' phòng ban (' + empTot + ' nhân sự) lên app nhân viên.');
+              return;
+            }
+            var b = rows[idx++];
+            var d = b.getAttribute('data-ext-vp-dept');
+            notifyVpDept(d, b, function (ok, res) {
+              if (ok) { okCnt++; empTot += (res && res.emp_count) || 0; }
+              next();
+            });
+          }
+          next();
+        });
+      }
+    }
+
+    var trs = tbl.querySelectorAll('tbody tr');
+    for (var i = 0; i < trs.length; i++) {
+      var tr = trs[i];
+      var linkBtn = tr.querySelector('button[data-act="tlcc-ld"]');
+      var lastTd = tr.querySelector('td:last-child');
+      if (!linkBtn || !lastTd) continue;
+      if (lastTd.querySelector('button[data-ext-vp-dept]')) continue;
+      var dept = linkBtn.getAttribute('data-id') || '';
+      if (!dept) continue;
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-sm ext-vp-btn';
+      btn.setAttribute('data-ext-vp-dept', dept);
+      btn.textContent = '📣 Thông báo lịch';
+      btn.title = 'Đẩy lịch làm việc của phòng "' + dept + '" lên app nhân viên';
+      btn.addEventListener('click', (function (d, el) {
+        return function () { notifyVpDept(d, el); };
+      })(dept, btn));
+      lastTd.appendChild(btn);
+    }
+  }
+
   function syncUI() {
     if (!window.QTT_SV || !window.QTT_SV.api) return;
+    syncVpLichUI();
     var kySel = document.getElementById('lcKy');
     var deptSel = document.getElementById('lcDept');
     if (!kySel || !deptSel) return;
@@ -396,8 +495,8 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     var obs = new MutationObserver(function (muts) {
       for (var i = 0; i < muts.length; i++) {
         var t = muts[i].target;
-        if (t && t.closest && (t.closest('#ext-lc-dept-bar') || t.closest('#ext-lc-toast'))) continue;
-        if (document.getElementById('lcKy')) {
+        if (t && t.closest && (t.closest('#ext-lc-dept-bar') || t.closest('#ext-lc-toast') || t.closest('#ext-vp-ntf-bar'))) continue;
+        if (document.getElementById('lcKy') || document.querySelector('table.tl-ltbl')) {
           scheduleSync();
           break;
         }
