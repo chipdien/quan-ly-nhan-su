@@ -675,7 +675,7 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
       ? '<div class="field"><label for="bdUnit">Công ty</label><select class="input" id="bdUnit">' + d.units.map(function (u0) { return '<option value="' + esc(u0.id) + '"' + (u0.id === d.unit_id ? ' selected' : '') + '>' + esc(u0.name) + '</option>'; }).join('') + '</select></div>'
       : '';
 
-    main.innerHTML =
+    main.innerHTML = '<div id="ext-bd-root">' +
       '<div class="page-head"><div><h1>Lịch phân ca toàn công ty (Đã chốt)</h1><p>' + esc(d.unit_name) + ' · Tháng ' + esc(d.ym.slice(5) + '/' + d.ym.slice(0, 4)) + ' · Tổng hợp lịch đã khóa của cả khối sản xuất và khối văn phòng</p></div>' +
       '<div class="page-acts"><button type="button" class="btn btn-sm" id="bdRefresh">↻ Làm mới</button><button type="button" class="btn btn-sm" id="bdPrint">In</button><button type="button" class="btn btn-sm btn-primary" id="bdXls">Xuất Excel (CSV)</button></div></div>' +
       '<div class="ext-bd-kpis">' +
@@ -694,7 +694,8 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
       '</div></div>' +
       '<div class="card card-pad"><div class="ext-bd-wrap"><table class="ext-bd-tbl">' + head + '<tbody>' + (body || '<tr><td colspan="' + (days.length + 3) + '" style="padding:20px">Không có nhân viên phù hợp bộ lọc.</td></tr>') + '</tbody>' + foot + '</table></div>' +
       '<div id="bdDetail" class="ext-bd-detail" style="display:none"></div>' +
-      '<div class="lc-leg" style="margin-top:10px"><span>Ô xanh dương: ca sản xuất</span><span>Ô xanh ngọc: ca hành chính</span><span>Ô tím: nghỉ lễ</span><span>Ô xanh nhạt: đơn nghỉ duyệt</span><span>Ô mờ sọc: lịch nháp chưa chốt</span></div></div>';
+      '<div class="lc-leg" style="margin-top:10px"><span>Ô xanh dương: ca sản xuất</span><span>Ô xanh ngọc: ca hành chính</span><span>Ô tím: nghỉ lễ</span><span>Ô xanh nhạt: đơn nghỉ duyệt</span><span>Ô mờ sọc: lịch nháp chưa chốt</span></div></div>' +
+      '</div>';
 
     var uEl = document.getElementById('bdUnit');
     if (uEl) uEl.onchange = function () { boardState.unitId = uEl.value; boardState.dept = ''; loadBoardData(); };
@@ -706,8 +707,6 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     document.getElementById('bdRefresh').onclick = function () { loadBoardData(); };
     document.getElementById('bdPrint').onclick = function () { window.print(); };
     document.getElementById('bdXls').onclick = function () { exportBoardCsv(d, days, filtered); };
-
-    main.setAttribute('data-ext-bd', '1');
 
     var cellBtns = main.querySelectorAll('button[data-bd-cell]');
     for (var cIdx = 0; cIdx < cellBtns.length; cIdx++) {
@@ -730,9 +729,8 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
 
   function renderBoardPage() {
     if (!window.QTT_SV || !window.QTT_SV.api) return;
-    var main = document.getElementById('page');
     if (!boardState.data && !boardState.loading) loadBoardData();
-    else if (main && !main.getAttribute('data-ext-bd')) drawBoardPage();
+    else if (!document.getElementById('ext-bd-root')) drawBoardPage();
   }
 
   function syncUI() {
@@ -742,8 +740,6 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
       renderBoardPage();
       return;
     }
-    var main = document.getElementById('page');
-    if (main) main.removeAttribute('data-ext-bd');
     syncVpLichUI();
     var kySel = document.getElementById('lcKy');
     var deptSel = document.getElementById('lcDept');
@@ -798,8 +794,8 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     var obs = new MutationObserver(function (muts) {
       for (var i = 0; i < muts.length; i++) {
         var t = muts[i].target;
-        if (t && t.closest && (t.closest('#ext-lc-dept-bar') || t.closest('#ext-lc-toast') || t.closest('#ext-vp-ntf-bar') || t.closest('[data-ext-bd]'))) continue;
-        if (document.getElementById('nav') || document.getElementById('lcKy') || document.querySelector('table.tl-ltbl')) {
+        if (t && t.closest && (t.closest('#ext-lc-dept-bar') || t.closest('#ext-lc-toast') || t.closest('#ext-vp-ntf-bar') || t.closest('#ext-bd-root'))) continue;
+        if (document.getElementById('nav') || document.getElementById('lcKy') || document.querySelector('table.tl-ltbl') || location.hash === '#ext-lich-thang') {
           scheduleSync();
           break;
         }
