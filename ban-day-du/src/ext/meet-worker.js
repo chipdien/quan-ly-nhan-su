@@ -327,6 +327,33 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
     });
   }
 
+  // 9b. Chuyển âm thanh từ R2 sang văn bản (Workers AI Whisper)
+  if (p === '/api/ext/meet/transcribe' && req.method === 'POST') {
+    let body = {};
+    try { body = await req.json(); } catch {}
+    const id = String(body.id || '').trim();
+    const m = await db.prepare('SELECT * FROM ext_meetings WHERE id = ? AND deleted_at IS NULL').bind(id).first();
+    if (!m) return bad('Không tìm thấy cuộc họp.', 404);
+    if (!m.r2_key) return bad('Cuộc họp chưa có file ghi âm trên R2.', 400);
+    if (m.is_locked && !isAdmin) return bad('Cuộc họp đã bị khóa chỉnh sửa.', 403);
+    if (!env.R2) return bad('Chưa cấu hình R2 bucket.', 500);
+    if (!env.AI) return bad('Chưa bật binding AI (Workers AI) trong wrangler.jsonc để chạy Whisper, hoặc cần nạp model tinyasr WASM trên trình duyệt.', 400);
+
+    const obj = await env.R2.get(m.r2_key);
+    if (!obj) return bad('Không tìm thấy file âm thanh trên R2.', 404);
+    try {
+      const audioBytes = [...new Uint8Array(await obj.arrayBuffer())];
+      const res = await env.AI.run('@cf/openai/whisper', { audio: audioBytes });
+      const text = String((res && res.text) || '').trim();
+      if (!text) return bad('Không nhận diện được giọng nói từ file âm thanh.', 400);
+      await db.prepare('UPDATE ext_meetings SET transcript = ?, updated_at = ? WHERE id = ?').bind(text, now, id).run();
+      await addLog(db, id, actorMa, 'transcribe', 'Workers AI Whisper');
+      return json({ ok: true, transcript: text });
+    } catch (e) {
+      return bad('Lỗi chuyển đổi âm thanh: ' + (e.message || e), 500);
+    }
+  }
+
   // 10. Chia sẻ / thêm người xem
   if (p === '/api/ext/meet/share' && req.method === 'POST') {
     let body = {};

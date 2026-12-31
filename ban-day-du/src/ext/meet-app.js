@@ -158,8 +158,9 @@ export const EXT_MEET_APP_JS = String.raw`
       if (state.subTab === 'transcript') {
         tabContent =
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px;">' +
-            '<span style="font-size:12px;color:var(--mmut,#5F6B5A);">Văn bản từ tinyasr (WASM) / chỉnh sửa trực tiếp:</span>' +
-            '<div style="display:flex;gap:6px;">' +
+            '<span style="font-size:12px;color:var(--mmut,#5F6B5A);">Văn bản cuộc họp (chỉnh sửa trực tiếp):</span>' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+              (canEdit && c.r2_key ? '<button id="ext-btn-asr" class="ext-m-btn pri">🗣️ Chuyển âm thanh sang văn bản</button>' : '') +
               (canEdit ? '<button id="ext-btn-spell" class="ext-m-btn">🪄 Sửa chính tả AI</button>' : '') +
               (canEdit ? '<button id="ext-btn-save-txt" class="ext-m-btn pri">💾 Lưu</button>' : '') +
             '</div>' +
@@ -312,6 +313,22 @@ export const EXT_MEET_APP_JS = String.raw`
     bindAiBtn('ext-btn-ai-sum', 'summary', 'ext-meet-summary');
     bindAiBtn('ext-btn-ai-min', 'minutes', 'ext-meet-minutes');
     bindAiBtn('ext-btn-ai-act', 'actions', 'ext-meet-actions');
+
+    var btnAsr = document.getElementById('ext-btn-asr');
+    if (btnAsr) btnAsr.onclick = function() {
+      btnAsr.disabled = true;
+      btnAsr.textContent = '⏳ Đang chuyển đổi...';
+      api('/api/ext/meet/transcribe', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ id: state.current.id }) })
+        .then(function(r){
+          btnAsr.disabled = false;
+          btnAsr.textContent = '🗣️ Chuyển âm thanh sang văn bản';
+          if (r && r.ok) {
+            loadDetail(state.current.id);
+          } else {
+            alert((r && r.error) || 'Không thể chuyển đổi âm thanh.');
+          }
+        });
+    };
   }
 
   function bindAiBtn(btnId, task, targetId) {
