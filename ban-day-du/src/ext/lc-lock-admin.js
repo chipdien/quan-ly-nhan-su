@@ -558,7 +558,7 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
         return c.k || '';
       });
       var row = [r.dept, r.id, r.name, r.role, r.khoi === 'sx' ? 'Sản xuất' : 'Văn phòng', nCa, Math.round(hrs * 100) / 100].concat(cols);
-      lines.push(row.map(escCsv).join(','));
+      if (nCa > 0) lines.push(row.map(escCsv).join(','));
     }
     var blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
     var a = document.createElement('a');
@@ -629,7 +629,7 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
       return true;
     });
 
-    var totHours = 0, lockedEmps = 0, dayCnt = {};
+    var totHours = 0, lockedEmps = 0, shownEmps = 0, dayCnt = {};
     days.forEach(function (iso) { dayCnt[iso] = 0; });
 
     var dowNames = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -644,12 +644,8 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     var lastDept = null;
     for (var rIdx = 0; rIdx < filtered.length; rIdx++) {
       var r = filtered[rIdx];
-      var dpName = r.dept || '(Chưa phân phòng)';
-      if (dpName !== lastDept) {
-        lastDept = dpName;
-        body += '<tr class="grp"><td colspan="' + (days.length + 3) + '">' + esc(dpName) + ' · <small class="faint">' + (r.khoi === 'sx' ? 'Khối sản xuất' : 'Khối văn phòng') + '</small></td></tr>';
-      }
       var nCa = 0, hrs = 0, hasLocked = false;
+      var empDayAdds = [];
       var cells = days.map(function (iso) {
         var c = r.days && r.days[iso];
         if (!c) return '<td class="c"></td>';
@@ -658,11 +654,22 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
           return '<td class="c draft"><button type="button" data-bd-cell="' + esc(r.id + '|' + iso) + '" title="Chưa chốt lịch">–</button></td>';
         }
         var h = boardShiftHours(shiftsMap, c.k);
-        if (h > 0) { nCa++; hrs += h; totHours += h; dayCnt[iso]++; }
+        if (h > 0) { nCa++; hrs += h; empDayAdds.push({ iso: iso, h: h }); }
         var cls = boardCellClass(c, shiftsMap) + (!c.locked ? ' draft' : '');
         return '<td class="c ' + cls + '"><button type="button" data-bd-cell="' + esc(r.id + '|' + iso) + '">' + esc(c.k) + '</button></td>';
       }).join('');
+      if (!nCa) continue;
+      for (var aIdx = 0; aIdx < empDayAdds.length; aIdx++) {
+        totHours += empDayAdds[aIdx].h;
+        dayCnt[empDayAdds[aIdx].iso]++;
+      }
+      shownEmps++;
       if (hasLocked) lockedEmps++;
+      var dpName = r.dept || '(Chưa phân phòng)';
+      if (dpName !== lastDept) {
+        lastDept = dpName;
+        body += '<tr class="grp"><td colspan="' + (days.length + 3) + '">' + esc(dpName) + ' · <small class="faint">' + (r.khoi === 'sx' ? 'Khối sản xuất' : 'Khối văn phòng') + '</small></td></tr>';
+      }
       body += '<tr><td class="st-nm"><b>' + esc(r.name) + '</b><small>' + esc(r.id + (r.role ? ' · ' + r.role : '')) + '</small></td>' +
         '<td class="st-sum"><b>' + nCa + '</b></td><td class="st-sum">' + (Math.round(hrs * 10) / 10) + 'h</td>' + cells + '</tr>';
     }
@@ -679,7 +686,7 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
       '<div class="page-head"><div><h1>Lịch phân ca toàn công ty (Đã chốt)</h1><p>' + esc(d.unit_name) + ' · Tháng ' + esc(d.ym.slice(5) + '/' + d.ym.slice(0, 4)) + ' · Tổng hợp lịch đã khóa của cả khối sản xuất và khối văn phòng</p></div>' +
       '<div class="page-acts"><button type="button" class="btn btn-sm" id="bdRefresh">↻ Làm mới</button><button type="button" class="btn btn-sm" id="bdPrint">In</button><button type="button" class="btn btn-sm btn-primary" id="bdXls">Xuất Excel (CSV)</button></div></div>' +
       '<div class="ext-bd-kpis">' +
-        '<div class="ext-bd-kpi"><small>Nhân sự đang hiển thị</small><b>' + filtered.length + '</b><span>Đang làm việc trong tháng</span></div>' +
+        '<div class="ext-bd-kpi"><small>Nhân sự đang hiển thị</small><b>' + shownEmps + '</b><span>Có ngày làm việc trong tháng</span></div>' +
         '<div class="ext-bd-kpi"><small>Có lịch đã chốt / hành chính</small><b>' + lockedEmps + '</b><span>Hiển thị trên app nhân viên</span></div>' +
         '<div class="ext-bd-kpi"><small>Tổng giờ phân ca</small><b>' + (Math.round(totHours * 10) / 10) + 'h</b><span>Theo bộ lọc hiện tại</span></div>' +
         '<div class="ext-bd-kpi"><small>Ngày lễ trong tháng</small><b>' + holKeys.length + '</b><span>' + (holKeys.length ? esc(holKeys.map(function (k) { return k.slice(8, 10) + '/' + k.slice(5, 7); }).join(', ')) : 'Không có') + '</span></div>' +

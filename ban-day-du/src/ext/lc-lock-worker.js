@@ -671,12 +671,16 @@ export async function lcLockFetch(req, env, url, helpers) {
     const allShifts = Array.isArray(ccset.shifts) ? ccset.shifts : [];
     const rows = [];
 
+    const nonWorkCodes = new Set(['', 'N', 'L', 'P', 'KL', 'Ô', 'TS', 'R']);
+
     for (const e of (u.data && u.data.NV) || []) {
       const rawId = String((e && e['Mã NV']) || '').trim();
       if (!rawId) continue;
       const join = String(e['Ngày vào làm'] || '').slice(0, 10);
       const left = String(e['Ngày nghỉ việc'] || '').slice(0, 10);
+      const stTxt = String(e['Trạng thái'] || '');
       if ((join && join > range.b) || (left && left < range.a)) continue;
+      if (/nghỉ việc|đã nghỉ/i.test(stTxt) && (!left || left < range.a)) continue;
       const dept = String(e['Phòng ban'] || '');
       if (pbScope && !pbScope.has(dept)) continue;
 
@@ -692,6 +696,7 @@ export async function lcLockFetch(req, env, url, helpers) {
       const empD1 = d1Lich[ma] || {};
       const empDon = donMap[ma] || {};
       const daysOut = {};
+      let workDays = 0;
 
       for (const iso of rangeDays) {
         if ((join && iso < join) || (left && iso > left)) continue;
@@ -700,6 +705,7 @@ export async function lcLockFetch(req, env, url, helpers) {
 
         if (holidays[iso]) {
           const schedHol = empD1[iso] || empLich[iso] || '';
+          if (schedHol && !nonWorkCodes.has(schedHol)) workDays++;
           daysOut[iso] = schedHol
             ? { k: schedHol, locked: (empD1[iso] || isDeptLocked) ? 1 : 0, src: empD1[iso] ? 'lich' : 'draft', hol: holidays[iso] }
             : { k: 'L', locked: 1, src: 'hol', hol: holidays[iso] };
@@ -710,18 +716,24 @@ export async function lcLockFetch(req, env, url, helpers) {
           continue;
         }
         if (empD1[iso]) {
+          if (!nonWorkCodes.has(empD1[iso])) workDays++;
           daysOut[iso] = { k: empD1[iso], locked: 1, src: 'lich' };
           continue;
         }
         if (empLich[iso]) {
+          if (!nonWorkCodes.has(empLich[iso])) workDays++;
           daysOut[iso] = { k: empLich[iso], locked: isDeptLocked ? 1 : 0, src: isDeptLocked ? 'locked' : 'draft' };
           continue;
         }
         if (!isSxDept && vpShift && vpShift.id) {
           const dk = vpDayKind(vpShift, iso);
-          daysOut[iso] = { k: (dk === 'f' || dk === 'h') ? vpShift.id : 'N', locked: 1, src: 'vp' };
+          const kVal = (dk === 'f' || dk === 'h') ? vpShift.id : 'N';
+          if (kVal !== 'N') workDays++;
+          daysOut[iso] = { k: kVal, locked: 1, src: 'vp' };
         }
       }
+
+      if (!workDays) continue;
 
       rows.push({
         id: rawId,
