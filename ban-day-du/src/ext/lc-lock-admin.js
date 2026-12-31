@@ -595,7 +595,7 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
 
   function drawBoardPage() {
     if (location.hash !== '#ext-lich-thang') return;
-    var main = document.getElementById('main');
+    var main = document.getElementById('page');
     if (!main) return;
     ensureBoardNav();
 
@@ -730,7 +730,7 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
 
   function renderBoardPage() {
     if (!window.QTT_SV || !window.QTT_SV.api) return;
-    var main = document.getElementById('main');
+    var main = document.getElementById('page');
     if (!boardState.data && !boardState.loading) loadBoardData();
     else if (main && !main.getAttribute('data-ext-bd')) drawBoardPage();
   }
@@ -742,7 +742,7 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
       renderBoardPage();
       return;
     }
-    var main = document.getElementById('main');
+    var main = document.getElementById('page');
     if (main) main.removeAttribute('data-ext-bd');
     syncVpLichUI();
     var kySel = document.getElementById('lcKy');
