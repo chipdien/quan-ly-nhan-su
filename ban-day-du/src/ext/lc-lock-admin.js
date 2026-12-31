@@ -7,7 +7,9 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     unitId: '',
     unitsLoaded: false,
     kyKey: '',
-    locks: {},       // dept -> lock row
+    kyMode: 'tuan',
+    allLocks: {},    // ky_key|dept -> lock row
+    locks: {},       // dept -> lock row (for current kyKey)
     canManage: false,
     loading: false,
     loadedSig: '',
@@ -28,7 +30,9 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     '.ext-lc-ntf:hover{filter:brightness(1.06)}' +
     '.ext-lc-ntf:disabled{opacity:.65;cursor:default}' +
     '.ext-lc-badge{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;background:color-mix(in srgb,#b91c1c 12%,transparent);color:#b91c1c;vertical-align:middle}' +
-    'tr.ext-lc-locked td.lc-c button{opacity:.68;cursor:not-allowed}' +
+    'td.lc-c.ext-lc-cell-locked{position:relative;box-shadow:inset 0 0 0 1px color-mix(in srgb,#b91c1c 32%,transparent);background:repeating-linear-gradient(135deg,color-mix(in srgb,#b91c1c 6%,transparent) 0 5px,transparent 5px 10px)}' +
+    'td.lc-c.ext-lc-cell-locked button{opacity:.76;cursor:not-allowed}' +
+    '.ext-lc-cell-lk{position:absolute;top:1px;left:2px;font-size:9px;line-height:1;pointer-events:none;opacity:.85}' +
     '.ext-lc-toast{position:fixed;bottom:18px;right:18px;z-index:9999;max-width:380px;padding:10px 14px;border-radius:10px;background:#0f172a;color:#fff;font-size:13px;box-shadow:0 10px 28px rgba(0,0,0,.22)}';
   if (document.head) document.head.appendChild(style);
 
@@ -88,24 +92,61 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     return out;
   }
 
+  function p2(n) { return (n < 10 ? '0' : '') + n; }
+
+  function isoToKyKey(kyMode, iso) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return '';
+    if (kyMode === 'ngay') return iso;
+    if (kyMode === 'thang') return iso.slice(0, 7) + '-01';
+    var y = Number(iso.slice(0, 4));
+    var m = Number(iso.slice(5, 7));
+    var d = Number(iso.slice(8, 10));
+    var dt = new Date(Date.UTC(y, m - 1, d));
+    var dow = dt.getUTCDay();
+    var mon = new Date(dt.getTime() - ((dow + 6) % 7) * 86400000);
+    return mon.getUTCFullYear() + '-' + p2(mon.getUTCMonth() + 1) + '-' + p2(mon.getUTCDate());
+  }
+
+  function rebuildCurrentLocks(kyKey) {
+    state.kyKey = kyKey;
+    var map = {};
+    var prefix = kyKey + '|';
+    var keys = Object.keys(state.allLocks);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (k.indexOf(prefix) === 0) {
+        var row = state.allLocks[k];
+        if (row && row.dept) map[row.dept] = row;
+      }
+    }
+    state.locks = map;
+  }
+
   function loadLocks(unitId, kyKey) {
-    var sig = (unitId || '_') + '|' + kyKey;
-    if (!kyKey || state.loading || state.loadedSig === sig) return;
+    var sig = (unitId || '_');
+    if (!kyKey || state.loading) return;
+    if (state.loadedSig === sig) {
+      if (state.kyKey !== kyKey) {
+        rebuildCurrentLocks(kyKey);
+      }
+      return;
+    }
     state.loading = true;
-    var q = 'ky_key=' + encodeURIComponent(kyKey) + (unitId ? '&unit_id=' + encodeURIComponent(unitId) : '');
-    api('/api/ext/lc-lock/list?' + q)
+    var q = unitId ? ('unit_id=' + encodeURIComponent(unitId)) : '';
+    api('/api/ext/lc-lock/list' + (q ? '?' + q : ''))
       .then(function (res) {
         state.loading = false;
         if (res && res.ok) {
           if (res.unit_id) state.unitId = res.unit_id;
-          state.loadedSig = (state.unitId || '_') + '|' + kyKey;
-          state.kyKey = kyKey;
+          if (res.ky_mode) state.kyMode = res.ky_mode;
+          state.loadedSig = state.unitId || '_';
           state.canManage = !!res.can_manage;
-          var map = {};
+          var allMap = {};
           (res.locks || []).forEach(function (r) {
-            if (r && r.dept) map[r.dept] = r;
+            if (r && r.ky_key && r.dept) allMap[r.ky_key + '|' + r.dept] = r;
           });
-          state.locks = map;
+          state.allLocks = allMap;
+          rebuildCurrentLocks(kyKey);
           renderBar();
           applyTableLocks();
         }
@@ -208,12 +249,34 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
         }
         continue;
       }
-      if (curDept && state.locks[curDept]) {
-        tr.classList.add('ext-lc-locked');
-        tr.setAttribute('data-locked-dept', curDept);
-      } else {
-        tr.classList.remove('ext-lc-locked');
-        tr.removeAttribute('data-locked-dept');
+      if (curDept) {
+        var btns = tr.querySelectorAll('td.lc-c button[data-lc]');
+        for (var j = 0; j < btns.length; j++) {
+          var b0 = btns[j];
+          var td0 = b0.parentNode;
+          var val = b0.getAttribute('data-lc') || '';
+          var iso = val.split('|')[1] || '';
+          var cellKy = isoToKyKey(state.kyMode, iso);
+          var lk = cellKy ? state.allLocks[cellKy + '|' + curDept] : null;
+          var oldIcon = td0.querySelector('.ext-lc-cell-lk');
+          if (lk) {
+            td0.classList.add('ext-lc-cell-locked');
+            td0.setAttribute('data-locked-dept', curDept);
+            td0.setAttribute('data-locked-ky', cellKy);
+            if (!oldIcon) {
+              var ic = document.createElement('span');
+              ic.className = 'ext-lc-cell-lk';
+              ic.textContent = '🔒';
+              ic.title = 'Đã khóa phòng ban "' + curDept + '" (kỳ ' + cellKy + ')';
+              td0.appendChild(ic);
+            }
+          } else {
+            td0.classList.remove('ext-lc-cell-locked');
+            td0.removeAttribute('data-locked-dept');
+            td0.removeAttribute('data-locked-ky');
+            if (oldIcon) oldIcon.remove();
+          }
+        }
       }
     }
   }
@@ -297,14 +360,15 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     if (!t || !t.closest) return;
     var btn = t.closest('button[data-lc]');
     if (!btn) return;
-    var tr = btn.closest('tr.ext-lc-locked');
-    if (!tr) return;
-    var dept = tr.getAttribute('data-locked-dept') || '';
+    var td = btn.closest('td.ext-lc-cell-locked');
+    if (!td) return;
+    var dept = td.getAttribute('data-locked-dept') || '';
+    var ky = td.getAttribute('data-locked-ky') || state.kyKey;
     e.preventDefault();
     e.stopPropagation();
     if (e.stopImmediatePropagation) e.stopImmediatePropagation();
     if (e.type === 'click' || e.type === 'keydown') {
-      showToast('Phòng ban "' + dept + '" đã khóa lịch kỳ ' + state.kyKey + (state.canManage ? ' – bấm mở khóa phòng ban ở trên để sửa.' : '.'));
+      showToast('Phòng ban "' + dept + '" đã khóa lịch kỳ ' + ky + (state.canManage ? ' – bấm mở khóa phòng ban ở trên để sửa.' : '.'));
     }
   }
 

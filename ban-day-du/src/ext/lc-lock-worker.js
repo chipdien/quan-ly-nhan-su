@@ -152,9 +152,18 @@ export async function lcLockFetch(req, env, url, helpers) {
       ? (await db.prepare('SELECT unit_id, ky_key, dept, locked_by, locked_at, note, notified_at, notified_by FROM ext_lc_dept_lock WHERE unit_id = ? AND ky_key = ? ORDER BY dept').bind(unitId, kyKey).all()).results
       : (await db.prepare('SELECT unit_id, ky_key, dept, locked_by, locked_at, note, notified_at, notified_by FROM ext_lc_dept_lock WHERE unit_id = ? ORDER BY ky_key DESC, dept').bind(unitId).all()).results;
 
+    let kyMode = 'tuan';
+    try {
+      const L0 = await helpers.xcLoad(db, 'unit:' + unitId);
+      if (L0 && L0.u && L0.u.lich && L0.u.lich.cfg && L0.u.lich.cfg.ky) {
+        kyMode = String(L0.u.lich.cfg.ky);
+      }
+    } catch { }
+
     return json({
       ok: true,
       unit_id: unitId,
+      ky_mode: kyMode,
       locks: rows || [],
       can_manage: canManageLocks(QS)
     });
