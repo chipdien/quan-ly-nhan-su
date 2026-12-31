@@ -104,8 +104,15 @@ export async function lcLockFetch(req, env, url, helpers) {
   if (!QS || QS.none) return bad('Tài khoản chưa được gán vai trò.', 403);
 
   if (p === '/api/ext/lc-lock/list' && req.method === 'GET') {
-    const unitId = String(url.searchParams.get('unit_id') || '').trim();
+    let unitId = String(url.searchParams.get('unit_id') || '').trim();
     const kyKey = String(url.searchParams.get('ky_key') || '').trim();
+    if (!unitId) {
+      const uRows = (await db.prepare("SELECT k FROM qt_kv WHERE k LIKE 'unit:%' ORDER BY k").all()).results || [];
+      for (const ur of uRows) {
+        const cand = String(ur.k || '').slice(5);
+        if (cand && QS.unitOk(cand)) { unitId = cand; break; }
+      }
+    }
     if (!/^[A-Za-z0-9._-]{1,80}$/.test(unitId)) return bad('Thiếu mã công ty.');
     if (!QS.unitOk(unitId)) return bad('Tài khoản không được giao công ty này.', 403);
 
@@ -115,6 +122,7 @@ export async function lcLockFetch(req, env, url, helpers) {
 
     return json({
       ok: true,
+      unit_id: unitId,
       locks: rows || [],
       can_manage: canManageLocks(QS)
     });

@@ -61,36 +61,16 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     });
   }
 
-  function resolveUnitId(cb) {
+  function resolveUnitId() {
     var activeBtn = document.querySelector('.tl-useg button.on[data-id]');
     if (activeBtn) {
       var id = activeBtn.getAttribute('data-id') || '';
       if (id) {
         state.unitId = id;
-        cb(id);
-        return;
+        return id;
       }
     }
-    if (state.unitId) {
-      cb(state.unitId);
-      return;
-    }
-    if (state.unitsLoaded) {
-      cb('');
-      return;
-    }
-    state.unitsLoaded = true;
-    api('/api/qt/kv?k=units').then(function (res) {
-      if (res && res.ok && res.v) {
-        try {
-          var arr = JSON.parse(res.v);
-          if (Array.isArray(arr) && arr.length) {
-            state.unitId = String(arr[0] && arr[0].id ? arr[0].id : arr[0]);
-          }
-        } catch (e) { }
-      }
-      cb(state.unitId);
-    }).catch(function () { cb(''); });
+    return state.unitId || '';
   }
 
   function getDeptsFromSelect(sel) {
@@ -104,14 +84,16 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
   }
 
   function loadLocks(unitId, kyKey) {
-    var sig = unitId + '|' + kyKey;
-    if (!unitId || !kyKey || state.loading || state.loadedSig === sig) return;
+    var sig = (unitId || '_') + '|' + kyKey;
+    if (!kyKey || state.loading || state.loadedSig === sig) return;
     state.loading = true;
-    api('/api/ext/lc-lock/list?unit_id=' + encodeURIComponent(unitId) + '&ky_key=' + encodeURIComponent(kyKey))
+    var q = 'ky_key=' + encodeURIComponent(kyKey) + (unitId ? '&unit_id=' + encodeURIComponent(unitId) : '');
+    api('/api/ext/lc-lock/list?' + q)
       .then(function (res) {
         state.loading = false;
         if (res && res.ok) {
-          state.loadedSig = sig;
+          if (res.unit_id) state.unitId = res.unit_id;
+          state.loadedSig = (state.unitId || '_') + '|' + kyKey;
           state.kyKey = kyKey;
           state.canManage = !!res.can_manage;
           var map = {};
@@ -119,7 +101,8 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
             if (r && r.dept) map[r.dept] = r;
           });
           state.locks = map;
-          syncUI();
+          renderBar();
+          applyTableLocks();
         }
       })
       .catch(function () { state.loading = false; });
@@ -252,12 +235,10 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     var kyKey = kySel.value || '';
     if (!kyKey) return;
 
-    resolveUnitId(function (uid) {
-      if (!uid) return;
-      loadLocks(uid, kyKey);
-      renderBar();
-      applyTableLocks();
-    });
+    var uid = resolveUnitId();
+    loadLocks(uid, kyKey);
+    renderBar();
+    applyTableLocks();
   }
 
   function blockIfLockedCell(e) {
