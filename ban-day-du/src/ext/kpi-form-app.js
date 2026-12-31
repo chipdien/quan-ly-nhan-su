@@ -4,6 +4,77 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
   window.__extKpiFormAppLoaded = true;
 
   var style = document.createElement('style');
+  function normHuong(h) {
+    if (h === 'giam' || h === 'dat_khong_dat' || h === 'bac') return h;
+    return 'tang';
+  }
+  function clampCapEs5(score, tranVuot) {
+    var s = Math.max(0, Number(score) || 0);
+    if (tranVuot == null || tranVuot === '' || !isFinite(Number(tranVuot))) {
+      return Math.round(s * 100) / 100;
+    }
+    return Math.round(Math.min(s, Math.max(0, Number(tranVuot))) * 100) / 100;
+  }
+  function calcScoreByDirEs5(actual, target, huongTinh, congThuc, tranVuot) {
+    var act = Number(actual);
+    if (!isFinite(act)) return 0;
+    var h = normHuong(huongTinh);
+    var cf = congThuc && typeof congThuc === 'object' ? congThuc : {};
+    var hasTgt = target != null && target !== '' && isFinite(Number(target));
+    var tgt = hasTgt ? Number(target) : null;
+    if (h === 'bac') {
+      var rawList = Array.isArray(cf.bac_list) ? cf.bac_list : [];
+      var list = rawList.filter(function (b) { return b && b.nguong != null && b.nguong !== ''; });
+      if (!list.length) return 0;
+      var chieu = cf.bac_chieu === 'giam' ? 'giam' : 'tang';
+      var sorted = list.slice().sort(function (a, b) {
+        return chieu === 'giam' ? (Number(a.nguong) - Number(b.nguong)) : (Number(b.nguong) - Number(a.nguong));
+      });
+      for (var i = 0; i < sorted.length; i++) {
+        var ng = Number(sorted[i].nguong);
+        if (!isFinite(ng)) continue;
+        if (chieu === 'giam' ? (act <= ng) : (act >= ng)) {
+          return clampCapEs5(Number(sorted[i].diem) || 0, tranVuot);
+        }
+      }
+      return 0;
+    }
+    if (h === 'dat_khong_dat') {
+      var effTgt = tgt !== null ? tgt : (cf.muc_chuan != null && cf.muc_chuan !== '' ? Number(cf.muc_chuan) : 0);
+      var kieu = cf.dkd_kieu === 'le' ? 'le' : (cf.dkd_kieu === 'eq' ? 'eq' : 'ge');
+      var pass = kieu === 'le' ? (act <= effTgt) : (kieu === 'eq' ? (act === effTgt) : (act >= effTgt));
+      var dDat = cf.diem_dat != null && cf.diem_dat !== '' ? Number(cf.diem_dat) : 100;
+      var dKDat = cf.diem_khong_dat != null && cf.diem_khong_dat !== '' ? Number(cf.diem_khong_dat) : 0;
+      return clampCapEs5(pass ? dDat : dKDat, tranVuot);
+    }
+    if (h === 'giam') {
+      var gk = cf.giam_kieu || 'tuyen_tinh';
+      if (gk === 'tru_diem' || tgt === null || tgt <= 0) {
+        var dg = cf.diem_goc != null && cf.diem_goc !== '' ? Number(cf.diem_goc) : 100;
+        var tru = cf.tru_moi_don_vi != null && cf.tru_moi_don_vi !== '' ? Number(cf.tru_moi_don_vi) : 10;
+        return clampCapEs5(Math.max(0, dg - Math.max(0, act) * tru), tranVuot);
+      }
+      if (gk === 'nghich_dao') {
+        if (act <= 0) {
+          var maxD = tranVuot != null && tranVuot !== '' && Number(tranVuot) > 0 ? Number(tranVuot) : 100;
+          return Math.round(maxD * 100) / 100;
+        }
+        return clampCapEs5((tgt / act) * 100, tranVuot);
+      }
+      return clampCapEs5(Math.max(0, 100 + ((tgt - act) / tgt) * 100), tranVuot);
+    }
+    if (tgt !== null && tgt > 0) return clampCapEs5((act / tgt) * 100, tranVuot);
+    return clampCapEs5(act, tranVuot);
+  }
+  function itemUsesActualEs5(it) {
+    if (!it || it.loai === 'auto') return false;
+    var h = normHuong(it.huong_tinh);
+    var cf = it.cong_thuc && typeof it.cong_thuc === 'object' ? it.cong_thuc : {};
+    if (h === 'bac') return true;
+    if (h === 'dat_khong_dat') return it.chi_tieu != null && it.chi_tieu !== '';
+    if (h === 'giam') return (it.chi_tieu != null && it.chi_tieu !== '') || cf.giam_kieu === 'tru_diem';
+    return it.chi_tieu != null && Number(it.chi_tieu) > 0;
+  }
   style.textContent = [
     '.ext-kfp-hero{background:linear-gradient(135deg,var(--m,#2F7D4F),#1e5c38);color:#fff;border-radius:18px;padding:15px 16px;box-shadow:0 8px 22px rgba(47,125,79,.22)}',
     '.ext-kfp-hero-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;opacity:.94}',
@@ -540,13 +611,13 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
     var itemsHtml = (ph.chi_tiet || []).map(function (it) {
       var isA = it.loai === 'auto';
       var isRef = it.tac_dong_luong === 0;
-      var hasTgt = !isA && it.chi_tieu != null && Number(it.chi_tieu) > 0;
+      var hasTgt = itemUsesActualEs5(it);
       var dv = it.don_vi ? (' ' + esc(it.don_vi)) : '';
       var itPt = isPtPhW || String(it.don_vi || '').toLowerCase() === 'điểm';
       var itU = itPt ? ' điểm' : '%';
       var formObj = formsByKho[it.kho_id];
       var subLine = (isRef ? 'Chỉ đo đếm (Không tính lương)' : ('Trọng số ' + esc(it.trong_so) + '%')) +
-        (hasTgt ? (' · Mục tiêu: ' + esc(it.chi_tieu) + dv) : '');
+        (it.chi_tieu != null && it.chi_tieu !== '' ? (' · Mục tiêu: ' + esc(it.chi_tieu) + dv) : '');
 
       var pctShow = isA
         ? (esc(it.diem_auto == null ? 0 : it.diem_auto) + itU)
@@ -569,7 +640,7 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
           actionRow = '<div class="ext-kfp-inp-row">' +
             '<span style="font-size:12.5px;opacity:.8">Thực đạt (' + esc(fmtWeekShort(fst.tuan, '')) + ')</span>' +
             '<div style="display:flex;align-items:center;gap:6px">' +
-              '<input type="number" inputmode="decimal" step="0.01" class="ext-kfp-inp kfp-act-inp" data-kho="' + esc(it.kho_id) + '" data-tgt="' + esc(it.chi_tieu) + '" data-cap="' + esc(it.tran_vuot == null ? '' : it.tran_vuot) + '" data-w="' + esc(it.trong_so) + '" value="' + esc(it.thuc_dat_nv == null ? '' : it.thuc_dat_nv) + '" placeholder="0">' +
+              '<input type="number" inputmode="decimal" step="0.01" class="ext-kfp-inp kfp-act-inp" data-kho="' + esc(it.kho_id) + '" data-tgt="' + esc(it.chi_tieu == null ? '' : it.chi_tieu) + '" data-cap="' + esc(it.tran_vuot == null ? '' : it.tran_vuot) + '" data-w="' + esc(it.trong_so) + '" value="' + esc(it.thuc_dat_nv == null ? '' : it.thuc_dat_nv) + '" placeholder="0">' +
               (it.don_vi ? '<span style="font-size:12.5px;opacity:.8">' + esc(it.don_vi) + '</span>' : '') +
             '</div>' +
           '</div>';
@@ -896,11 +967,11 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
           sc = Number(it.diem_auto) || 0;
         } else if (actMap[it.kho_id]) {
           var aEl = actMap[it.kho_id];
-          var tgt = Number(aEl.getAttribute('data-tgt') || 0);
-          if (aEl.value !== '' && tgt > 0) {
-            sc = Math.max(0, (Number(aEl.value) / tgt) * 100);
+          var tgtRaw = aEl.getAttribute('data-tgt');
+          var tgt = (tgtRaw === '' || tgtRaw == null) ? null : Number(tgtRaw);
+          if (aEl.value !== '' && !(normHuong(it.huong_tinh) === 'tang' && (!tgt || tgt <= 0))) {
             var capA = aEl.getAttribute('data-cap');
-            if (capA !== '' && Number(capA) > 0) sc = Math.min(sc, Number(capA));
+            sc = calcScoreByDirEs5(aEl.value, tgt, it.huong_tinh, it.cong_thuc, capA === '' ? null : Number(capA));
           }
         } else if (scMap[it.kho_id]) {
           var sEl = scMap[it.kho_id];
@@ -921,20 +992,25 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
       if (heroBar && ph.phuong_phap_thuong !== 'theo_moc_tien') heroBar.style.width = Math.max(0, Math.min(100, rSum)) + '%';
     }
 
+    var kfpItemByKho = {};
+    if (ph && ph.chi_tiet) {
+      ph.chi_tiet.forEach(function (it) { kfpItemByKho[it.kho_id] = it; });
+    }
     pg.querySelectorAll('.kfp-act-inp').forEach(function (inp) {
       inp.oninput = function () {
         fst.dirty = true;
         var kid = inp.getAttribute('data-kho');
-        var tgt = Number(inp.getAttribute('data-tgt') || 0);
+        var itObj = kfpItemByKho[kid] || {};
+        var tgtRaw = inp.getAttribute('data-tgt');
+        var tgt = (tgtRaw === '' || tgtRaw == null) ? null : Number(tgtRaw);
         var capRaw = inp.getAttribute('data-cap');
         var out = document.getElementById('kfp-pct-' + kid);
         if (out) {
-          if (inp.value === '' || !tgt) {
+          if (inp.value === '' || (normHuong(itObj.huong_tinh) === 'tang' && (!tgt || tgt <= 0))) {
             out.textContent = '–';
           } else {
-            var pct = Math.max(0, (Number(inp.value) / tgt) * 100);
-            if (capRaw !== '' && Number(capRaw) > 0) pct = Math.min(pct, Number(capRaw));
-            out.textContent = round2(pct) + '%';
+            var pct = calcScoreByDirEs5(inp.value, tgt, itObj.huong_tinh, itObj.cong_thuc, capRaw === '' ? null : Number(capRaw));
+            out.textContent = pct + '%';
           }
         }
         recalcProvisionalTotal();

@@ -49,6 +49,90 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     return x.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' đ';
   }
 
+  function normHuong(h) {
+    if (h === 'giam' || h === 'dat_khong_dat' || h === 'bac') return h;
+    return 'tang';
+  }
+
+  function huongLabel(h) {
+    var v = normHuong(h);
+    if (v === 'giam') return '↓ Giảm';
+    if (v === 'dat_khong_dat') return '✓ Đạt/KĐ';
+    if (v === 'bac') return '☷ Theo bậc';
+    return '↑ Tăng';
+  }
+
+  function clampCapEs5(score, tranVuot) {
+    var s = Math.max(0, Number(score) || 0);
+    if (tranVuot == null || tranVuot === '' || !isFinite(Number(tranVuot))) {
+      return Math.round(s * 100) / 100;
+    }
+    var cap = Math.max(0, Number(tranVuot));
+    return Math.round(Math.min(s, cap) * 100) / 100;
+  }
+
+  function calcScoreByDirEs5(actual, target, huongTinh, congThuc, tranVuot) {
+    var act = Number(actual);
+    if (!isFinite(act)) return 0;
+    var h = normHuong(huongTinh);
+    var cf = congThuc && typeof congThuc === 'object' ? congThuc : {};
+    var hasTgt = target != null && target !== '' && isFinite(Number(target));
+    var tgt = hasTgt ? Number(target) : null;
+    if (h === 'bac') {
+      var rawList = Array.isArray(cf.bac_list) ? cf.bac_list : [];
+      var list = rawList.filter(function (b) { return b && b.nguong != null && b.nguong !== ''; });
+      if (!list.length) return 0;
+      var chieu = cf.bac_chieu === 'giam' ? 'giam' : 'tang';
+      var sorted = list.slice().sort(function (a, b) {
+        return chieu === 'giam' ? (Number(a.nguong) - Number(b.nguong)) : (Number(b.nguong) - Number(a.nguong));
+      });
+      for (var i = 0; i < sorted.length; i++) {
+        var ng = Number(sorted[i].nguong);
+        if (!isFinite(ng)) continue;
+        if (chieu === 'giam' ? (act <= ng) : (act >= ng)) {
+          return clampCapEs5(Number(sorted[i].diem) || 0, tranVuot);
+        }
+      }
+      return 0;
+    }
+    if (h === 'dat_khong_dat') {
+      var effTgt = tgt !== null ? tgt : (cf.muc_chuan != null && cf.muc_chuan !== '' ? Number(cf.muc_chuan) : 0);
+      var kieu = cf.dkd_kieu === 'le' ? 'le' : (cf.dkd_kieu === 'eq' ? 'eq' : 'ge');
+      var pass = kieu === 'le' ? (act <= effTgt) : (kieu === 'eq' ? (act === effTgt) : (act >= effTgt));
+      var dDat = cf.diem_dat != null && cf.diem_dat !== '' ? Number(cf.diem_dat) : 100;
+      var dKDat = cf.diem_khong_dat != null && cf.diem_khong_dat !== '' ? Number(cf.diem_khong_dat) : 0;
+      return clampCapEs5(pass ? dDat : dKDat, tranVuot);
+    }
+    if (h === 'giam') {
+      var gk = cf.giam_kieu || 'tuyen_tinh';
+      if (gk === 'tru_diem' || tgt === null || tgt <= 0) {
+        var dg = cf.diem_goc != null && cf.diem_goc !== '' ? Number(cf.diem_goc) : 100;
+        var tru = cf.tru_moi_don_vi != null && cf.tru_moi_don_vi !== '' ? Number(cf.tru_moi_don_vi) : 10;
+        return clampCapEs5(Math.max(0, dg - Math.max(0, act) * tru), tranVuot);
+      }
+      if (gk === 'nghich_dao') {
+        if (act <= 0) {
+          var maxD = tranVuot != null && tranVuot !== '' && Number(tranVuot) > 0 ? Number(tranVuot) : 100;
+          return Math.round(maxD * 100) / 100;
+        }
+        return clampCapEs5((tgt / act) * 100, tranVuot);
+      }
+      return clampCapEs5(Math.max(0, 100 + ((tgt - act) / tgt) * 100), tranVuot);
+    }
+    if (tgt !== null && tgt > 0) return clampCapEs5((act / tgt) * 100, tranVuot);
+    return clampCapEs5(act, tranVuot);
+  }
+
+  function itemUsesActualEs5(it) {
+    if (!it || it.loai === 'auto') return false;
+    var h = normHuong(it.huong_tinh);
+    var cf = it.cong_thuc && typeof it.cong_thuc === 'object' ? it.cong_thuc : {};
+    if (h === 'bac') return true;
+    if (h === 'dat_khong_dat') return it.chi_tieu != null && it.chi_tieu !== '';
+    if (h === 'giam') return (it.chi_tieu != null && it.chi_tieu !== '') || cf.giam_kieu === 'tru_diem';
+    return it.chi_tieu != null && Number(it.chi_tieu) > 0;
+  }
+
   var st = {
     ctx: null,
     uid: '',
@@ -511,20 +595,75 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     var canEdit = canPerm('kpi_kho');
     var e = st.editKho;
     var formHtml = '';
+    var allNhoms = ['Chuyên môn', 'Kỷ luật', 'Vận hành', 'Đào tạo', 'Chất lượng', 'Chung'];
+    var allBoPhans = ['Kế toán', 'CSKH', 'Kinh doanh', 'Giảng dạy', 'Hành chính - Nhân sự', 'Vận hành', 'Chung'];
+    var nhomSeen = {};
+    var bpSeen = {};
+    allNhoms.forEach(function (x) { nhomSeen[x.toLowerCase()] = true; });
+    allBoPhans.forEach(function (x) { bpSeen[x.toLowerCase()] = true; });
+    var khoNhoms = [];
+    var khoBps = [];
+    (st.kho || []).forEach(function (it) {
+      var n = String(it.nhom || '').trim();
+      var bp = String(it.bo_phan || '').trim();
+      if (n) {
+        if (khoNhoms.indexOf(n) < 0) khoNhoms.push(n);
+        if (!nhomSeen[n.toLowerCase()]) { nhomSeen[n.toLowerCase()] = true; allNhoms.push(n); }
+      }
+      if (bp) {
+        if (khoBps.indexOf(bp) < 0) khoBps.push(bp);
+        if (!bpSeen[bp.toLowerCase()]) { bpSeen[bp.toLowerCase()] = true; allBoPhans.push(bp); }
+      }
+    });
+
     if (canEdit && e) {
       var cf = e.cong_thuc || {};
       var isAuto = e.loai === 'auto';
       var isForm = e.nguon === 'form';
       var isCc = e.nguon === 'cham_cong';
       var isBk = !isForm && !isCc;
+      var hTinh = normHuong(e.huong_tinh);
+      var bacList = Array.isArray(cf.bac_list) && cf.bac_list.length
+        ? cf.bac_list
+        : [{ nguong: 0, diem: 100 }, { nguong: 1, diem: 80 }, { nguong: 2, diem: 50 }];
+      var bacRowsHtml = bacList.map(function (b, bIdx) {
+        return '<div class="ext-kpi-row kk-bac-row" style="margin-bottom:6px">' +
+          '<input type="number" step="0.01" class="ext-kpi-inp kk-bac-ng" style="width:130px" placeholder="Ngưỡng (Mốc)" value="' + esc(b.nguong == null ? '' : b.nguong) + '">' +
+          '<input type="number" step="0.5" class="ext-kpi-inp kk-bac-diem" style="width:120px" placeholder="Điểm (%)" value="' + esc(b.diem == null ? '' : b.diem) + '">' +
+          '<button type="button" class="btn btn-soft kk-bac-del" data-bidx="' + bIdx + '">Xóa</button>' +
+        '</div>';
+      }).join('');
+      var nhomDl = '<datalist id="kk-nhom-list">' + allNhoms.map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>';
+      var bpDl = '<datalist id="kk-bophan-list">' + allBoPhans.map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>';
+      var presetBar = !e.id
+        ? '<div class="ext-kpi-row" style="margin-bottom:10px;padding:8px 10px;border-radius:10px;background:#fff;border:1px dashed var(--line,#cbd5e1)">' +
+            '<span style="font-size:12px;font-weight:700;color:var(--muted,#64748b)">Mẫu nhanh theo cách tính:</span>' +
+            '<button type="button" class="btn btn-soft" style="padding:4px 10px;font-size:12px" data-kpreset="tang">↑ Tăng (Doanh số)</button>' +
+            '<button type="button" class="btn btn-soft" style="padding:4px 10px;font-size:12px" data-kpreset="giam_tt">↓ Giảm (Tuyến tính đảo)</button>' +
+            '<button type="button" class="btn btn-soft" style="padding:4px 10px;font-size:12px" data-kpreset="giam_tru">↓ Giảm (Trừ điểm từ 100%)</button>' +
+            '<button type="button" class="btn btn-soft" style="padding:4px 10px;font-size:12px" data-kpreset="dkd">✓ Đạt / Không đạt</button>' +
+            '<button type="button" class="btn btn-soft" style="padding:4px 10px;font-size:12px" data-kpreset="bac">☷ Theo bậc / Mốc điểm</button>' +
+            '<button type="button" class="btn btn-soft" style="padding:4px 10px;font-size:12px" data-kpreset="gv">★ Điểm giảng dạy (GV)</button>' +
+          '</div>'
+        : '';
+
       formHtml =
         '<div class="ext-kpi-box">' +
           '<h3 style="margin:0 0 10px;font-size:15px">' + (e.id ? 'Sửa tiêu chí' : 'Thêm tiêu chí mới') + '</h3>' +
+          presetBar +
+          nhomDl + bpDl +
           '<div class="ext-kpi-grid">' +
             '<div><label class="ext-kpi-lbl">Mã tiêu chí *</label><input id="kk-ma" class="ext-kpi-inp" style="width:100%" value="' + esc(e.ma || '') + '" placeholder="VD: KPI_HAI_LONG"></div>' +
             '<div><label class="ext-kpi-lbl">Tên tiêu chí *</label><input id="kk-ten" class="ext-kpi-inp" style="width:100%" value="' + esc(e.ten || '') + '" placeholder="VD: Chỉ số hài lòng khách hàng"></div>' +
-            '<div><label class="ext-kpi-lbl">Nhóm</label><input id="kk-nhom" class="ext-kpi-inp" style="width:100%" value="' + esc(e.nhom || '') + '" placeholder="Chuyên môn / Kỷ luật..."></div>' +
-            '<div><label class="ext-kpi-lbl">Đơn vị tính (trống = chấm %)' + tip('VD: điểm, buổi, lead, triệu. Để trống nếu chấm trực tiếp theo %.') + '</label><input id="kk-donvi" class="ext-kpi-inp" style="width:100%" value="' + esc(e.don_vi || '') + '" placeholder="VD: điểm, buổi, lead"></div>' +
+            '<div><label class="ext-kpi-lbl">Bộ phận áp dụng</label><input id="kk-bophan" list="kk-bophan-list" class="ext-kpi-inp" style="width:100%" value="' + esc(e.bo_phan || '') + '" placeholder="Kế toán / CSKH / Giảng dạy..."></div>' +
+            '<div><label class="ext-kpi-lbl">Tính chất (Nhóm)</label><input id="kk-nhom" list="kk-nhom-list" class="ext-kpi-inp" style="width:100%" value="' + esc(e.nhom || '') + '" placeholder="Chuyên môn / Kỷ luật..."></div>' +
+            '<div><label class="ext-kpi-lbl">Đơn vị tính (trống = chấm %)' + tip('VD: điểm, buổi, lỗi, phút. Để trống nếu chấm trực tiếp theo %.') + '</label><input id="kk-donvi" class="ext-kpi-inp" style="width:100%" value="' + esc(e.don_vi || '') + '" placeholder="VD: lỗi, phút, điểm, lead"></div>' +
+            '<div><label class="ext-kpi-lbl">Hướng tính KPI' + tip('Tăng: càng cao càng tốt. Giảm: càng thấp càng tốt (VD số lỗi). Đạt/KĐ: 100% hoặc 0%. Theo bậc: tra bảng mốc điểm.') + '</label><select id="kk-huong" class="ext-kpi-inp" style="width:100%">' +
+              '<option value="tang"' + (hTinh === 'tang' ? ' selected' : '') + '>↑ Tăng (Càng cao càng tốt)</option>' +
+              '<option value="giam"' + (hTinh === 'giam' ? ' selected' : '') + '>↓ Giảm (Càng thấp càng tốt)</option>' +
+              '<option value="dat_khong_dat"' + (hTinh === 'dat_khong_dat' ? ' selected' : '') + '>✓ Đạt / Không đạt (Ngưỡng)</option>' +
+              '<option value="bac"' + (hTinh === 'bac' ? ' selected' : '') + '>☷ Theo bậc / Mốc điểm</option>' +
+            '</select></div>' +
             '<div><label class="ext-kpi-lbl">Trần vượt (để trống = không giới hạn)' + tip('Giới hạn tối đa điểm/% đạt của tiêu chí này. Để trống nếu muốn cộng không giới hạn (khuyên dùng cho điểm giáo viên).') + '</label><input id="kk-tran" type="number" class="ext-kpi-inp" style="width:100%" value="' + esc(e.tran_vuot == null ? '' : e.tran_vuot) + '" placeholder="VD: 150 (trống = không chặn)"></div>' +
             '<div><label class="ext-kpi-lbl">Phân loại tác động lương' + tip('Tính lương: cộng vào tổng điểm KPI để tính thưởng. Chỉ đo đếm: chỉ hiện ở báo cáo tham khảo, không cộng tổng.') + '</label><select id="kk-tdl" class="ext-kpi-inp" style="width:100%">' +
               '<option value="1"' + (e.tac_dong_luong !== 0 ? ' selected' : '') + '>Tác động bảng tính lương</option>' +
@@ -539,6 +678,44 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
               '<option value="cham_cong"' + (isCc ? ' selected' : '') + '>Chấm công nội bộ (Đi muộn/Vắng)</option>' +
               '<option value="form"' + (isForm ? ' selected' : '') + '>Từ Form báo cáo KPI (Public / NV)</option>' +
             '</select></div>' +
+          '</div>' +
+          '<div id="kk-dir-tang-hint" style="margin-top:8px;font-size:12px;color:var(--muted,#64748b);' + (hTinh === 'tang' ? '' : 'display:none') + '">' +
+            '<b>Cách tính ↑ Tăng:</b> Điểm (%) = (Thực đạt ÷ Mục tiêu) × 100%, chặn trên theo Trần vượt. Nếu không giao Mục tiêu (hoặc ĐVT trống), nhập trực tiếp %/điểm.' +
+          '</div>' +
+          '<div id="kk-dir-giam" class="ext-kpi-box" style="margin-top:10px;background:#fff;' + (hTinh === 'giam' ? '' : 'display:none') + '">' +
+            '<div style="font-size:12px;color:var(--muted,#64748b);margin-bottom:8px"><b>Cách tính ↓ Giảm:</b> Dùng cho chỉ số càng nhỏ càng tốt (số lỗi, thời gian phản hồi, tỉ lệ hủy...). Nếu mục tiêu = 0 lỗi, chọn <b>Trừ điểm từ gốc</b>.</div>' +
+            '<div class="ext-kpi-grid">' +
+              '<div><label class="ext-kpi-lbl">Công thức tính giảm</label><select id="kk-giam-kieu" class="ext-kpi-inp" style="width:100%">' +
+                '<option value="tuyen_tinh"' + ((cf.giam_kieu || 'tuyen_tinh') === 'tuyen_tinh' ? ' selected' : '') + '>Tuyến tính đảo: 100% + (Mục tiêu - Thực đạt)/Mục tiêu</option>' +
+                '<option value="nghich_dao"' + (cf.giam_kieu === 'nghich_dao' ? ' selected' : '') + '>Tỉ lệ nghịch: Mục tiêu / Thực đạt × 100%</option>' +
+                '<option value="tru_diem"' + (cf.giam_kieu === 'tru_diem' ? ' selected' : '') + '>Trừ điểm từ gốc (dùng khi Mục tiêu = 0 lỗi)</option>' +
+              '</select></div>' +
+              '<div id="kk-giam-tru-wrap" style="' + (cf.giam_kieu === 'tru_diem' ? '' : 'display:none') + '"><label class="ext-kpi-lbl">Điểm gốc (%)</label><input id="kk-giam-goc" type="number" step="0.5" class="ext-kpi-inp" style="width:100%" value="' + esc(cf.diem_goc == null ? '100' : cf.diem_goc) + '"></div>' +
+              '<div id="kk-giam-tru2-wrap" style="' + (cf.giam_kieu === 'tru_diem' ? '' : 'display:none') + '"><label class="ext-kpi-lbl">Trừ mỗi đơn vị (%)</label><input id="kk-giam-tru" type="number" step="0.5" class="ext-kpi-inp" style="width:100%" value="' + esc(cf.tru_moi_don_vi == null ? '10' : cf.tru_moi_don_vi) + '"></div>' +
+            '</div>' +
+          '</div>' +
+          '<div id="kk-dir-dkd" class="ext-kpi-box" style="margin-top:10px;background:#fff;' + (hTinh === 'dat_khong_dat' ? '' : 'display:none') + '">' +
+            '<div style="font-size:12px;color:var(--muted,#64748b);margin-bottom:8px"><b>Cách tính ✓ Đạt / Không đạt:</b> So sánh Thực đạt với Mục tiêu (VD: nộp báo cáo trước ngày 5 → đặt Mục tiêu = 5, điều kiện <code>&lt;=</code>). Đạt nhận điểm Đạt, ngược lại nhận điểm Không đạt.</div>' +
+            '<div class="ext-kpi-grid">' +
+              '<div><label class="ext-kpi-lbl">Điều kiện Đạt (so với Mục tiêu)</label><select id="kk-dkd-kieu" class="ext-kpi-inp" style="width:100%">' +
+                '<option value="ge"' + ((cf.dkd_kieu || 'ge') === 'ge' ? ' selected' : '') + '>Thực đạt &gt;= Mục tiêu</option>' +
+                '<option value="le"' + (cf.dkd_kieu === 'le' ? ' selected' : '') + '>Thực đạt &lt;= Mục tiêu (VD: &lt;= 0 lỗi)</option>' +
+                '<option value="eq"' + (cf.dkd_kieu === 'eq' ? ' selected' : '') + '>Thực đạt = Mục tiêu</option>' +
+              '</select></div>' +
+              '<div><label class="ext-kpi-lbl">Điểm khi Đạt (%)</label><input id="kk-dkd-dat" type="number" step="0.5" class="ext-kpi-inp" style="width:100%" value="' + esc(cf.diem_dat == null ? '100' : cf.diem_dat) + '"></div>' +
+              '<div><label class="ext-kpi-lbl">Điểm Không đạt (%)</label><input id="kk-dkd-kdat" type="number" step="0.5" class="ext-kpi-inp" style="width:100%" value="' + esc(cf.diem_khong_dat == null ? '0' : cf.diem_khong_dat) + '"></div>' +
+            '</div>' +
+          '</div>' +
+          '<div id="kk-dir-bac" class="ext-kpi-box" style="margin-top:10px;background:#fff;' + (hTinh === 'bac' ? '' : 'display:none') + '">' +
+            '<div style="font-size:12px;color:var(--muted,#64748b);margin-bottom:8px"><b>Cách tính ☷ Theo bậc:</b> Khai báo các mốc ngưỡng &amp; điểm % tương ứng (không cần đặt Mục tiêu). VD chiều giảm: <code>&lt;= 0</code> → 100%, <code>&lt;= 1</code> → 80%, <code>&lt;= 2</code> → 50%.</div>' +
+            '<div class="ext-kpi-row" style="justify-content:space-between;margin-bottom:8px">' +
+              '<div style="min-width:240px"><label class="ext-kpi-lbl">Chiều xét bậc</label><select id="kk-bac-chieu" class="ext-kpi-inp" style="width:100%">' +
+                '<option value="tang"' + ((cf.bac_chieu || 'tang') === 'tang' ? ' selected' : '') + '>Số càng cao càng tốt (Thực đạt &gt;= Ngưỡng)</option>' +
+                '<option value="giam"' + (cf.bac_chieu === 'giam' ? ' selected' : '') + '>Số càng thấp càng tốt (Thực đạt &lt;= Ngưỡng)</option>' +
+              '</select></div>' +
+              '<button type="button" id="kk-bac-add" class="btn btn-soft">+ Thêm bậc</button>' +
+            '</div>' +
+            '<div id="kk-bac-rows">' + bacRowsHtml + '</div>' +
           '</div>' +
           '<div id="kk-form-cfg" class="ext-kpi-grid" style="margin-top:10px;' + (isAuto && isForm ? '' : 'display:none') + '">' +
             '<div><label class="ext-kpi-lbl">Form báo cáo liên kết *</label><select id="kk-fid" class="ext-kpi-inp" style="width:100%">' +
@@ -584,8 +761,11 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
 
     var khoQNorm = (st.khoQ || '').trim().toLowerCase();
     var khoList = (st.kho || []).filter(function (it) {
+      if (st.khoBoPhan && String(it.bo_phan || '').trim() !== st.khoBoPhan) return false;
+      if (st.khoNhom && String(it.nhom || '').trim() !== st.khoNhom) return false;
+      if (st.khoHuong && normHuong(it.huong_tinh) !== st.khoHuong) return false;
       if (st.khoLoai && it.loai !== st.khoLoai) return false;
-      if (khoQNorm && (String(it.ma + ' ' + it.ten + ' ' + (it.nhom || '')).toLowerCase().indexOf(khoQNorm) < 0)) return false;
+      if (khoQNorm && (String(it.ma + ' ' + it.ten + ' ' + (it.nhom || '') + ' ' + (it.bo_phan || '')).toLowerCase().indexOf(khoQNorm) < 0)) return false;
       return true;
     });
 
@@ -599,10 +779,15 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       var tdlBadge = it.tac_dong_luong === 0
         ? '<span class="ext-kpi-badge ext-kb-off" style="margin-left:4px">Chỉ đo đếm</span>'
         : '<span class="ext-kpi-badge ext-kb-on" style="margin-left:4px">Tính lương</span>';
+      var hBadge = '<span class="ext-kpi-badge ext-kb-man" style="margin-left:4px">' + esc(huongLabel(it.huong_tinh)) + '</span>';
+      var metaParts = [];
+      if (it.bo_phan) metaParts.push('BP: ' + esc(it.bo_phan));
+      if (it.nhom) metaParts.push('TC: ' + esc(it.nhom));
+      if (it.don_vi) metaParts.push('ĐVT: ' + esc(it.don_vi));
       return '<tr>' +
         '<td><b>' + esc(it.ma) + '</b></td>' +
-        '<td>' + esc(it.ten) + (it.nhom || it.don_vi ? '<div class="ext-req-meta">' + esc(it.nhom || '') + (it.don_vi ? ' · ĐVT: ' + esc(it.don_vi) : '') + '</div>' : '') + '</td>' +
-        '<td>' + badge + tdlBadge + '</td>' +
+        '<td>' + esc(it.ten) + (metaParts.length ? '<div class="ext-req-meta">' + metaParts.join(' · ') + '</div>' : '') + '</td>' +
+        '<td>' + badge + hBadge + tdlBadge + '</td>' +
         '<td>' + (it.tran_vuot == null ? 'Không giới hạn' : esc(it.tran_vuot) + '%') + '</td>' +
         '<td>' + stBadge + '</td>' +
         '<td>' + (canEdit ? '<button type="button" class="btn btn-soft" data-kedit="' + esc(it.id) + '">Sửa</button> ' +
@@ -611,9 +796,25 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       '</tr>';
     }).join('') || '<tr><td colspan="6" style="color:var(--muted)">Không có tiêu chí nào phù hợp.</td></tr>';
 
+    var bpFltOpts = '<option value="">-- Tất cả bộ phận --</option>' + khoBps.map(function (b) {
+      return '<option value="' + esc(b) + '"' + (st.khoBoPhan === b ? ' selected' : '') + '>' + esc(b) + '</option>';
+    }).join('');
+    var nhomFltOpts = '<option value="">-- Tất cả tính chất --</option>' + khoNhoms.map(function (n) {
+      return '<option value="' + esc(n) + '"' + (st.khoNhom === n ? ' selected' : '') + '>' + esc(n) + '</option>';
+    }).join('');
+
     var khoBar = '<div class="ext-kpi-row" style="justify-content:space-between;margin-bottom:10px">' +
       '<div class="ext-kpi-row" style="margin:0">' +
-        '<input id="kk-flt-q" class="ext-kpi-inp" style="width:210px" placeholder="Tìm mã, tên, nhóm..." value="' + esc(st.khoQ || '') + '">' +
+        '<input id="kk-flt-q" class="ext-kpi-inp" style="width:190px" placeholder="Tìm mã, tên, nhóm, BP..." value="' + esc(st.khoQ || '') + '">' +
+        '<select id="kk-flt-bophan" class="ext-kpi-inp">' + bpFltOpts + '</select>' +
+        '<select id="kk-flt-nhom" class="ext-kpi-inp">' + nhomFltOpts + '</select>' +
+        '<select id="kk-flt-huong" class="ext-kpi-inp">' +
+          '<option value="">-- Tất cả hướng --</option>' +
+          '<option value="tang"' + (st.khoHuong === 'tang' ? ' selected' : '') + '>↑ Tăng</option>' +
+          '<option value="giam"' + (st.khoHuong === 'giam' ? ' selected' : '') + '>↓ Giảm</option>' +
+          '<option value="dat_khong_dat"' + (st.khoHuong === 'dat_khong_dat' ? ' selected' : '') + '>✓ Đạt/KĐ</option>' +
+          '<option value="bac"' + (st.khoHuong === 'bac' ? ' selected' : '') + '>☷ Theo bậc</option>' +
+        '</select>' +
         '<select id="kk-flt-loai" class="ext-kpi-inp">' +
           '<option value="">-- Tất cả loại --</option>' +
           '<option value="manual"' + (st.khoLoai === 'manual' ? ' selected' : '') + '>Tự nhập</option>' +
@@ -638,44 +839,184 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       var el2 = document.getElementById('kk-flt-q');
       if (el2) { el2.focus(); try { el2.setSelectionRange(pos, pos); } catch (ex) {} }
     };
+    var kkFltBp = document.getElementById('kk-flt-bophan');
+    if (kkFltBp) kkFltBp.onchange = function () { st.khoBoPhan = kkFltBp.value; drawKpiWorkspace(); };
+    var kkFltNhom = document.getElementById('kk-flt-nhom');
+    if (kkFltNhom) kkFltNhom.onchange = function () { st.khoNhom = kkFltNhom.value; drawKpiWorkspace(); };
+    var kkFltHuong = document.getElementById('kk-flt-huong');
+    if (kkFltHuong) kkFltHuong.onchange = function () { st.khoHuong = kkFltHuong.value; drawKpiWorkspace(); };
     var kkFltLoai = document.getElementById('kk-flt-loai');
     if (kkFltLoai) kkFltLoai.onchange = function () { st.khoLoai = kkFltLoai.value; drawKpiWorkspace(); };
 
-    var addBtn = document.getElementById('kk-add') || document.getElementById('kk-empty-add');
-    if (addBtn) addBtn.onclick = function () { st.editKho = { loai: 'manual', nguon: 'bang_ke', cong_thuc: {} }; drawKpiWorkspace(); };
-    var addGvBtn = document.getElementById('kk-add-gv') || document.getElementById('kk-empty-gv');
-    if (addGvBtn) addGvBtn.onclick = function () {
-      st.editKho = {
+    var khoPresets = {
+      tang: {
+        ma: 'KPI_DOANH_SO',
+        ten: 'Doanh số hoàn thành',
+        bo_phan: 'Kinh doanh',
+        nhom: 'Chuyên môn',
+        don_vi: 'triệu',
+        huong_tinh: 'tang',
+        loai: 'manual',
+        nguon: 'bang_ke',
+        tac_dong_luong: 1,
+        tran_vuot: 150,
+        mo_ta: 'Tính theo tỉ lệ (Thực đạt / Mục tiêu) × 100%, tối đa 150%.',
+        cong_thuc: {}
+      },
+      giam_tt: {
+        ma: 'KPI_PHAN_HOI_CSKH',
+        ten: 'Thời gian phản hồi khách hàng TB',
+        bo_phan: 'CSKH',
+        nhom: 'Chất lượng',
+        don_vi: 'phút',
+        huong_tinh: 'giam',
+        loai: 'manual',
+        nguon: 'bang_ke',
+        tac_dong_luong: 1,
+        tran_vuot: 120,
+        mo_ta: 'Càng nhanh càng tốt. VD mục tiêu 15 phút = 100%, nhanh hơn được cộng thêm (trần 120%).',
+        cong_thuc: { giam_kieu: 'tuyen_tinh' }
+      },
+      giam_tru: {
+        ma: 'KPI_LOI_KE_TOAN',
+        ten: 'Số lỗi hạch toán / chứng từ',
+        bo_phan: 'Kế toán',
+        nhom: 'Kỷ luật',
+        don_vi: 'lỗi',
+        huong_tinh: 'giam',
+        loai: 'manual',
+        nguon: 'bang_ke',
+        tac_dong_luong: 1,
+        tran_vuot: 100,
+        mo_ta: '0 lỗi = 100%, mỗi lỗi trừ 20% (đặt Mục tiêu = 0 trong Template).',
+        cong_thuc: { giam_kieu: 'tru_diem', diem_goc: 100, tru_moi_don_vi: 20 }
+      },
+      dkd: {
+        ma: 'KPI_NOP_BAO_CAO',
+        ten: 'Nộp báo cáo tài chính đúng hạn',
+        bo_phan: 'Kế toán',
+        nhom: 'Kỷ luật',
+        don_vi: 'ngày',
+        huong_tinh: 'dat_khong_dat',
+        loai: 'manual',
+        nguon: 'bang_ke',
+        tac_dong_luong: 1,
+        tran_vuot: 100,
+        mo_ta: 'Nộp trước/đúng ngày mục tiêu (VD <= 5) đạt 100%, trễ đạt 0%.',
+        cong_thuc: { dkd_kieu: 'le', diem_dat: 100, diem_khong_dat: 0 }
+      },
+      bac: {
+        ma: 'KPI_KHIEU_NAI_CSKH',
+        ten: 'Số ca khiếu nại phát sinh',
+        bo_phan: 'CSKH',
+        nhom: 'Chất lượng',
+        don_vi: 'ca',
+        huong_tinh: 'bac',
+        loai: 'manual',
+        nguon: 'bang_ke',
+        tac_dong_luong: 1,
+        tran_vuot: 100,
+        mo_ta: 'Chấm theo bậc: 0 ca = 100%, <=1 ca = 80%, <=2 ca = 50%, >=3 ca = 0%.',
+        cong_thuc: {
+          bac_chieu: 'giam',
+          bac_list: [
+            { nguong: 0, diem: 100 },
+            { nguong: 1, diem: 80 },
+            { nguong: 2, diem: 50 },
+            { nguong: 3, diem: 0 }
+          ]
+        }
+      },
+      gv: {
         ma: 'KPI_GIANG_DAY',
         ten: 'Điểm đóng góp giảng dạy',
+        bo_phan: 'Giảng dạy',
         nhom: 'Giảng dạy',
         don_vi: 'điểm',
+        huong_tinh: 'tang',
         loai: 'auto',
         nguon: 'bang_ke',
         tac_dong_luong: 1,
         tran_vuot: null,
-        mo_ta: 'Tổng điểm các buổi dạy trong tháng (giữ nguyên số điểm, không quy đổi %)',
+        mo_ta: 'Tổng điểm các buổi dạy trong tháng (giữ nguyên số điểm, không quy đổi %).',
         cong_thuc: { ma_chi_so: 'diem_giang_day', ham: 'sum', muc_chuan: null, nguong_dat: 0 }
+      }
+    };
+    bd.querySelectorAll('[data-kpreset]').forEach(function (b) {
+      b.onclick = function () {
+        var key = b.getAttribute('data-kpreset');
+        var p = khoPresets[key];
+        if (!p) return;
+        st.editKho = JSON.parse(JSON.stringify(p));
+        drawKpiWorkspace();
       };
+    });
+
+    var addBtn = document.getElementById('kk-add') || document.getElementById('kk-empty-add');
+    if (addBtn) addBtn.onclick = function () { st.editKho = { loai: 'manual', nguon: 'bang_ke', huong_tinh: 'tang', cong_thuc: {} }; drawKpiWorkspace(); };
+    var addGvBtn = document.getElementById('kk-add-gv') || document.getElementById('kk-empty-gv');
+    if (addGvBtn) addGvBtn.onclick = function () {
+      st.editKho = JSON.parse(JSON.stringify(khoPresets.gv));
       drawKpiWorkspace();
     };
 
     var loaiSel = document.getElementById('kk-loai');
     var nguonSel = document.getElementById('kk-nguon');
+    var huongSel = document.getElementById('kk-huong');
+    var giamKieuSel = document.getElementById('kk-giam-kieu');
     function syncAutoVis() {
       var isA = loaiSel && loaiSel.value === 'auto';
       var nv = nguonSel ? nguonSel.value : 'bang_ke';
+      var hv = huongSel ? huongSel.value : 'tang';
+      var gkv = giamKieuSel ? giamKieuSel.value : 'tuyen_tinh';
       var nw = document.getElementById('kk-nguon-wrap');
       var bk = document.getElementById('kk-bk-cfg');
       var cc = document.getElementById('kk-cc-cfg');
       var fm = document.getElementById('kk-form-cfg');
+      var th = document.getElementById('kk-dir-tang-hint');
+      var dg = document.getElementById('kk-dir-giam');
+      var dd = document.getElementById('kk-dir-dkd');
+      var db = document.getElementById('kk-dir-bac');
+      var gtw1 = document.getElementById('kk-giam-tru-wrap');
+      var gtw2 = document.getElementById('kk-giam-tru2-wrap');
       if (nw) nw.style.display = isA ? '' : 'none';
       if (bk) bk.style.display = (isA && nv === 'bang_ke') ? '' : 'none';
       if (cc) cc.style.display = (isA && nv === 'cham_cong') ? '' : 'none';
       if (fm) fm.style.display = (isA && nv === 'form') ? '' : 'none';
+      if (th) th.style.display = hv === 'tang' ? '' : 'none';
+      if (dg) dg.style.display = hv === 'giam' ? '' : 'none';
+      if (dd) dd.style.display = hv === 'dat_khong_dat' ? '' : 'none';
+      if (db) db.style.display = hv === 'bac' ? '' : 'none';
+      if (gtw1) gtw1.style.display = gkv === 'tru_diem' ? '' : 'none';
+      if (gtw2) gtw2.style.display = gkv === 'tru_diem' ? '' : 'none';
     }
     if (loaiSel) loaiSel.onchange = syncAutoVis;
     if (nguonSel) nguonSel.onchange = syncAutoVis;
+    if (huongSel) huongSel.onchange = syncAutoVis;
+    if (giamKieuSel) giamKieuSel.onchange = syncAutoVis;
+
+    function bindBacDel() {
+      bd.querySelectorAll('.kk-bac-del').forEach(function (btn) {
+        btn.onclick = function () {
+          var row = btn.parentNode;
+          if (row && row.parentNode) row.parentNode.removeChild(row);
+        };
+      });
+    }
+    bindBacDel();
+    var bacAddBtn = document.getElementById('kk-bac-add');
+    if (bacAddBtn) bacAddBtn.onclick = function () {
+      var wrap = document.getElementById('kk-bac-rows');
+      if (!wrap) return;
+      var div = document.createElement('div');
+      div.className = 'ext-kpi-row kk-bac-row';
+      div.style.marginBottom = '6px';
+      div.innerHTML = '<input type="number" step="0.01" class="ext-kpi-inp kk-bac-ng" style="width:130px" placeholder="Ngưỡng (Mốc)" value="">' +
+        '<input type="number" step="0.5" class="ext-kpi-inp kk-bac-diem" style="width:120px" placeholder="Điểm (%)" value="100">' +
+        '<button type="button" class="btn btn-soft kk-bac-del">Xóa</button>';
+      wrap.appendChild(div);
+      bindBacDel();
+    };
 
     var cancelBtn = document.getElementById('kk-cancel');
     if (cancelBtn) cancelBtn.onclick = function () { st.editKho = null; drawKpiWorkspace(); };
@@ -710,6 +1051,27 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
             min_diem: 0
           };
         }
+        var huongVal = huongSel ? huongSel.value : 'tang';
+        if (huongVal === 'giam') {
+          congThuc.giam_kieu = giamKieuSel ? giamKieuSel.value : 'tuyen_tinh';
+          congThuc.diem_goc = Number((document.getElementById('kk-giam-goc') || {}).value || 100);
+          congThuc.tru_moi_don_vi = Number((document.getElementById('kk-giam-tru') || {}).value || 10);
+        } else if (huongVal === 'dat_khong_dat') {
+          congThuc.dkd_kieu = (document.getElementById('kk-dkd-kieu') || {}).value || 'ge';
+          congThuc.diem_dat = Number((document.getElementById('kk-dkd-dat') || {}).value || 100);
+          congThuc.diem_khong_dat = Number((document.getElementById('kk-dkd-kdat') || {}).value || 0);
+        } else if (huongVal === 'bac') {
+          congThuc.bac_chieu = (document.getElementById('kk-bac-chieu') || {}).value || 'tang';
+          var bList = [];
+          bd.querySelectorAll('.kk-bac-row').forEach(function (row) {
+            var ngEl = row.querySelector('.kk-bac-ng');
+            var dmEl = row.querySelector('.kk-bac-diem');
+            if (ngEl && ngEl.value !== '') {
+              bList.push({ nguong: Number(ngEl.value), diem: Number(dmEl ? dmEl.value : 0) });
+            }
+          });
+          congThuc.bac_list = bList;
+        }
         api('/api/ext/kpi/kho/save', {
           method: 'POST',
           body: {
@@ -717,7 +1079,9 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
             uid: st.uid,
             ma: document.getElementById('kk-ma').value,
             ten: document.getElementById('kk-ten').value,
+            bo_phan: document.getElementById('kk-bophan').value,
             nhom: document.getElementById('kk-nhom').value,
+            huong_tinh: huongVal,
             don_vi: document.getElementById('kk-donvi').value,
             tran_vuot: document.getElementById('kk-tran').value,
             tac_dong_luong: document.getElementById('kk-tdl') ? Number(document.getElementById('kk-tdl').value) : 1,
@@ -1241,7 +1605,12 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       }).join('');
       var khoOpts = function (selId) {
         return (st.kho || []).filter(function (k) { return k.active; }).map(function (k) {
-          return '<option value="' + esc(k.id) + '"' + (selId === k.id ? ' selected' : '') + '>' + esc(k.ma + ' - ' + k.ten) + '</option>';
+          var tags = [];
+          if (k.bo_phan) tags.push(k.bo_phan);
+          if (k.nhom) tags.push(k.nhom);
+          if (k.huong_tinh && k.huong_tinh !== 'tang') tags.push(huongLabel(k.huong_tinh));
+          var lbl = k.ma + ' - ' + k.ten + (tags.length ? ' [' + tags.join(' · ') + ']' : '');
+          return '<option value="' + esc(k.id) + '"' + (selId === k.id ? ' selected' : '') + '>' + esc(lbl) + '</option>';
         }).join('');
       };
 
@@ -1717,7 +2086,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
             ? ((it.thuc_dat_nv == null ? '–' : esc(it.thuc_dat_nv) + dv) + ' → <b>' + (it.diem_tu_cham == null ? '–' : esc(it.diem_tu_cham) + gpU) + '</b>')
             : (it.diem_tu_cham == null ? '–' : esc(it.diem_tu_cham) + gpU));
         var disAttr = (gp.trang_thai === 'da_chot' || !canCham) ? ' disabled' : '';
-        var hasTgt = !isA && it.chi_tieu != null && Number(it.chi_tieu) > 0;
+        var hasTgt = itemUsesActualEs5(it);
         var canEditTgt = !isA || it.nguon === 'form';
         var tgtCell = !canEditTgt
           ? '–'
@@ -1729,7 +2098,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
           var qlActVal = it.thuc_dat_ql != null ? it.thuc_dat_ql : (it.thuc_dat_nv != null ? it.thuc_dat_nv : '');
           var qlPctShow = it.diem_ql != null ? it.diem_ql : (it.diem_tu_cham != null ? it.diem_tu_cham : '');
           qlCell = '<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">' +
-            '<input type="number" step="0.01" class="ext-kpi-inp gp-act" data-kho="' + esc(it.kho_id) + '" data-tgt="' + esc(it.chi_tieu) + '" data-cap="' + esc(it.tran_vuot == null ? '' : it.tran_vuot) + '" style="width:90px" placeholder="' + esc(it.don_vi || 'Thực đạt') + '" value="' + esc(qlActVal) + '"' + disAttr + '>' +
+            '<input type="number" step="0.01" class="ext-kpi-inp gp-act" data-kho="' + esc(it.kho_id) + '" data-tgt="' + esc(it.chi_tieu == null ? '' : it.chi_tieu) + '" data-cap="' + esc(it.tran_vuot == null ? '' : it.tran_vuot) + '" style="width:90px" placeholder="' + esc(it.don_vi || 'Thực đạt') + '" value="' + esc(qlActVal) + '"' + disAttr + '>' +
             (it.don_vi ? '<span style="font-size:12px;color:var(--muted)">' + esc(it.don_vi) + '</span>' : '') +
             '<span class="gp-act-pct" data-kho="' + esc(it.kho_id) + '" style="font-size:12.5px">→ <b>' + (qlPctShow === '' ? '–' : esc(qlPctShow) + '%') + '</b></span>' +
           '</div>';
@@ -1760,7 +2129,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
         '</select>';
         return '<tr>' +
           '<td><b>' + esc(it.ten) + '</b>' + (isRef ? ' <span class="ext-kpi-badge ext-kb-off">Không tính lương</span>' : '') +
-            '<div class="ext-req-meta">' + (isA ? 'Hệ thống tự tính (' + esc(it.nguon || '') + ')' : 'Tự nhập') + (it.don_vi ? ' · ĐVT: ' + esc(it.don_vi) : '') + (it.tran_vuot ? ' · Trần ' + it.tran_vuot + '%' : '') + '</div>' +
+            '<div class="ext-req-meta">' + (isA ? 'Hệ thống tự tính (' + esc(it.nguon || '') + ')' : 'Tự nhập') + (it.huong_tinh && it.huong_tinh !== 'tang' ? ' · ' + esc(huongLabel(it.huong_tinh)) : '') + (it.don_vi ? ' · ĐVT: ' + esc(it.don_vi) : '') + (it.tran_vuot ? ' · Trần ' + it.tran_vuot + '%' : '') + '</div>' +
             tdlSelHtml + gpWkHtml +
           '</td>' +
           '<td>' + esc(it.trong_so) + '%' + (isRef ? '<div class="ext-req-meta">(Tham khảo)</div>' : '') + '</td>' +
@@ -2122,18 +2491,25 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     var gpDel = document.getElementById('gp-del');
     if (gpDel && gp) gpDel.onclick = function () { runDelPhieu([gp.id]); };
 
+    var gpItemByKho = {};
+    if (gp && gp.chi_tiet) {
+      gp.chi_tiet.forEach(function (it) { gpItemByKho[it.kho_id] = it; });
+    }
     bd.querySelectorAll('.gp-act').forEach(function (inp) {
       inp.oninput = function () {
         var kid = inp.getAttribute('data-kho');
+        var itObj = gpItemByKho[kid] || {};
         var tgtEl = bd.querySelector('.gp-tgt[data-kho="' + kid + '"]');
-        var tgt = tgtEl ? Number(tgtEl.value || 0) : Number(inp.getAttribute('data-tgt') || 0);
+        var tgtRaw = tgtEl ? tgtEl.value : inp.getAttribute('data-tgt');
+        var tgt = (tgtRaw === '' || tgtRaw == null) ? null : Number(tgtRaw);
         var capRaw = inp.getAttribute('data-cap');
         var out = bd.querySelector('.gp-act-pct[data-kho="' + kid + '"]');
         if (!out) return;
-        if (inp.value === '' || !tgt) { out.innerHTML = '→ <b>–</b>'; return; }
-        var pct = Math.max(0, (Number(inp.value) / tgt) * 100);
-        if (capRaw !== '' && Number(capRaw) > 0) pct = Math.min(pct, Number(capRaw));
-        out.innerHTML = '→ <b>' + (Math.round(pct * 100) / 100) + '%</b>';
+        if (inp.value === '' || (normHuong(itObj.huong_tinh) === 'tang' && (!tgt || tgt <= 0))) {
+          out.innerHTML = '→ <b>–</b>'; return;
+        }
+        var pct = calcScoreByDirEs5(inp.value, tgt, itObj.huong_tinh, itObj.cong_thuc, capRaw === '' ? null : Number(capRaw));
+        out.innerHTML = '→ <b>' + pct + '%</b>';
       };
     });
     bd.querySelectorAll('.gp-tgt').forEach(function (tEl) {

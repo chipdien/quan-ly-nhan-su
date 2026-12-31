@@ -20,6 +20,8 @@ export const KPI_SCHEMA = [
     ma TEXT NOT NULL,
     ten TEXT NOT NULL,
     nhom TEXT DEFAULT '',
+    bo_phan TEXT DEFAULT '',
+    huong_tinh TEXT DEFAULT 'tang',
     don_vi TEXT DEFAULT '',
     mo_ta TEXT DEFAULT '',
     loai TEXT NOT NULL,
@@ -193,9 +195,14 @@ const KPI_MIGRATE_V10 = [
   "ALTER TABLE ext_kpi_kho ADD COLUMN tac_dong_luong INTEGER DEFAULT 1"
 ];
 
+const KPI_MIGRATE_V14 = [
+  "ALTER TABLE ext_kpi_kho ADD COLUMN bo_phan TEXT DEFAULT ''",
+  "ALTER TABLE ext_kpi_kho ADD COLUMN huong_tinh TEXT DEFAULT 'tang'"
+];
+
 export async function kpiEnsureSchema(db) {
   await db.batch(KPI_SCHEMA.concat(KPI_FORM_SCHEMA, KPI_MGR_SCHEMA).map(s => db.prepare(s)));
-  for (const sql of KPI_MIGRATE_V4.concat(KPI_MIGRATE_V5, KPI_MIGRATE_V6, KPI_MIGRATE_V10, KPI_FORM_MIGRATE_V13)) {
+  for (const sql of KPI_MIGRATE_V4.concat(KPI_MIGRATE_V5, KPI_MIGRATE_V6, KPI_MIGRATE_V10, KPI_MIGRATE_V14, KPI_FORM_MIGRATE_V13)) {
     try {
       await db.prepare(sql).run();
     } catch (e) {
@@ -254,6 +261,86 @@ function clampCap(score, tranVuot) {
   return round2(Math.min(s, Math.max(0, cap)));
 }
 
+export function kpiNormalizeHuong(raw) {
+  const h = String(raw || '').trim();
+  if (h === 'giam' || h === 'dat_khong_dat' || h === 'bac') return h;
+  return 'tang';
+}
+
+/**
+ * Tinh % dat cua 1 tieu chi theo huong tinh:
+ * - 'tang': cang cao cang tot (actual / target * 100)
+ * - 'giam': cang thap cang tot ('tuyen_tinh' | 'nghich_dao' | 'tru_diem')
+ * - 'dat_khong_dat': nhi phan Dat / Khong dat theo nguong
+ * - 'bac': tra bang moc diem bac_list
+ */
+export function kpiCalcScoreByDirection(actual, target, huongTinh, congThuc, tranVuot) {
+  const act = Number(actual);
+  if (!Number.isFinite(act)) return 0;
+  const h = kpiNormalizeHuong(huongTinh);
+  const cf = congThuc && typeof congThuc === 'object' ? congThuc : {};
+  const hasTgt = target != null && target !== '' && Number.isFinite(Number(target));
+  const tgt = hasTgt ? Number(target) : null;
+
+  if (h === 'bac') {
+    const list = Array.isArray(cf.bac_list) ? cf.bac_list.filter(b => b && b.nguong != null && b.nguong !== '') : [];
+    if (!list.length) return 0;
+    const chieu = cf.bac_chieu === 'giam' ? 'giam' : 'tang';
+    const sorted = list.slice().sort((a, b) => chieu === 'giam'
+      ? (Number(a.nguong) - Number(b.nguong))
+      : (Number(b.nguong) - Number(a.nguong)));
+    for (const b of sorted) {
+      const ng = Number(b.nguong);
+      if (!Number.isFinite(ng)) continue;
+      if (chieu === 'giam' ? (act <= ng) : (act >= ng)) {
+        return clampCap(Number(b.diem) || 0, tranVuot);
+      }
+    }
+    return 0;
+  }
+
+  if (h === 'dat_khong_dat') {
+    const effTgt = tgt !== null ? tgt : (cf.muc_chuan != null && cf.muc_chuan !== '' ? Number(cf.muc_chuan) : 0);
+    const kieu = cf.dkd_kieu === 'le' ? 'le' : (cf.dkd_kieu === 'eq' ? 'eq' : 'ge');
+    const pass = kieu === 'le' ? (act <= effTgt) : (kieu === 'eq' ? (act === effTgt) : (act >= effTgt));
+    const diemDat = cf.diem_dat != null && cf.diem_dat !== '' ? Number(cf.diem_dat) : 100;
+    const diemKDat = cf.diem_khong_dat != null && cf.diem_khong_dat !== '' ? Number(cf.diem_khong_dat) : 0;
+    return clampCap(pass ? diemDat : diemKDat, tranVuot);
+  }
+
+  if (h === 'giam') {
+    const giamKieu = cf.giam_kieu || 'tuyen_tinh';
+    if (giamKieu === 'tru_diem' || tgt === null || tgt <= 0) {
+      const diemGoc = cf.diem_goc != null && cf.diem_goc !== '' ? Number(cf.diem_goc) : 100;
+      const tru = cf.tru_moi_don_vi != null && cf.tru_moi_don_vi !== '' ? Number(cf.tru_moi_don_vi) : 10;
+      return clampCap(Math.max(0, diemGoc - Math.max(0, act) * tru), tranVuot);
+    }
+    if (giamKieu === 'nghich_dao') {
+      if (act <= 0) {
+        const maxD = tranVuot != null && tranVuot !== '' && Number(tranVuot) > 0 ? Number(tranVuot) : 100;
+        return round2(maxD);
+      }
+      return clampCap((tgt / act) * 100, tranVuot);
+    }
+    return clampCap(Math.max(0, 100 + ((tgt - act) / tgt) * 100), tranVuot);
+  }
+
+  if (tgt !== null && tgt > 0) {
+    return clampCap((act / tgt) * 100, tranVuot);
+  }
+  return clampCap(act, tranVuot);
+}
+
+export function kpiItemUsesActual(it) {
+  if (!it || it.loai === 'auto') return false;
+  const h = kpiNormalizeHuong(it.huong_tinh);
+  const cf = it.cong_thuc && typeof it.cong_thuc === 'object' ? it.cong_thuc : {};
+  if (h === 'bac') return true;
+  if (h === 'dat_khong_dat') return it.chi_tieu != null && it.chi_tieu !== '';
+  if (h === 'giam') return (it.chi_tieu != null && it.chi_tieu !== '') || cf.giam_kieu === 'tru_diem';
+  return it.chi_tieu != null && Number(it.chi_tieu) > 0;
+}
+
 // ---------- Pure Formula & Rule Engine ----------
 
 /**
@@ -261,40 +348,36 @@ function clampCap(score, tranVuot) {
  * rows: [{ gia_tri: number }]
  * formula: { ham: 'avg'|'sum'|'count'|'pct_ge', muc_chuan, nguong_dat, mac_dinh_neu_trong }
  */
-export function kpiCalcBangKeValue(rows, formula, tranVuot) {
+export function kpiCalcBangKeValue(rows, formula, tranVuot, huongTinh) {
   const f = formula || {};
   const list = Array.isArray(rows) ? rows : [];
+  const h = kpiNormalizeHuong(huongTinh);
   if (!list.length) {
     const defVal = f.mac_dinh_neu_trong != null && f.mac_dinh_neu_trong !== '' ? Number(f.mac_dinh_neu_trong) : 0;
     return { gia_tri_tho: null, diem_dat: clampCap(defVal, tranVuot) };
   }
   const ham = String(f.ham || 'avg');
   const mucChuan = Number(f.muc_chuan);
-  const hasChuan = f.muc_chuan != null && f.muc_chuan !== '' && Number.isFinite(mucChuan) && mucChuan > 0;
+  const hasChuan = f.muc_chuan != null && f.muc_chuan !== '' && Number.isFinite(mucChuan) && (h === 'tang' ? mucChuan > 0 : mucChuan >= 0);
   let rawVal = 0;
-  let pct = 0;
 
   if (ham === 'count') {
     rawVal = list.length;
-    pct = hasChuan ? (rawVal / mucChuan) * 100 : rawVal;
   } else if (ham === 'sum') {
     rawVal = list.reduce((a, r) => a + (Number(r.gia_tri) || 0), 0);
-    pct = hasChuan ? (rawVal / mucChuan) * 100 : rawVal;
   } else if (ham === 'pct_ge') {
     const nguong = Number(f.nguong_dat) || 0;
     const passCount = list.filter(r => (Number(r.gia_tri) || 0) >= nguong).length;
     rawVal = round2((passCount / list.length) * 100);
-    pct = hasChuan ? (rawVal / mucChuan) * 100 : rawVal;
   } else {
-    // 'avg'
     const sum = list.reduce((a, r) => a + (Number(r.gia_tri) || 0), 0);
     rawVal = round2(sum / list.length);
-    pct = hasChuan ? (rawVal / mucChuan) * 100 : rawVal;
   }
 
+  const diemDat = kpiCalcScoreByDirection(rawVal, hasChuan ? mucChuan : null, h, f, tranVuot);
   return {
     gia_tri_tho: round2(rawVal),
-    diem_dat: clampCap(pct, tranVuot)
+    diem_dat: diemDat
   };
 }
 
@@ -881,6 +964,7 @@ export async function kpiRefreshAutoForTicket(db, uid, thang, maNv, items, khoMa
     const loai = k ? k.loai : it.loai;
     if (loai !== 'auto') { out.push(it); continue; }
     const nguon = k ? k.nguon : it.nguon;
+    const huongTinh = k ? kpiNormalizeHuong(k.huong_tinh) : kpiNormalizeHuong(it.huong_tinh);
     const cf = k ? parseJsonSafe(k.cong_thuc_json, {}) : (it.cong_thuc || {});
     const cap = it.tran_vuot != null ? it.tran_vuot : (k && k.tran_vuot != null ? Number(k.tran_vuot) : null);
 
@@ -895,18 +979,20 @@ export async function kpiRefreshAutoForTicket(db, uid, thang, maNv, items, khoMa
         calc = { gia_tri_tho: null, diem_dat: 0 };
       } else {
         const tgt = cheDo === 'pct_target'
-          ? Number(it.chi_tieu || cf.muc_chuan || 0)
-          : (cf.muc_chuan != null && cf.muc_chuan !== '' ? Number(cf.muc_chuan) : 0);
-        const pct = tgt > 0 ? clampCap((agg.raw / tgt) * 100, cap) : clampCap(agg.raw, cap);
+          ? (it.chi_tieu != null && it.chi_tieu !== '' ? Number(it.chi_tieu) : (cf.muc_chuan != null && cf.muc_chuan !== '' ? Number(cf.muc_chuan) : null))
+          : (cf.muc_chuan != null && cf.muc_chuan !== '' ? Number(cf.muc_chuan) : null);
+        const pct = kpiCalcScoreByDirection(agg.raw, tgt, huongTinh, cf, cap);
         calc = { gia_tri_tho: agg.raw, diem_dat: pct };
       }
     } else {
       const rows = byCode[cleanStr(cf.ma_chi_so, 60)] || [];
-      calc = kpiCalcBangKeValue(rows, cf, cap);
+      calc = kpiCalcBangKeValue(rows, cf, cap, huongTinh);
     }
     out.push(Object.assign({}, it, {
       loai: 'auto',
       nguon,
+      huong_tinh: huongTinh,
+      cong_thuc: cf,
       gia_tri_tho: calc.gia_tri_tho,
       diem_auto: calc.diem_dat,
       diem_ql: calc.diem_dat
@@ -1126,14 +1212,13 @@ export async function kpiFetch(req, env, url, helpers) {
         if (impact !== 0) tuChamTotal += round2((autoS * (Number(it.trong_so) || 0)) / 100);
         return Object.assign({}, it, { tac_dong_luong: impact });
       }
-      const target = it.chi_tieu != null && Number(it.chi_tieu) > 0 ? Number(it.chi_tieu) : null;
       let nextVal = it.diem_tu_cham;
       let nextActual = it.thuc_dat_nv != null ? it.thuc_dat_nv : null;
-      if (target !== null) {
+      if (kpiItemUsesActual(it)) {
         const rawAct = actualMap[it.kho_id];
         if (rawAct !== '' && rawAct != null && Number.isFinite(Number(rawAct))) {
           nextActual = Math.max(0, Number(rawAct));
-          nextVal = clampCap((nextActual / target) * 100, it.tran_vuot);
+          nextVal = kpiCalcScoreByDirection(nextActual, it.chi_tieu, it.huong_tinh, it.cong_thuc, it.tran_vuot);
         } else if (rawAct === '') {
           nextActual = null;
           nextVal = null;
@@ -1274,7 +1359,7 @@ export async function kpiFetch(req, env, url, helpers) {
     if (!chk.perms.kpi_kho && !chk.perms.kpi_template && !chk.perms.kpi_cham) {
       return bad('Không có quyền xem kho tiêu chí KPI.', 403);
     }
-    const rows = (await db.prepare('SELECT * FROM ext_kpi_kho WHERE uid = ? ORDER BY active DESC, nhom, ten').bind(uid).all()).results;
+    const rows = (await db.prepare('SELECT * FROM ext_kpi_kho WHERE uid = ? ORDER BY active DESC, bo_phan, nhom, ten').bind(uid).all()).results;
     return json({
       ok: true,
       items: rows.map(r => ({
@@ -1283,6 +1368,8 @@ export async function kpiFetch(req, env, url, helpers) {
         ma: r.ma,
         ten: r.ten,
         nhom: r.nhom || '',
+        bo_phan: r.bo_phan || '',
+        huong_tinh: kpiNormalizeHuong(r.huong_tinh),
         don_vi: r.don_vi || '',
         mo_ta: r.mo_ta || '',
         loai: r.loai,
@@ -1306,6 +1393,8 @@ export async function kpiFetch(req, env, url, helpers) {
     const ma = cleanStr(body.ma, 40).toUpperCase().replace(/\s+/g, '_');
     const ten = cleanStr(body.ten, 150);
     const nhom = cleanStr(body.nhom, 60);
+    const boPhan = cleanStr(body.bo_phan, 60);
+    const huongTinh = kpiNormalizeHuong(body.huong_tinh);
     const donVi = cleanStr(body.don_vi, 40);
     const moTa = cleanStr(body.mo_ta, 400);
     const loai = body.loai === 'auto' ? 'auto' : 'manual';
@@ -1330,9 +1419,9 @@ export async function kpiFetch(req, env, url, helpers) {
     if (id) {
       await db.prepare(
         `UPDATE ext_kpi_kho
-         SET ma = ?, ten = ?, nhom = ?, don_vi = ?, mo_ta = ?, loai = ?, nguon = ?, cong_thuc_json = ?, tran_vuot = ?, tac_dong_luong = ?, cap_nhat = ?
+         SET ma = ?, ten = ?, nhom = ?, bo_phan = ?, huong_tinh = ?, don_vi = ?, mo_ta = ?, loai = ?, nguon = ?, cong_thuc_json = ?, tran_vuot = ?, tac_dong_luong = ?, cap_nhat = ?
          WHERE id = ? AND uid = ?`
-      ).bind(ma, ten, nhom, donVi, moTa, loai, nguon, JSON.stringify(congThuc), tranVuot, tacDongLuong, now, id, uid).run();
+      ).bind(ma, ten, nhom, boPhan, huongTinh, donVi, moTa, loai, nguon, JSON.stringify(congThuc), tranVuot, tacDongLuong, now, id, uid).run();
       await kpiWriteLog(db, uid, 'sửa tiêu chí KPI', `${ma} - ${ten}`, actor);
       return json({ ok: true, id });
     }
@@ -1340,9 +1429,9 @@ export async function kpiFetch(req, env, url, helpers) {
     const newId = makeId('kkho');
     try {
       await db.prepare(
-        `INSERT INTO ext_kpi_kho (id, uid, ma, ten, nhom, don_vi, mo_ta, loai, nguon, cong_thuc_json, tran_vuot, tac_dong_luong, active, tao, cap_nhat)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
-      ).bind(newId, uid, ma, ten, nhom, donVi, moTa, loai, nguon, JSON.stringify(congThuc), tranVuot, tacDongLuong, now, now).run();
+        `INSERT INTO ext_kpi_kho (id, uid, ma, ten, nhom, bo_phan, huong_tinh, don_vi, mo_ta, loai, nguon, cong_thuc_json, tran_vuot, tac_dong_luong, active, tao, cap_nhat)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+      ).bind(newId, uid, ma, ten, nhom, boPhan, huongTinh, donVi, moTa, loai, nguon, JSON.stringify(congThuc), tranVuot, tacDongLuong, now, now).run();
     } catch (e) {
       if (/unique/i.test(String(e && e.message))) return bad(`Mã tiêu chí "${ma}" đã tồn tại.`);
       throw e;
@@ -1762,6 +1851,10 @@ export async function kpiFetch(req, env, url, helpers) {
           kho_id: ti.kho_id,
           ma: k ? k.ma : '',
           ten: k ? k.ten : ti.kho_id,
+          nhom: k ? (k.nhom || '') : '',
+          bo_phan: k ? (k.bo_phan || '') : '',
+          huong_tinh: k ? kpiNormalizeHuong(k.huong_tinh) : 'tang',
+          cong_thuc: k ? parseJsonSafe(k.cong_thuc_json, {}) : {},
           don_vi: k ? (k.don_vi || '') : '',
           loai: k ? k.loai : 'manual',
           nguon: k ? k.nguon : '',
@@ -1987,7 +2080,7 @@ export async function kpiFetch(req, env, url, helpers) {
       let nextTarget = it.chi_tieu != null ? it.chi_tieu : null;
       if (Object.prototype.hasOwnProperty.call(targets, it.kho_id)) {
         const tRaw = targets[it.kho_id];
-        nextTarget = (tRaw === '' || tRaw == null) ? null : (Number.isFinite(Number(tRaw)) && Number(tRaw) > 0 ? Number(tRaw) : null);
+        nextTarget = (tRaw === '' || tRaw == null) ? null : (Number.isFinite(Number(tRaw)) && Number(tRaw) >= 0 ? Number(tRaw) : null);
       }
       if (it.loai === 'auto') {
         if (it.nguon === 'form' && nextTarget !== (it.chi_tieu != null ? it.chi_tieu : null)) {
@@ -1995,14 +2088,16 @@ export async function kpiFetch(req, env, url, helpers) {
         }
         return Object.assign({}, it, { tac_dong_luong: impact, chi_tieu: nextTarget });
       }
+      const nextItForCalc = Object.assign({}, it, { chi_tieu: nextTarget });
+      const useActual = kpiItemUsesActual(nextItForCalc);
       let nextTuCham = it.diem_tu_cham;
-      if (nextTarget !== null && it.thuc_dat_nv != null) {
-        nextTuCham = clampCap((Number(it.thuc_dat_nv) / nextTarget) * 100, it.tran_vuot);
+      if (useActual && it.thuc_dat_nv != null) {
+        nextTuCham = kpiCalcScoreByDirection(it.thuc_dat_nv, nextTarget, it.huong_tinh, it.cong_thuc, it.tran_vuot);
       }
 
       let nextThucDatQl = it.thuc_dat_ql != null ? it.thuc_dat_ql : null;
       let nextQl = it.diem_ql;
-      if (nextTarget !== null && Object.prototype.hasOwnProperty.call(qlActuals, it.kho_id)) {
+      if (useActual && Object.prototype.hasOwnProperty.call(qlActuals, it.kho_id)) {
         const aRaw = qlActuals[it.kho_id];
         if (aRaw === '' || aRaw === null || aRaw === undefined) {
           nextThucDatQl = null;
@@ -2010,13 +2105,13 @@ export async function kpiFetch(req, env, url, helpers) {
           nextQl = (val === '' || val == null) ? null : clampCap(val, it.tran_vuot);
         } else if (Number.isFinite(Number(aRaw))) {
           nextThucDatQl = Math.max(0, Number(aRaw));
-          nextQl = clampCap((nextThucDatQl / nextTarget) * 100, it.tran_vuot);
+          nextQl = kpiCalcScoreByDirection(nextThucDatQl, nextTarget, it.huong_tinh, it.cong_thuc, it.tran_vuot);
         }
       } else {
         const val = qlScores[it.kho_id];
         nextQl = val === '' || val == null ? it.diem_ql : clampCap(val, it.tran_vuot);
-        if (nextTarget !== null && nextThucDatQl != null && (val === '' || val == null)) {
-          nextQl = clampCap((Number(nextThucDatQl) / nextTarget) * 100, it.tran_vuot);
+        if (useActual && nextThucDatQl != null && (val === '' || val == null)) {
+          nextQl = kpiCalcScoreByDirection(nextThucDatQl, nextTarget, it.huong_tinh, it.cong_thuc, it.tran_vuot);
         }
       }
       return Object.assign({}, it, { tac_dong_luong: impact, chi_tieu: nextTarget, diem_tu_cham: nextTuCham, thuc_dat_ql: nextThucDatQl, diem_ql: nextQl });
@@ -2234,12 +2329,16 @@ export async function kpiFetch(req, env, url, helpers) {
       let chiTieu = ti.chi_tieu_mac_dinh != null ? Number(ti.chi_tieu_mac_dinh) : null;
       if (Object.prototype.hasOwnProperty.call(targets, ti.kho_id)) {
         const tRaw = targets[ti.kho_id];
-        chiTieu = (tRaw === '' || tRaw == null) ? null : (Number.isFinite(Number(tRaw)) && Number(tRaw) > 0 ? Number(tRaw) : null);
+        chiTieu = (tRaw === '' || tRaw == null) ? null : (Number.isFinite(Number(tRaw)) && Number(tRaw) >= 0 ? Number(tRaw) : null);
       }
       return {
         kho_id: ti.kho_id,
         ma: k ? k.ma : '',
         ten: k ? k.ten : ti.kho_id,
+        nhom: k ? (k.nhom || '') : '',
+        bo_phan: k ? (k.bo_phan || '') : '',
+        huong_tinh: k ? kpiNormalizeHuong(k.huong_tinh) : 'tang',
+        cong_thuc: k ? parseJsonSafe(k.cong_thuc_json, {}) : {},
         don_vi: k ? (k.don_vi || '') : '',
         loai: k ? k.loai : 'manual',
         nguon: k ? k.nguon : '',
@@ -2336,6 +2435,10 @@ export async function kpiFetch(req, env, url, helpers) {
         kho_id: ti.kho_id,
         ma: k ? k.ma : '',
         ten: k ? k.ten : ti.kho_id,
+        nhom: k ? (k.nhom || '') : '',
+        bo_phan: k ? (k.bo_phan || '') : '',
+        huong_tinh: k ? kpiNormalizeHuong(k.huong_tinh) : 'tang',
+        cong_thuc: k ? parseJsonSafe(k.cong_thuc_json, {}) : {},
         don_vi: k ? (k.don_vi || '') : '',
         loai: k ? k.loai : 'manual',
         nguon: k ? k.nguon : '',
@@ -2532,6 +2635,10 @@ export async function kpiFetch(req, env, url, helpers) {
           kho_id: ti.kho_id,
           ma: k ? k.ma : '',
           ten: k ? k.ten : ti.kho_id,
+          nhom: k ? (k.nhom || '') : '',
+          bo_phan: k ? (k.bo_phan || '') : '',
+          huong_tinh: k ? kpiNormalizeHuong(k.huong_tinh) : 'tang',
+          cong_thuc: k ? parseJsonSafe(k.cong_thuc_json, {}) : {},
           don_vi: k ? (k.don_vi || '') : '',
           loai: k ? k.loai : 'manual',
           nguon: k ? k.nguon : '',
