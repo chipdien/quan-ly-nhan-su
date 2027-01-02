@@ -4,12 +4,16 @@ export const EXT_MEET_ADMIN_JS = String.raw`
   window.__extMeetAdminLoaded = true;
 
   var isAdminMeetPage = (window.location.pathname === '/quan-ly/cuoc-hop');
+  var HASH_MEET = '#ext-cuoc-hop';
+  var NAV_CLOSED_KEY = 'ext-congcu-nav-closed';
 
   var state = {
     meetings: [],
     stats: { total: 0, total_r2_bytes: 0, locked: 0, deleted: 0 },
     q: '',
-    filter: 'all'
+    filter: 'all',
+    loaded: false,
+    loading: false
   };
 
   function api(path, opts) {
@@ -52,25 +56,127 @@ export const EXT_MEET_ADMIN_JS = String.raw`
     document.head.appendChild(st);
   }
 
-  function injectLauncher() {
-    if (isAdminMeetPage) return;
-    if (document.getElementById('ext-meet-admin-fab')) return;
-    var btn = document.createElement('a');
-    btn.id = 'ext-meet-admin-fab';
-    btn.href = '/quan-ly/cuoc-hop';
-    btn.textContent = '🎙️ Quản lý Cuộc họp';
-    btn.style.cssText = 'position:fixed;right:18px;bottom:76px;z-index:9990;background:var(--pri,#3A6B56);color:#fff;border:none;border-radius:999px;padding:10px 16px;font-weight:600;font-size:13px;box-shadow:0 4px 14px rgba(22,36,29,0.22);cursor:pointer;text-decoration:none;';
-    document.body.appendChild(btn);
+  function isGrpClosed() {
+    try { return localStorage.getItem(NAV_CLOSED_KEY) === '1'; } catch (e) { return false; }
+  }
+
+  function setGrpClosed(v) {
+    try {
+      if (v) localStorage.setItem(NAV_CLOSED_KEY, '1');
+      else localStorage.removeItem(NAV_CLOSED_KEY);
+    } catch (e) {}
+  }
+
+  function ensureToolsNav() {
+    var nav = document.getElementById('nav');
+    if (!nav) return;
+    var isOn = location.hash === HASH_MEET;
+    var grp = document.getElementById('ext-grp-congcu');
+    if (!grp) {
+      var closed = !isOn && isGrpClosed();
+      grp = document.createElement('div');
+      grp.id = 'ext-grp-congcu';
+      grp.className = 'tg' + (closed ? ' closed' : '') + (isOn ? ' cur' : '');
+      grp.innerHTML =
+        '<button type="button" class="tg-h" data-ext-tg="congcu" aria-expanded="' + (!closed) + '" title="Các công cụ hỗ trợ">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>' +
+          '<span>Công cụ</span>' +
+          '<span class="tg-n">1</span>' +
+          '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>' +
+        '</button>' +
+        '<div class="tg-b">' +
+          '<button type="button" id="ext-nav-cuoc-hop" class="nav-item' + (isOn ? ' active' : '') + '"' + (isOn ? ' aria-current="page"' : '') + '>' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>' +
+            '<span>Quản lý cuộc họp</span>' +
+          '</button>' +
+        '</div>';
+
+      var htBtn = nav.querySelector('[data-tg="ht"]');
+      var htGrp = htBtn && htBtn.closest ? htBtn.closest('.tg') : null;
+      if (htGrp && htGrp.parentNode === nav) nav.insertBefore(grp, htGrp);
+      else nav.appendChild(grp);
+
+      var tgH = grp.querySelector('[data-ext-tg="congcu"]');
+      if (tgH) {
+        tgH.onclick = function (e) {
+          e.preventDefault();
+          var nextClosed = !grp.classList.contains('closed');
+          grp.classList.toggle('closed', nextClosed);
+          tgH.setAttribute('aria-expanded', String(!nextClosed));
+          setGrpClosed(nextClosed);
+        };
+      }
+      var btn = document.getElementById('ext-nav-cuoc-hop');
+      if (btn) {
+        btn.onclick = function (e) {
+          e.preventDefault();
+          document.body.classList.remove('nav-open');
+          if (location.hash !== HASH_MEET) location.hash = HASH_MEET;
+          else renderInPage();
+        };
+      }
+    }
+
+    var existing = document.getElementById('ext-nav-cuoc-hop');
+    if (isOn) {
+      if (grp.classList.contains('closed')) grp.classList.remove('closed');
+      if (!grp.classList.contains('cur')) grp.classList.add('cur');
+      var curTgs = nav.querySelectorAll('.tg.cur');
+      for (var i = 0; i < curTgs.length; i++) {
+        if (curTgs[i] !== grp) curTgs[i].classList.remove('cur');
+      }
+      var actItems = nav.querySelectorAll('.nav-item.active');
+      for (var j = 0; j < actItems.length; j++) {
+        if (actItems[j] !== existing) {
+          actItems[j].classList.remove('active');
+          actItems[j].removeAttribute('aria-current');
+        }
+      }
+      if (existing) {
+        if (!existing.classList.contains('active')) existing.classList.add('active');
+        if (existing.getAttribute('aria-current') !== 'page') existing.setAttribute('aria-current', 'page');
+      }
+    } else {
+      if (grp.classList.contains('cur')) grp.classList.remove('cur');
+      if (existing) {
+        if (existing.classList.contains('active')) existing.classList.remove('active');
+        if (existing.hasAttribute('aria-current')) existing.removeAttribute('aria-current');
+      }
+    }
   }
 
   function loadList() {
+    if (state.loading) return;
+    state.loading = true;
     api('/api/ext/meet/admin/list').then(function(res){
+      state.loading = false;
+      state.loaded = true;
       if (res && res.ok) {
         state.meetings = res.meetings || [];
         state.stats = res.stats || state.stats;
       }
       renderPage();
     });
+  }
+
+  function renderInPage() {
+    if (location.hash !== HASH_MEET) return;
+    var pg = document.getElementById('page');
+    if (!pg) return;
+    ensureToolsNav();
+    var crumb = document.getElementById('crumb');
+    if (crumb) crumb.innerHTML = 'Công cụ <i>/</i> <b>Quản lý cuộc họp</b>';
+    var br = document.getElementById('brName');
+    document.title = 'Quản lý cuộc họp · ' + ((br && br.textContent) || 'Quản lý nhân sự');
+
+    if (!document.getElementById('ext-meet-admin-page')) {
+      pg.innerHTML = '<div id="ext-meet-admin-page"></div>';
+    }
+    if (!state.loaded) {
+      loadList();
+    } else {
+      renderPage();
+    }
   }
 
   function renderPage() {
@@ -114,12 +220,17 @@ export const EXT_MEET_ADMIN_JS = String.raw`
     }
     if (!rowsHtml) rowsHtml = '<tr><td colspan="6" style="padding:20px;text-align:center;color:var(--muted,#4A5C52);">Không có dữ liệu phù hợp.</td></tr>';
 
-    root.innerHTML =
-      '<div class="ext-ma-wrap">' +
-        '<div class="ext-ma-hd">' +
+    var headerHtml = isAdminMeetPage
+      ? '<div class="ext-ma-hd">' +
           '<div><h1 style="margin:0;font-size:22px;font-weight:600;">🛡️ Quản lý Tổng thể Cuộc họp &amp; File Âm thanh R2</h1><div style="font-size:12.5px;color:var(--muted,#4A5C52);">Theo dõi dung lượng R2, mở khóa, đổi owner và khôi phục bản soft-delete</div></div>' +
           '<a href="/quan-ly" class="ext-ma-btn">← Quay lại Quản lý</a>' +
-        '</div>' +
+        '</div>'
+      : '<div class="page-head"><div><h1>Quản lý cuộc họp</h1><p>Theo dõi dung lượng R2, mở khóa, đổi owner và khôi phục bản soft-delete</p></div></div>';
+
+    var wrapCls = isAdminMeetPage ? 'ext-ma-wrap' : '';
+    root.innerHTML =
+      '<div class="' + wrapCls + '">' +
+        headerHtml +
         '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px;">' +
           '<div class="ext-ma-card"><div style="font-size:12px;color:var(--muted,#4A5C52);">Tổng cuộc họp</div><div style="font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;">' + st.total + '</div></div>' +
           '<div class="ext-ma-card"><div style="font-size:12px;color:var(--muted,#4A5C52);">Dung lượng R2</div><div style="font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;">' + fmtSize(st.total_r2_bytes) + '</div></div>' +
@@ -202,9 +313,28 @@ export const EXT_MEET_ADMIN_JS = String.raw`
     injectStyle();
     if (isAdminMeetPage) {
       loadList();
-    } else {
-      injectLauncher();
+      return;
     }
+    ensureToolsNav();
+    if (location.hash === HASH_MEET) renderInPage();
+    var navEl = document.getElementById('nav');
+    if (navEl && window.MutationObserver) {
+      new MutationObserver(function () {
+        ensureToolsNav();
+      }).observe(navEl, { childList: true });
+    }
+    var pgEl = document.getElementById('page');
+    if (pgEl && window.MutationObserver) {
+      new MutationObserver(function () {
+        if (location.hash === HASH_MEET && !document.getElementById('ext-meet-admin-page')) {
+          setTimeout(renderInPage, 0);
+        }
+      }).observe(pgEl, { childList: true });
+    }
+    window.addEventListener('hashchange', function () {
+      if (location.hash === HASH_MEET) setTimeout(renderInPage, 0);
+      else ensureToolsNav();
+    });
   }
 
   if (document.readyState === 'loading') {
