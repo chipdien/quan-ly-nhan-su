@@ -25,10 +25,10 @@ import { tbEnsureSchema, tbFetch } from './tb-worker.js';
 import { lcLockEnsureSchema, lcLockFetch } from './lc-lock-worker.js';
 import { meetEnsureSchema, meetFetch } from './meet-worker.js';
 import { viewAsFetch, viewAsSession } from './view-as-worker.js';
-import { extPatchHrmHtml } from './cc-strict-shift.js';
+import { extPatchHrmHtml, extPatchAppHtml } from './cc-strict-shift.js';
 
 export const extViewAsSession = viewAsSession;
-export const EXT_REV = 69;
+export const EXT_REV = 70;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }
@@ -258,7 +258,7 @@ export async function extEnsureSchema(db) {
 
 export function extInjectBodyEnd(html, tag) {
   const stamped = String(tag || '').replace(/(\/ext\/(?:admin|app)\.js)(?=["'])/g, `$1?v=${EXT_REV}`);
-  const src = stamped.indexOf('/ext/admin.js') >= 0 ? extPatchHrmHtml(html) : html;
+  const src = stamped.indexOf('/ext/admin.js') >= 0 ? extPatchHrmHtml(html) : stamped.indexOf('/ext/app.js') >= 0 ? extPatchAppHtml(html) : html;
   const i = src.lastIndexOf('</body>');
   return i >= 0 ? src.slice(0, i) + stamped + src.slice(i) : src + stamped;
 }
