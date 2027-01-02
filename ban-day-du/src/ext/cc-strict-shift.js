@@ -62,6 +62,74 @@ const REPLACEMENTS = [
       "      '<div class=\"tl-rad\">' + rad('halfBy', 'exact', '<b>Quy đổi theo giờ làm thực tế trong ca (làm tròn 4 chữ số thập phân)</b>') + '</div><small class=\"faint\" style=\"display:block;margin:-2px 0 4px 24px\">Ví dụ: ca 8 giờ (08:00–17:30, nghỉ 12:00–13:30), chấm 10:00–17:40 → 6 / 8 = <b>0,75 công</b>.</small></div>' +"
   },
   {
+    name: 'ccExc support 3 payModes (hr, sxm, cong) for sx dept',
+    target:
+      "    var sch = !!d.sch, hrf = !hr && (sch || (e && e.hrf != null && e.hrf !== '' ? !!+e.hrf : !!d.hrf)); // 11/11 11:56 anh: khối sản xuất mặc định trả lương theo giờ × đơn giá\n" +
+      "    // 11/11 09:56 anh: khối sản xuất, vận hành (sch) tính công theo GIỜ (hw), tăng ca theo tổng giờ vượt giờ tiêu chuẩn cả tháng; hrf chỉ còn quyết định cách trả lương (theo giờ × đơn giá hay lương tháng × tỷ lệ giờ)\n" +
+      "    var hw = !hr && (hrf || sch);\n" +
+      "    // khối sản xuất: 'không cần chấm công' = tính đủ giờ các ca theo lịch xếp ca\n" +
+      "    // 18/12/2026 1.0.13 (góp ý người dùng, anh duyệt): lg / eg = phút cho phép đến muộn / về sớm riêng (người > phòng ban > quy định chung của khối) · one = chấm 1 lượt tính đủ công\n" +
+      "    var gv = function (k) { var v = e && e[k] != null && e[k] !== '' ? e[k] : d[k] != null && d[k] !== '' ? d[k] : null; return v == null ? null : +v; }, lg = gv('lg'), eg = gv('eg'), one = !!(e && e.one) && !hr;\n" +
+      "    if (e) return { nc: !!e.nc && !hr && (!hw || sch), no: !!e.no, hr: hr || hw, hw: hw, hrf: hrf, sch: sch, ctv: ctv, lg: lg, eg: eg, one: one, src: 'người' };\n" +
+      "    return { nc: !!d.nc && !hr && (!hw || sch), no: !!d.no, hr: hr || hw, hw: hw, hrf: hrf, sch: sch, ctv: ctv, lg: lg, eg: eg, one: one, src: hr ? 'loại lao động' : d.nc || d.no || hw || lg != null || eg != null ? 'phòng ban' : '' };",
+    replacement:
+      "    var sch = !!d.sch;\n" +
+      "    var pm = sch && !hr ? ((e && e.pm) ? e.pm : (e && e.hrf != null && e.hrf !== '' ? (+e.hrf ? 'hr' : 'sxm') : '') || (d.pm || (d.hrf != null && d.hrf !== '' ? (+d.hrf ? 'hr' : 'sxm') : 'hr'))) : '';\n" +
+      "    var hrf = !hr && (sch ? pm === 'hr' : (e && e.hrf != null && e.hrf !== '' ? !!+e.hrf : !!d.hrf));\n" +
+      "    var hw = !hr && (sch ? pm !== 'cong' : hrf);\n" +
+      "    var gv = function (k) { var v = e && e[k] != null && e[k] !== '' ? e[k] : d[k] != null && d[k] !== '' ? d[k] : null; return v == null ? null : +v; }, lg = gv('lg'), eg = gv('eg'), one = !!(e && e.one) && !hr;\n" +
+      "    if (e) return { nc: !!e.nc && !hr && (!hw || sch), no: !!e.no, hr: hr || hw, hw: hw, hrf: hrf, sch: sch, pm: pm, ctv: ctv, lg: lg, eg: eg, one: one, src: 'người' };\n" +
+      "    return { nc: !!d.nc && !hr && (!hw || sch), no: !!d.no, hr: hr || hw, hw: hw, hrf: hrf, sch: sch, pm: pm, ctv: ctv, lg: lg, eg: eg, one: one, src: hr ? 'loại lao động' : d.nc || d.no || hw || pm || lg != null || eg != null ? 'phòng ban' : '' };"
+  },
+  {
+    name: 'bcMonth sxM skip when pm === cong',
+    target: "var sxM = p.exc.sch && c.otKind !== 'H';",
+    replacement: "var sxM = p.exc.sch && p.exc.pm !== 'cong' && c.otKind !== 'H';"
+  },
+  {
+    name: 'bcMonth bcSxMonth skip when pm === cong',
+    target: "if (p.exc.sch) bcSxMonth(p, S0, R, nBase);",
+    replacement: "if (p.exc.sch && p.exc.pm !== 'cong') bcSxMonth(p, S0, R, nBase);"
+  },
+  {
+    name: 'bcGrid summary column for pm === cong',
+    target: "(p.exc.sch ? (S0.cv === 'c'",
+    replacement: "(p.exc.sch && p.exc.pm !== 'cong' ? (S0.cv === 'c'"
+  },
+  {
+    name: 'tlccExc dept table header add Cách tính lương',
+    target: "<th class=\"c\" title=\"Để trống = theo Quy định tính công của khối\">Cho phép<br>về sớm (phút)</th></tr></thead><tbody>' +",
+    replacement: "' + (sx ? '<th class=\"c\">Cách tính lương</th>' : '') + '<th class=\"c\" title=\"Để trống = theo Quy định tính công của khối\">Cho phép<br>về sớm (phút)</th></tr></thead><tbody>' +"
+  },
+  {
+    name: 'tlccExc dept table row add Cách tính lương select',
+    target: "Object.keys(dps).map(function (d) { var x = D[d] || {}; return '<tr><td>' + esc(d) + '</td><td class=\"c\">' + dps[d] + '</td>' + cols.map(function (c) { return '<td class=\"c\">' + ck('data-ed=\"' + esc(d) + '\" data-ef=\"' + c[0] + '\" aria-label=\"' + esc(d) + ': ' + esc(c[2]) + '\"', x[c[0]]) + '</td>'; }).join('') + ['lg', 'eg'].map(function (k) { return '<td class=\"c\"><input class=\"input\" type=\"number\" min=\"0\" max=\"240\" step=\"5\" style=\"width:70px;text-align:center\" data-edn=\"' + esc(d) + '\" data-ef=\"' + k + '\" value=\"' + (x[k] != null ? esc(x[k]) : '') + '\" placeholder=\"' + (+(sx ? s.ruleSx : s.rule)[k === 'lg' ? 'lateGrace' : 'earlyGrace'] || 0) + '\" aria-label=\"' + esc(d) + (k === 'lg' ? ': phút cho phép đến muộn' : ': phút cho phép về sớm') + '\"></td>'; }).join('') + '</tr>'; }).join('')",
+    replacement: "Object.keys(dps).map(function (d) { var x = D[d] || {}, dpm = x.pm || (x.hrf === 0 ? 'sxm' : 'hr'); return '<tr><td>' + esc(d) + '</td><td class=\"c\">' + dps[d] + '</td>' + cols.map(function (c) { return '<td class=\"c\">' + ck('data-ed=\"' + esc(d) + '\" data-ef=\"' + c[0] + '\" aria-label=\"' + esc(d) + ': ' + esc(c[2]) + '\"', x[c[0]]) + '</td>'; }).join('') + (sx ? '<td><select class=\"input\" style=\"min-width:165px\" data-edp=\"' + esc(d) + '\" aria-label=\"Cách tính lương ' + esc(d) + '\">' + opt('hr', 'Theo giờ × đơn giá', dpm) + opt('sxm', 'Lương tháng theo giờ công', dpm) + opt('cong', 'Lương tháng theo ngày công', dpm) + '</select></td>' : '') + ['lg', 'eg'].map(function (k) { return '<td class=\"c\"><input class=\"input\" type=\"number\" min=\"0\" max=\"240\" step=\"5\" style=\"width:70px;text-align:center\" data-edn=\"' + esc(d) + '\" data-ef=\"' + k + '\" value=\"' + (x[k] != null ? esc(x[k]) : '') + '\" placeholder=\"' + (+(sx ? s.ruleSx : s.rule)[k === 'lg' ? 'lateGrace' : 'earlyGrace'] || 0) + '\" aria-label=\"' + esc(d) + (k === 'lg' ? ': phút cho phép đến muộn' : ': phút cho phép về sớm') + '\"></td>'; }).join('') + '</tr>'; }).join('')"
+  },
+  {
+    name: 'tlccExc emp list add payMode select',
+    target: "<button class=\"btn btn-sm\" data-act=\"tlcc-edel\" data-id=\"' + esc(id) + '\">Bỏ</button></div>'; }).join('')",
+    replacement: "' + (sx ? '<select class=\"input\" style=\"width:auto;height:30px;padding:2px 6px;font-size:12.5px\" data-eep=\"' + esc(id) + '\" aria-label=\"Cách tính lương ' + esc(id) + '\">' + opt('', 'Theo phòng ban', x.pm || (x.hrf != null ? (+x.hrf ? 'hr' : 'sxm') : '')) + opt('hr', 'Theo giờ × đơn giá', x.pm || (x.hrf != null ? (+x.hrf ? 'hr' : 'sxm') : '')) + opt('sxm', 'Lương tháng theo giờ công', x.pm || (x.hrf != null ? (+x.hrf ? 'hr' : 'sxm') : '')) + opt('cong', 'Lương tháng theo ngày công', x.pm || (x.hrf != null ? (+x.hrf ? 'hr' : 'sxm') : '')) + '</select>' : '') + '<button class=\"btn btn-sm\" data-act=\"tlcc-edel\" data-id=\"' + esc(id) + '\">Bỏ</button></div>'; }).join('')"
+  },
+  {
+    name: 'tlccExc emp add form add payMode select',
+    target: "<input class=\"input\" id=\"eNote\" maxlength=\"80\"",
+    replacement: "' + (sx ? '<select class=\"input\" id=\"ePm\" style=\"width:auto\"><option value=\"\">Cách tính lương: theo phòng ban</option><option value=\"hr\">Theo giờ × đơn giá</option><option value=\"sxm\">Lương tháng theo giờ công</option><option value=\"cong\">Lương tháng theo ngày công</option></select>' : '') + '<input class=\"input\" id=\"eNote\" maxlength=\"80\""
+  },
+  {
+    name: 'tlcc-eadd read ePm',
+    target: "var one = $('#eOne') ? $('#eOne').checked : false, lgv = $('#eLg') ? $('#eLg').value.trim() : '', egv = $('#eEg') ? $('#eEg').value.trim() : '';\n    if (!nc && !no && hf === '' && !one && lgv === '' && egv === '') { toast('Chọn ít nhất 1 thiết lập', 'err'); return; }\n    if (nc && one) { toast('Chọn Không cần chấm công hoặc Chấm 1 lượt tính đủ công', 'err'); return; }\n    s.exc.emp[id] = { nc: nc ? 1 : 0, no: no ? 1 : 0, note: $('#eNote').value.trim() };",
+    replacement: "var pmv = $('#ePm') ? $('#ePm').value : '', one = $('#eOne') ? $('#eOne').checked : false, lgv = $('#eLg') ? $('#eLg').value.trim() : '', egv = $('#eEg') ? $('#eEg').value.trim() : '';\n    if (!nc && !no && hf === '' && pmv === '' && !one && lgv === '' && egv === '') { toast('Chọn ít nhất 1 thiết lập', 'err'); return; }\n    if (nc && one) { toast('Chọn Không cần chấm công hoặc Chấm 1 lượt tính đủ công', 'err'); return; }\n    s.exc.emp[id] = { nc: nc ? 1 : 0, no: no ? 1 : 0, note: $('#eNote').value.trim() }; if (pmv) { s.exc.emp[id].pm = pmv; s.exc.emp[id].hrf = pmv === 'hr' ? 1 : 0; }"
+  },
+  {
+    name: 'tlcc bind data-edp and data-eep handlers',
+    target: "$$('[data-eh]').forEach(function (el) {",
+    replacement:
+      "$$('[data-edp]').forEach(function (el) { el.addEventListener('change', function () { var d = el.getAttribute('data-edp'), x = s.exc.dept[d] || (s.exc.dept[d] = {}); x.pm = el.value; x.hrf = el.value === 'hr' ? 1 : 0; ccSave(u, 'cách tính lương phòng ' + d + ': ' + el.value); toast('Đã lưu', 'ok'); render(); }); });\n" +
+      "    $$('[data-eep]').forEach(function (el) { el.addEventListener('change', function () { var id = el.getAttribute('data-eep'), x = s.exc.emp[id]; if (!x) return; if (!el.value) { delete x.pm; delete x.hrf; } else { x.pm = el.value; x.hrf = el.value === 'hr' ? 1 : 0; } if (!x.nc && !x.no && x.hrf == null && !x.pm && !x.one && x.lg == null && x.eg == null) delete s.exc.emp[id]; ccSave(u, 'cách tính lương ' + id + ': ' + (el.value || 'theo phòng ban')); toast('Đã lưu', 'ok'); render(); }); });\n" +
+      "    $$('[data-eh]').forEach(function (el) {"
+  },
+  {
     name: 'bcCellTxt show X for 1 and 2-decimal number for != 1',
     target: "function bcCellTxt(c) { return c.src === 'out' ? '' : c.hours != null ? (c.cv === 'c' && c.cq != null ? ccNum(c.cq) + 'c' : ccNum(c.hours) + 'h') : (bcK(c) || (c.inShift ? '…' : '')); }",
     replacement:
