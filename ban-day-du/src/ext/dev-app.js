@@ -529,6 +529,19 @@ export const EXT_DEV_APP_JS = String.raw`;(function () {
       '<span class="ar">›</span>';
   }
 
+  function syncNvTabStorage() {
+    var mainEl = document.querySelector('#app main.nvx-main');
+    if (!mainEl || !mainEl.className) return;
+    var m = /\bt-([a-z]+)\b/.exec(mainEl.className);
+    if (m && m[1]) {
+      try {
+        if (sessionStorage.getItem('nv-tab') !== m[1]) {
+          sessionStorage.setItem('nv-tab', m[1]);
+        }
+      } catch (e) {}
+    }
+  }
+
   var appEl = document.getElementById('app');
   if (appEl) {
     var mo = new MutationObserver(function (mutations) {
@@ -543,6 +556,7 @@ export const EXT_DEV_APP_JS = String.raw`;(function () {
         );
       });
       if (internalOnly) return;
+      syncNvTabStorage();
       clearTimeout(state.timer);
       state.timer = setTimeout(function () {
         if (document.querySelector('#app button[data-sub="hs"]')) {
@@ -552,6 +566,7 @@ export const EXT_DEV_APP_JS = String.raw`;(function () {
       }, 50);
     });
     mo.observe(appEl, { childList: true, subtree: true });
+    syncNvTabStorage();
     if (document.querySelector('#app button[data-sub="hs"]')) {
       loadMe(false);
     }
