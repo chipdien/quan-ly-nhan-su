@@ -102,6 +102,36 @@ export const EXT_VER_APP_JS = String.raw`;(function () {
       .catch(function () { });
   }
 
+  function ensureVerFooter() {
+    var v = clientVer();
+    if (!v) return;
+    var main = document.querySelector('main.nvx-main');
+    if (!main) return;
+    var el = document.getElementById('ext-ver-foot');
+    if (!el) {
+      el = document.createElement('p');
+      el.id = 'ext-ver-foot';
+      el.className = 'faint small';
+      el.style.cssText = 'text-align:center;margin:18px 0 8px;opacity:.75';
+      main.appendChild(el);
+    }
+    if (el.getAttribute('data-rev') !== v) {
+      el.setAttribute('data-rev', v);
+      el.textContent = 'Phiên bản ' + v;
+    }
+  }
+
+  var appEl = document.getElementById('app');
+  if (appEl && window.MutationObserver) {
+    new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var t = muts[i].target;
+        if (t && t.closest && t.closest('#ext-ver-foot')) return;
+      }
+      ensureVerFooter();
+    }).observe(appEl, { childList: true, subtree: true });
+  }
+
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible') checkVersion(false);
   });
@@ -111,8 +141,9 @@ export const EXT_VER_APP_JS = String.raw`;(function () {
   }, PERIOD_MS);
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () { setTimeout(function () { checkVersion(true); }, 1500); });
+    document.addEventListener('DOMContentLoaded', function () { ensureVerFooter(); setTimeout(function () { checkVersion(true); }, 1500); });
   } else {
+    ensureVerFooter();
     setTimeout(function () { checkVersion(true); }, 1500);
   }
 })();
