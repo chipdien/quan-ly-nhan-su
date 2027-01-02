@@ -176,21 +176,64 @@ export async function lcLockFetch(req, env, url, helpers) {
     const cfgRow = await db.prepare("SELECT v FROM cfg WHERE k = 'lich_cfg'").first();
     let LC = null;
     try { LC = cfgRow && cfgRow.v ? JSON.parse(cfgRow.v) : null; } catch { LC = null; }
-    if (!LC || !Array.isArray(LC.ca)) return json({ ok: true, lich: null });
     const now = Date.now();
-    const t0 = new Date(now + VN_MS).toISOString().slice(0, 10);
+    const vnNow = new Date(now + VN_MS);
+    const t0 = vnNow.toISOString().slice(0, 10);
+    const wd = vnNow.getUTCDay();
     const a = new Date(now - 62 * 864e5 + VN_MS).toISOString().slice(0, 8) + '01';
     const b = new Date(now + 75 * 864e5 + VN_MS).toISOString().slice(0, 10);
     const rows = (await db.prepare('SELECT ngay, ca, cn FROM lich WHERE ma = ? AND ngay BETWEEN ? AND ? ORDER BY ngay').bind(s.nv.ma, a, b).all()).results || [];
-    if (!rows.length) return json({ ok: true, lich: null });
     const d = rows.map(r => {
       let cn = null;
       try { cn = r.cn ? JSON.parse(r.cn) : null; } catch { cn = null; }
       return { ngay: r.ngay, ca: r.ca, cn };
     });
+
+    // Compute today's actual shift text for the Home welcome widget
+    let todayCa = '';
+    const todayRow = d.find(x => x.ngay === t0);
+    if (todayRow && todayRow.ca) {
+      if (todayRow.ca === 'N') {
+        todayCa = 'Nghỉ theo lịch phân ca';
+      } else if (LC && Array.isArray(LC.ca)) {
+        const parts = String(todayRow.ca).split('+').map(id => {
+          const c = LC.ca.find(x => x && x.id === id);
+          if (c) return (c.short || c.ten || c.id) + (c.vao && c.ra ? ' ' + c.vao + '–' + c.ra : '');
+          const kh = (LC.kh || []).find(x => x && x.k === id);
+          return kh ? kh.ten : id;
+        }).filter(Boolean);
+        todayCa = parts.join(' + ') || todayRow.ca;
+      } else {
+        todayCa = todayRow.ca;
+      }
+    } else {
+      const donRow = await db.prepare("SELECT loai FROM don WHERE ma = ? AND trang_thai = 'Đã duyệt' AND tu <= ? AND den >= ? LIMIT 1").bind(s.nv.ma, t0, t0).first();
+      if (donRow && donRow.loai) {
+        todayCa = donRow.loai;
+      } else {
+        const HS = helpers.hoSoOf ? await helpers.hoSoOf(db, s.nv.ma) : null;
+        if (HS && HS.le && HS.le[t0]) {
+          todayCa = 'Nghỉ lễ – ' + HS.le[t0];
+        } else if (HS && HS.lich && HS.lich.ca && HS.lich.ca.vao) {
+          const l = HS.lich;
+          const ca = l.ca;
+          const tuan = Array.isArray(l.tuan) && l.tuan.length ? l.tuan : [1, 2, 3, 4, 5];
+          if (tuan.includes(wd)) {
+            const ng = ca.ngay && ca.ngay[wd];
+            const vao = ng ? ng.vao : ca.vao;
+            const ra = ng ? ng.ra : ca.ra;
+            todayCa = (ca.ten || 'Ca hành chính') + ' ' + vao + '–' + ra;
+          } else {
+            todayCa = 'Ngày nghỉ hằng tuần';
+          }
+        }
+      }
+    }
+
     return json({
       ok: true,
-      lich: {
+      today_ca: todayCa,
+      lich: (LC && Array.isArray(LC.ca) && rows.length) ? {
         ky: LC.ky,
         mode: LC.mode,
         ca: LC.ca,
@@ -201,7 +244,7 @@ export async function lcLockFetch(req, env, url, helpers) {
         hom_nay: t0,
         d,
         dk: []
-      }
+      } : null
     });
   }
 
