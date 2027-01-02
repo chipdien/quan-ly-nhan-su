@@ -178,13 +178,17 @@ function xmCfgOf(HS, demo) {
 }
 function isoDowW(iso) { return new Date(iso + 'T00:00:00Z').getUTCDay(); }
 function addDaysIso(iso, n) { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
-// giờ vào – ra của ca ngày đó: lịch xếp ca (khối sản xuất) → ca theo thứ → ca phòng ban
+// giờ vào – ra của ca ngày đó: ưu tiên lịch xếp ca thực tế trong bảng lich → ca theo thứ → ca phòng ban
 async function caNgay(db, cfg, HS, ma, ngay) {
   const LC = lichCfg(cfg);
-  if (LC && (LC.sx || []).includes(ma)) {
-    const r = await db.prepare('SELECT ca FROM lich WHERE ma = ? AND ngay = ?').bind(ma, ngay).first(); if (!r || !r.ca || r.ca === 'N') return null;
-    const ps = String(r.ca).split('+').map(k => (LC.ca || []).find(c => c.id === k)).filter(Boolean); if (!ps.length || !ps[0].vao) return null;
-    return { vao: ps[0].vao, ra: ps[ps.length - 1].ra, som: +ps[0].som || 0 };
+  if (LC) {
+    const r = await db.prepare('SELECT ca FROM lich WHERE ma = ? AND ngay = ?').bind(ma, ngay).first();
+    if (r) {
+      if (!r.ca || r.ca === 'N') return null;
+      const ps = String(r.ca).split('+').map(k => (LC.ca || []).find(c => c.id === k)).filter(Boolean); if (!ps.length || !ps[0].vao) return null;
+      return { vao: ps[0].vao, ra: ps[ps.length - 1].ra, som: +ps[0].som || 0 };
+    }
+    if ((LC.sx || []).includes(ma)) return null;
   }
   const L = HS && HS.lich, ca = L && L.ca; if (!ca || !ca.vao) return null;
   const dw = isoDowW(ngay); if (Array.isArray(L.tuan) && L.tuan.length && !L.tuan.includes(dw)) return null;

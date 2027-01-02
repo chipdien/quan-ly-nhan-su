@@ -169,6 +169,42 @@ export async function lcLockFetch(req, env, url, helpers) {
     return null;
   }
 
+  if (p === '/api/ext/lich-me' && req.method === 'GET') {
+    await helpers.ensureSchema(db);
+    const s = await helpers.session(db, req, 'nv');
+    if (!s) return bad('Phiên đăng nhập đã hết. Đăng nhập lại.', 401);
+    const cfgRow = await db.prepare("SELECT v FROM cfg WHERE k = 'lich_cfg'").first();
+    let LC = null;
+    try { LC = cfgRow && cfgRow.v ? JSON.parse(cfgRow.v) : null; } catch { LC = null; }
+    if (!LC || !Array.isArray(LC.ca)) return json({ ok: true, lich: null });
+    const now = Date.now();
+    const t0 = new Date(now + VN_MS).toISOString().slice(0, 10);
+    const a = new Date(now - 62 * 864e5 + VN_MS).toISOString().slice(0, 8) + '01';
+    const b = new Date(now + 75 * 864e5 + VN_MS).toISOString().slice(0, 10);
+    const rows = (await db.prepare('SELECT ngay, ca, cn FROM lich WHERE ma = ? AND ngay BETWEEN ? AND ? ORDER BY ngay').bind(s.nv.ma, a, b).all()).results || [];
+    if (!rows.length) return json({ ok: true, lich: null });
+    const d = rows.map(r => {
+      let cn = null;
+      try { cn = r.cn ? JSON.parse(r.cn) : null; } catch { cn = null; }
+      return { ngay: r.ngay, ca: r.ca, cn };
+    });
+    return json({
+      ok: true,
+      lich: {
+        ky: LC.ky,
+        mode: LC.mode,
+        ca: LC.ca,
+        kh: LC.kh || [],
+        cn: LC.cn || [],
+        can: LC.can || {},
+        mo: [],
+        hom_nay: t0,
+        d,
+        dk: []
+      }
+    });
+  }
+
   if (!p.startsWith('/api/ext/lc-lock/')) return null;
 
   await helpers.ensureSchema(db);
