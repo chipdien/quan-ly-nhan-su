@@ -25,7 +25,7 @@ import { meetEnsureSchema, meetFetch } from './meet-worker.js';
 import { viewAsFetch, viewAsSession } from './view-as-worker.js';
 
 export const extViewAsSession = viewAsSession;
-export const EXT_REV = 60;
+export const EXT_REV = 61;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }
