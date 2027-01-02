@@ -16,6 +16,7 @@ import { EXT_TB_ADMIN_JS } from './tb-admin.js';
 import { EXT_LC_LOCK_ADMIN_JS } from './lc-lock-admin.js';
 import { EXT_MEET_ADMIN_JS } from './meet-admin.js';
 import { EXT_VIEW_AS_ADMIN_JS } from './view-as-admin.js';
+import { EXT_KL_TPL_ADMIN_JS } from './kl-tpl-admin.js';
 import { handleR2Routes, handleR2StatusNoBinding, protectNoR2KhoSync, hasR2, b64ToBytes, bytesToB64 } from './r2-storage.js';
 import { kpiEnsureSchema, kpiFetch } from './kpi-worker.js';
 import { kpiPublicPageFetch } from './kpi-form-worker.js';
@@ -25,10 +26,11 @@ import { tbEnsureSchema, tbFetch } from './tb-worker.js';
 import { lcLockEnsureSchema, lcLockFetch } from './lc-lock-worker.js';
 import { meetEnsureSchema, meetFetch } from './meet-worker.js';
 import { viewAsFetch, viewAsSession } from './view-as-worker.js';
+import { klTplFetch } from './kl-tpl-worker.js';
 import { extPatchHrmHtml, extPatchAppHtml } from './cc-strict-shift.js';
 
 export const extViewAsSession = viewAsSession;
-export const EXT_REV = 75;
+export const EXT_REV = 77;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }
@@ -694,7 +696,7 @@ export async function extFetch(req, env, url, helpers) {
     return new Response(EXT_APP_JS + '\n' + EXT_KPI_APP_JS + '\n' + EXT_KPI_FORM_APP_JS + '\n' + EXT_KPI_MGR_APP_JS + '\n' + EXT_DEV_APP_JS + '\n' + EXT_TB_APP_JS + '\n' + EXT_MEET_APP_JS + '\n' + EXT_VIEW_AS_APP_JS + '\n' + EXT_LC_LOCK_APP_JS + '\n' + EXT_VER_APP_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
   }
   if (p === '/ext/admin.js') {
-    return new Response(EXT_ADMIN_JS + '\n' + EXT_KPI_ADMIN_JS + '\n' + EXT_KPI_FORM_ADMIN_JS + '\n' + EXT_DEV_ADMIN_JS + '\n' + EXT_TB_ADMIN_JS + '\n' + EXT_LC_LOCK_ADMIN_JS + '\n' + EXT_MEET_ADMIN_JS + '\n' + EXT_VIEW_AS_ADMIN_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
+    return new Response(EXT_ADMIN_JS + '\n' + EXT_KPI_ADMIN_JS + '\n' + EXT_KPI_FORM_ADMIN_JS + '\n' + EXT_DEV_ADMIN_JS + '\n' + EXT_TB_ADMIN_JS + '\n' + EXT_LC_LOCK_ADMIN_JS + '\n' + EXT_MEET_ADMIN_JS + '\n' + EXT_VIEW_AS_ADMIN_JS + '\n' + EXT_KL_TPL_ADMIN_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
   }
   if (p === '/api/ext/app-ver' && req.method === 'GET') {
     const ver = helpers.ver ? extFormatVer(helpers.ver) : extFormatVer('1.0.15');
@@ -713,6 +715,8 @@ export async function extFetch(req, env, url, helpers) {
   if (tbRes) return tbRes;
   const meetRes = await meetFetch(req, env, url, helpers);
   if (meetRes) return meetRes;
+  const klTplRes = await klTplFetch(req, env, url, helpers);
+  if (klTplRes) return klTplRes;
   const lcLockRes = await lcLockFetch(req, env, url, helpers);
   if (lcLockRes) return lcLockRes;
   const r2Res = await handleR2Routes(req, env, url, helpers);
