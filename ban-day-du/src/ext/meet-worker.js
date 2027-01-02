@@ -131,11 +131,12 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
   const { json, bad } = helpers;
   const now = Date.now();
 
+  const admin = await getAdminActor(req, db, helpers);
   const s = await helpers.session(db, req, 'nv');
-  const admin = s ? null : await getAdminActor(req, db, helpers);
   if (!s && !admin) return bad('Chưa đăng nhập hoặc không có quyền.', 401);
 
-  const actorMa = s ? String(s.ma) : admin.ma;
+  const empMa = s ? String((s.nv && s.nv.ma) || s.ma || '') : '';
+  const actorMa = empMa || (admin ? admin.ma : '');
   const isAdmin = !!admin;
 
   // 1. Danh sách nhân viên (để chia sẻ / đổi owner)

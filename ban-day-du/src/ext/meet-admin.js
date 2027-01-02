@@ -13,7 +13,8 @@ export const EXT_MEET_ADMIN_JS = String.raw`
     q: '',
     filter: 'all',
     loaded: false,
-    loading: false
+    loading: false,
+    err: ''
   };
 
   function api(path, opts) {
@@ -148,12 +149,15 @@ export const EXT_MEET_ADMIN_JS = String.raw`
   function loadList() {
     if (state.loading) return;
     state.loading = true;
+    state.err = '';
     api('/api/ext/meet/admin/list').then(function(res){
       state.loading = false;
       state.loaded = true;
       if (res && res.ok) {
         state.meetings = res.meetings || [];
         state.stats = res.stats || state.stats;
+      } else {
+        state.err = (res && res.error) || 'Không tải được danh sách cuộc họp.';
       }
       renderPage();
     });
@@ -218,7 +222,15 @@ export const EXT_MEET_ADMIN_JS = String.raw`
           '<td style="padding:10px 12px;white-space:nowrap;">' + actions + '</td>' +
         '</tr>';
     }
-    if (!rowsHtml) rowsHtml = '<tr><td colspan="6" style="padding:20px;text-align:center;color:var(--muted,#4A5C52);">Không có dữ liệu phù hợp.</td></tr>';
+    if (!rowsHtml) {
+      rowsHtml = state.loading
+        ? '<tr><td colspan="6" style="padding:20px;text-align:center;color:var(--muted,#4A5C52);">Đang tải danh sách cuộc họp...</td></tr>'
+        : '<tr><td colspan="6" style="padding:20px;text-align:center;color:var(--muted,#4A5C52);">Không có dữ liệu phù hợp.</td></tr>';
+    }
+
+    var errBanner = state.err
+      ? '<div style="margin-bottom:14px;padding:10px 14px;border-radius:10px;background:var(--danger-soft,#F6D3CC);color:var(--danger,#B3261A);font-size:13px;font-weight:600;">' + esc(state.err) + '</div>'
+      : '';
 
     var headerHtml = isAdminMeetPage
       ? '<div class="ext-ma-hd">' +
@@ -231,6 +243,7 @@ export const EXT_MEET_ADMIN_JS = String.raw`
     root.innerHTML =
       '<div class="' + wrapCls + '">' +
         headerHtml +
+        errBanner +
         '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px;">' +
           '<div class="ext-ma-card"><div style="font-size:12px;color:var(--muted,#4A5C52);">Tổng cuộc họp</div><div style="font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;">' + st.total + '</div></div>' +
           '<div class="ext-ma-card"><div style="font-size:12px;color:var(--muted,#4A5C52);">Dung lượng R2</div><div style="font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;">' + fmtSize(st.total_r2_bytes) + '</div></div>' +
