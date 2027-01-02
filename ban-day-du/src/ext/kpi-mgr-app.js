@@ -29,7 +29,7 @@ export const EXT_KPI_MGR_APP_JS = String.raw`;(function () {
     open: false,
     accessChecked: false,
     isMgr: false,
-    thang: new Date().toISOString().slice(0, 7),
+    thang: new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 7),
     tuan: '',
     flt: 'all', // all | pending | locked
     q: '',

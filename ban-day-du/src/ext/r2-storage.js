@@ -696,8 +696,14 @@ export async function backupD1ToR2(db, r2, actor) {
 
 async function listR2Backups(r2) {
   if (!r2 || typeof r2.list !== 'function') return [];
-  const res = await r2.list({ prefix: 'backups/', limit: 50 });
-  const objs = (res && res.objects) || [];
+  const objs = [];
+  let cursor;
+  let guard = 0;
+  do {
+    const res = await r2.list({ prefix: 'backups/', limit: 1000, cursor });
+    if (res && Array.isArray(res.objects)) objs.push(...res.objects);
+    cursor = res && res.truncated ? res.cursor : undefined;
+  } while (cursor && ++guard < 20);
   return objs
     .slice()
     .sort((a, b) => new Date(b.uploaded || 0).getTime() - new Date(a.uploaded || 0).getTime())

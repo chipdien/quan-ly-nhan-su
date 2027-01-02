@@ -288,10 +288,18 @@ export const EXT_TB_APP_JS = String.raw`;(function () {
     }
   }, true);
 
-  if (document.body && window.MutationObserver) {
-    new MutationObserver(function () {
+  var appEl = document.getElementById('app');
+  var sheetEl = document.getElementById('sheet');
+  if (window.MutationObserver && (appEl || sheetEl)) {
+    var obsFn = function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var t = muts[i].target;
+        if (t && t.closest && t.closest('.ext-tb-card-link, .ext-tb-sheet-link')) return;
+      }
       enhanceAll();
-    }).observe(document.body, { childList: true, subtree: true });
+    };
+    if (appEl) new MutationObserver(obsFn).observe(appEl, { childList: true, subtree: true });
+    if (sheetEl) new MutationObserver(obsFn).observe(sheetEl, { childList: true, subtree: true });
   }
   if (!linksLoaded) fetchLinks();
 })();`;

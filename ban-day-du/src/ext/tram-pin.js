@@ -71,18 +71,21 @@ export async function tramPinFetch(req, env, url, helpers) {
     const pin = String(body.pin || '').replace(/\s+/g, '');
     if (!/^\d{6,8}$/.test(pin)) return bad('Mã PIN phải gồm 6 chữ số.');
 
-    const hash = await sha256Hex(pin);
+    const hash = await sha256Hex('tram_pin_v1:' + pin);
+    const legacyHash = await sha256Hex(pin);
     const row = await db.prepare(
-      'SELECT * FROM ext_tram_pin WHERE pin_hash = ? AND dung_at IS NULL AND het_han_at > ? LIMIT 1'
-    ).bind(hash, now).first();
+      'SELECT * FROM ext_tram_pin WHERE (pin_hash = ? OR pin_hash = ?) AND dung_at IS NULL AND het_han_at > ? LIMIT 1'
+    ).bind(hash, legacyHash, now).first();
 
     if (!row) {
-      const nextFail = (failRow ? Number(failRow.fail) : 0) + 1;
-      const lockUntil = nextFail >= 5 ? (now + 15 * 60e3) : 0;
-      await db.prepare(
-        `INSERT INTO ext_tram_fail (k, fail, lock_until) VALUES (?, ?, ?)
-         ON CONFLICT(k) DO UPDATE SET fail = excluded.fail, lock_until = excluded.lock_until`
-      ).bind(failKey, nextFail >= 5 ? 0 : nextFail, lockUntil).run();
+      const failRowUpd = await db.prepare(
+        `INSERT INTO ext_tram_fail (k, fail, lock_until) VALUES (?, 1, 0)
+         ON CONFLICT(k) DO UPDATE SET
+           fail = CASE WHEN ext_tram_fail.fail + 1 >= 5 THEN 0 ELSE ext_tram_fail.fail + 1 END,
+           lock_until = CASE WHEN ext_tram_fail.fail + 1 >= 5 THEN ? ELSE ext_tram_fail.lock_until END
+         RETURNING fail, lock_until`
+      ).bind(failKey, now + 15 * 60e3).first();
+      void failRowUpd;
       return bad('Mã PIN không đúng, đã được sử dụng hoặc đã hết hạn.', 401);
     }
 
@@ -148,7 +151,7 @@ export async function tramPinFetch(req, env, url, helpers) {
     const chiNhanh = cleanStr(body.chi_nhanh || '', 80);
     const ttlH = Math.max(1, Math.min(168, Number(body.ttl_hours) || 24));
     const pin = gen6DigitPin();
-    const hash = await sha256Hex(pin);
+    const hash = await sha256Hex('tram_pin_v1:' + pin);
     const id = 'tpin_' + now.toString(36) + '_' + Math.random().toString(36).slice(2, 8);
     const hetHan = now + ttlH * 3600e3;
     const hint = pin.slice(0, 2) + '••••';

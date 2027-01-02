@@ -164,6 +164,9 @@ export async function klTplFetch(req, env, url, helpers) {
       if (hs && hs.du_lieu) {
         try { emp = JSON.parse(hs.du_lieu) || {}; } catch { emp = {}; }
       }
+      if (emp.uid && !QS.unitOk(emp.uid)) {
+        return helpers.bad('Không có quyền xem thông tin nhân viên của công ty này.', 403);
+      }
       if (!emp.ten) {
         const nv = await db.prepare('SELECT ten FROM nv WHERE ma = ?').bind(ma).first();
         if (nv && nv.ten) emp.ten = nv.ten;
@@ -171,8 +174,14 @@ export async function klTplFetch(req, env, url, helpers) {
     }
 
     try {
-      const xc = await helpers.xcLoad(db);
-      const units = (xc && Array.isArray(xc.units)) ? xc.units : [];
+      let units = [];
+      if (emp.uid) {
+        const L0 = await helpers.xcLoad(db, 'unit:' + emp.uid);
+        if (L0 && !L0.loi && L0.u) units = [{ id: emp.uid, info: L0.u.info, hc: L0.u.hc }];
+      } else {
+        const xc = await helpers.xcLoad(db);
+        units = ((xc && Array.isArray(xc.units)) ? xc.units : []).filter(u => u && QS.unitOk(u.id));
+      }
       for (const u of units) {
         if (emp.uid && u.id === emp.uid && u.info) unitInfo = u.info;
         const ds = u && u.hc && u.hc.kl && Array.isArray(u.hc.kl.ds) ? u.hc.kl.ds : [];

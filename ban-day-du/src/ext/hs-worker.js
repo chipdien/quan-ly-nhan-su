@@ -995,8 +995,17 @@ export async function extFetch(req, env, url, helpers) {
       if (U) {
         const QS = await helpers.qtScope(db, U);
         if (canViewHs(QS)) {
-          const yc = await db.prepare('SELECT uid FROM ext_hs_yc WHERE id = ?').bind(doc.yc_id).first();
-          if (yc && QS.unitOk(yc.uid)) allowed = true;
+          const yc = await db.prepare('SELECT uid, ma FROM ext_hs_yc WHERE id = ?').bind(doc.yc_id).first();
+          if (yc && QS.unitOk(yc.uid)) {
+            if (!QS.pb || !QS.pb.length || QS.sys) {
+              allowed = true;
+            } else {
+              const L0 = await helpers.xcLoad(db, 'unit:' + yc.uid);
+              const okMap = (!L0.loi && L0.u) ? helpers.xcPbSet(L0.u, QS.pb) : {};
+              const maUp = String(yc.ma || '').toUpperCase();
+              if (Object.keys(okMap).some(m => m.toUpperCase() === maUp)) allowed = true;
+            }
+          }
         }
       }
     }
@@ -1153,8 +1162,10 @@ export async function extFetch(req, env, url, helpers) {
 
       const yc = await db.prepare('SELECT * FROM ext_hs_yc WHERE id = ?').bind(id).first();
       if (!yc) return bad('Không tìm thấy yêu cầu.', 404);
-      if (!QS.unitOk(yc.uid)) return bad('Tài khoản không được giao công ty này.', 403);
+      if (!rowInScope(yc)) return bad('Tài khoản không được giao công ty hoặc phòng ban này.', 403);
       if (yc.trang_thai !== 'Chờ duyệt') return bad('Yêu cầu này đã được xử lý trước đó.', 409);
+      const claim = await db.prepare("UPDATE ext_hs_yc SET cap_nhat = ? WHERE id = ? AND trang_thai = 'Chờ duyệt' AND cap_nhat = ?").bind(now, id, yc.cap_nhat).run();
+      if (!claim.meta || claim.meta.changes === 0) return bad('Yêu cầu này đang được xử lý hoặc đã duyệt trước đó.', 409);
 
       const rawChanges = parseJson(yc.thay_doi, {});
       const loai = yc.loai || (rawChanges._meta && rawChanges._meta.loai) || 'ho_so';
@@ -1446,18 +1457,17 @@ export async function extFetch(req, env, url, helpers) {
 
       const yc = await db.prepare('SELECT * FROM ext_hs_yc WHERE id = ?').bind(id).first();
       if (!yc) return bad('Không tìm thấy yêu cầu.', 404);
-      if (!QS.unitOk(yc.uid)) return bad('Tài khoản không được giao công ty này.', 403);
+      if (!rowInScope(yc)) return bad('Tài khoản không được giao công ty hoặc phòng ban này.', 403);
       if (yc.trang_thai !== 'Chờ duyệt') return bad('Yêu cầu này đã được xử lý trước đó.', 409);
 
       const loai = yc.loai || 'ho_so';
       const masked = maskChanges(parseJson(yc.thay_doi, {}));
       const logNote = lyDo ? `Từ chối: ${lyDo}` : 'Từ chối yêu cầu';
-      await db.batch([
-        db.prepare("UPDATE ext_hs_yc SET trang_thai = 'Từ chối', ly_do_tc = ?, duyet_ma = ?, duyet_ten = ?, duyet_at = ?, cap_nhat = ? WHERE id = ? AND trang_thai = 'Chờ duyệt'")
-          .bind(lyDo, U.ma || 'quantri', U.ten || 'Quản trị', now, now, id),
-        db.prepare('INSERT INTO ext_hs_log (yc_id, ma, ten, uid, pb, loai, hanh_dong, thay_doi, ghi_chu, nguoi_ma, nguoi_ten, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-          .bind(id, yc.ma, yc.ten, yc.uid, yc.pb, loai, 'tu_choi', JSON.stringify(masked), logNote, U.ma || 'quantri', U.ten || 'Quản trị', now)
-      ]);
+      const tcRes = await db.prepare("UPDATE ext_hs_yc SET trang_thai = 'Từ chối', ly_do_tc = ?, duyet_ma = ?, duyet_ten = ?, duyet_at = ?, cap_nhat = ? WHERE id = ? AND trang_thai = 'Chờ duyệt'")
+        .bind(lyDo, U.ma || 'quantri', U.ten || 'Quản trị', now, now, id).run();
+      if (!tcRes.meta || tcRes.meta.changes === 0) return bad('Yêu cầu này đã được xử lý trước đó.', 409);
+      await db.prepare('INSERT INTO ext_hs_log (yc_id, ma, ten, uid, pb, loai, hanh_dong, thay_doi, ghi_chu, nguoi_ma, nguoi_ten, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(id, yc.ma, yc.ten, yc.uid, yc.pb, loai, 'tu_choi', JSON.stringify(masked), logNote, U.ma || 'quantri', U.ten || 'Quản trị', now).run();
       if (loai === 'giay_to') await cleanupPendingDocs(db, env, id);
       await helpers.qtLog(db, U, loai === 'giay_to' ? 'từ chối nộp giấy tờ' : loai === 'hoc_van' ? 'từ chối cập nhật học vấn' : 'từ chối cập nhật hồ sơ', `${yc.ma} (${id})`, lyDo || 'không ghi lý do');
       return json({ ok: true, ver });

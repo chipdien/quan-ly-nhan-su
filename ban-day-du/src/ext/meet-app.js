@@ -273,7 +273,7 @@ export const EXT_MEET_APP_JS = String.raw`
       var title = prompt('Nhập tên cuộc họp:');
       if (!title) return;
       api('/api/ext/meet/create', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ title: title }) })
-        .then(function(r){ if (r && r.ok) { state.current = { id: r.id }; loadAll(); } else alert((r && r.error) || 'Lỗi tạo cuộc họp'); });
+        .then(function(r){ if (r && r.ok) { state.current = { id: r.id }; loadAll(); } else alert((r && (r.loi || r.error)) || 'Lỗi tạo cuộc họp'); });
     };
 
     var items = document.querySelectorAll('.ext-m-item');
@@ -304,7 +304,7 @@ export const EXT_MEET_APP_JS = String.raw`
       var ma = prompt('Nhập Mã NV của Owner mới:');
       if (!ma) return;
       api('/api/ext/meet/owner', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ id: state.current.id, new_owner_ma: ma.trim() }) })
-        .then(function(r){ if (r && r.ok) loadDetail(state.current.id); else alert((r && r.error) || 'Lỗi'); });
+        .then(function(r){ if (r && r.ok) loadDetail(state.current.id); else alert((r && (r.loi || r.error)) || 'Lỗi'); });
     };
 
     var btnShare = document.getElementById('ext-btn-share');
@@ -313,7 +313,7 @@ export const EXT_MEET_APP_JS = String.raw`
       if (!ma) return;
       var isEd = confirm('Cho phép nhân viên này chỉnh sửa? (OK = Editor, Cancel = Chỉ xem)');
       api('/api/ext/meet/share', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ id: state.current.id, ma_nv: ma.trim(), role: isEd ? 'editor' : 'viewer' }) })
-        .then(function(r){ if (r && r.ok) loadDetail(state.current.id); else alert((r && r.error) || 'Lỗi'); });
+        .then(function(r){ if (r && r.ok) loadDetail(state.current.id); else alert((r && (r.loi || r.error)) || 'Lỗi'); });
     };
 
     var fileUp = document.getElementById('ext-file-up');
@@ -369,7 +369,7 @@ export const EXT_MEET_APP_JS = String.raw`
         var aid = this.getAttribute('data-aid');
         if (!confirm('Xóa file ghi âm này khỏi R2?')) return;
         api('/api/ext/meet/audio/delete', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ id: state.current.id, aid: aid }) })
-          .then(function(r){ if (r && r.ok) loadDetail(state.current.id); else alert((r && r.error) || 'Lỗi xóa file'); });
+          .then(function(r){ if (r && r.ok) loadDetail(state.current.id); else alert((r && (r.loi || r.error)) || 'Lỗi xóa file'); });
       };
     }
   }
@@ -537,7 +537,7 @@ export const EXT_MEET_APP_JS = String.raw`
           if (r && r.ok) {
             var el = document.getElementById(targetId);
             if (el) el.value = r.result;
-          } else alert((r && r.error) || 'Lỗi AI');
+          } else alert((r && (r.loi || r.error)) || 'Lỗi AI');
         });
     };
   }
@@ -563,7 +563,7 @@ export const EXT_MEET_APP_JS = String.raw`
       if (res && res.ok) {
         loadDetail(state.current.id);
       } else {
-        state.recError = 'Lỗi lưu R2: ' + ((res && res.error) || 'Không xác định');
+        state.recError = 'Lỗi lưu R2: ' + ((res && (res.loi || res.error)) || 'Không xác định');
         renderPage();
       }
     }).catch(function(err){

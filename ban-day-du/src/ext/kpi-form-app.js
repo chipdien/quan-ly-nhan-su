@@ -116,7 +116,7 @@ export const EXT_KPI_FORM_APP_JS = String.raw`;(function () {
     kpiData: null,   // /api/ext/kpi/me data
     selectedFormId: '',
     editSub: null,
-    thang: new Date().toISOString().slice(0, 7),
+    thang: new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 7),
     tuan: '',
     msg: '',
     err: '',

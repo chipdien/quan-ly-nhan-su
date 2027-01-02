@@ -154,12 +154,12 @@ export async function lcLockFetch(req, env, url, helpers) {
     const kyMode = (L0.u.lich && L0.u.lich.cfg && L0.u.lich.cfg.ky) || 'tuan';
     const empDept = {};
     for (const e of (L0.u.data && L0.u.data.NV) || []) {
-      if (e && e['Mã NV']) empDept[String(e['Mã NV'])] = String(e['Phòng ban'] || '');
+      if (e && e['Mã NV']) empDept[String(e['Mã NV']).trim().toUpperCase()] = String(e['Phòng ban'] || '');
     }
 
     for (const it of body.items) {
       if (!it || !it.id || !it.iso) continue;
-      const dept = empDept[String(it.id)] || '';
+      const dept = empDept[String(it.id).trim().toUpperCase()] || '';
       if (!dept) continue;
       const kyKey = lcIsoToKyKey(kyMode, String(it.iso));
       if (kyKey && lockedSet.has(kyKey + '|' + dept)) {
@@ -352,23 +352,129 @@ export async function lcLockFetch(req, env, url, helpers) {
     if (!L0 || L0.loi || !L0.u) return bad((L0 && L0.loi) || 'Không tải được dữ liệu công ty.', 404);
     const u = L0.u;
     const lich = (u && u.lich) || {};
+async function pushDeptScheduleToD1(db, u, dept, kyMode, kyKey, range, isSxDept, vpShift, clearDkCa) {
+  const empList = [];
+  for (const e of (u.data && u.data.NV) || []) {
+    if (e && e['Mã NV'] && String(e['Phòng ban'] || '') === dept) {
+      const join = String(e['Ngày vào làm'] || '').slice(0, 10);
+      const left = String(e['Ngày nghỉ việc'] || '').slice(0, 10);
+      const stTxt = String(e['Trạng thái'] || '');
+      if ((join && join > range.b) || (left && left < range.a)) continue;
+      if (/nghỉ việc|đã nghỉ/i.test(stTxt) && (!left || left < range.a)) continue;
+      empList.push({ rawId: String(e['Mã NV']).trim(), join, left });
+    }
+  }
+  const empIds = empList.map(x => x.rawId);
+  const empUpper = empIds.map(x => x.toUpperCase()).filter(Boolean);
+
+  const ccset = u.ccset || {};
+  const allShifts = Array.isArray(ccset.shifts) ? ccset.shifts : [];
+  const lich = u.lich || {};
+
+  const holSet = new Set();
+  const holYears = ccset.hol || {};
+  for (const y of [range.a.slice(0, 4), range.b.slice(0, 4)]) {
+    const days = (holYears[y] && holYears[y].days) || [];
+    for (const h of days) {
+      if (h && h.d && (h.k === 'le' || h.k === 'bu')) holSet.add(h.d);
+    }
+  }
+
+  const cfgRow = await db.prepare("SELECT v FROM cfg WHERE k = 'lich_cfg'").first();
+  let lc = null;
+  try { lc = cfgRow && cfgRow.v ? JSON.parse(cfgRow.v) : null; } catch { lc = null; }
+  if (!lc || typeof lc !== 'object') {
+    const ccShifts = allShifts.filter(x => x && x.k === 'sx');
+    const baseShifts = ccShifts.length ? ccShifts.slice() : allShifts.slice();
+    if (vpShift && vpShift.id && !baseShifts.some(x => x && x.id === vpShift.id)) {
+      baseShifts.push(vpShift);
+    }
+    lc = {
+      ky: kyMode,
+      mode: (lich.cfg && lich.cfg.mode === 'nv') ? 'nv' : 'ql',
+      ca: baseShifts.slice(0, 30).map(toLichCaEntry).filter(x => x.id),
+      kh: [
+        { k: 'N', t: 'Nghỉ theo lịch', mau: '#64748b', chinh: 1 },
+        { k: 'P', t: 'Nghỉ phép năm', mau: '#0ea5e9', chinh: 1 },
+        { k: 'KL', t: 'Nghỉ không lương', mau: '#ef4444', chinh: 1 }
+      ],
+      mo: [],
+      sx: empUpper,
+      cn: [],
+      can: {},
+      at: Date.now()
+    };
+    await db.prepare("INSERT INTO cfg (k, v) VALUES ('lich_cfg', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")
+      .bind(JSON.stringify(lc)).run();
+  } else {
+    const sxSet = new Set((lc.sx || []).map(x => String(x).toUpperCase()));
+    let changed = false;
+    for (const ma of empUpper) {
+      if (!sxSet.has(ma)) { sxSet.add(ma); changed = true; }
+    }
+    if (vpShift && vpShift.id && !(lc.ca || []).some(c => c && c.id === vpShift.id)) {
+      lc.ca = (lc.ca || []).concat([toLichCaEntry(vpShift)]).slice(0, 30);
+      changed = true;
+    }
+    if (changed) {
+      lc.sx = Array.from(sxSet).slice(0, 2000);
+      lc.at = Date.now();
+      await db.prepare("INSERT INTO cfg (k, v) VALUES ('lich_cfg', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")
+        .bind(JSON.stringify(lc)).run();
+    }
+  }
+
+  const rangeDays = [];
+  for (let cur = range.a; cur <= range.b;) {
+    rangeDays.push(cur);
+    const y = Number(cur.slice(0, 4)), m = Number(cur.slice(5, 7)), d = Number(cur.slice(8, 10));
+    const nx = new Date(Date.UTC(y, m - 1, d) + 86400000);
+    const p2 = n => (n < 10 ? '0' : '') + n;
+    cur = nx.getUTCFullYear() + '-' + p2(nx.getUTCMonth() + 1) + '-' + p2(nx.getUTCDate());
+  }
+
+  const dMap = lich.d || {};
+  const dcnMap = lich.dcn || {};
+  const stmts = [];
+  let cellCount = 0;
+  for (const emp of empList) {
+    const rawId = emp.rawId;
+    const ma = rawId.toUpperCase();
+    stmts.push(db.prepare('DELETE FROM lich WHERE ma = ? AND ngay BETWEEN ? AND ?').bind(ma, range.a, range.b));
+    if (clearDkCa) {
+      stmts.push(db.prepare('DELETE FROM dk_ca WHERE ma = ? AND ngay BETWEEN ? AND ?').bind(ma, range.a, range.b));
+    }
+    const empDays = dMap[rawId] || dMap[ma] || {};
+    const empCn = dcnMap[rawId] || dcnMap[ma] || {};
+    for (const iso of rangeDays) {
+      if ((emp.join && iso < emp.join) || (emp.left && iso > emp.left)) continue;
+      let c = String(empDays[iso] || '').slice(0, 40);
+      let cnStr = null;
+      if (c) {
+        const cnObj = empCn[iso];
+        cnStr = cnObj && typeof cnObj === 'object' ? JSON.stringify(cnObj) : null;
+      } else if (!isSxDept && vpShift && vpShift.id && !holSet.has(iso)) {
+        const dk = vpDayKind(vpShift, iso);
+        c = (dk === 'f' || dk === 'h') ? String(vpShift.id).slice(0, 40) : 'N';
+      }
+      if (!c) continue;
+      const cellKy = kyKey || lcIsoToKyKey(kyMode, iso);
+      stmts.push(
+        db.prepare('INSERT INTO lich (ma, ngay, ca, ky, cn) VALUES (?, ?, ?, ?, ?) ON CONFLICT(ma, ngay) DO UPDATE SET ca = excluded.ca, ky = excluded.ky, cn = excluded.cn')
+          .bind(ma, iso, c, cellKy.slice(0, 20), cnStr)
+      );
+      cellCount++;
+    }
+  }
+  for (let i = 0; i < stmts.length; i += 400) {
+    await db.batch(stmts.slice(i, i + 400));
+  }
+  return { empIds, cellCount };
+}
+
     const kyMode = (lich.cfg && lich.cfg.ky) || 'tuan';
     const range = lcKyRange(kyMode, kyKey);
     if (!range) return bad('Không xác định được khoảng ngày của kỳ.');
-
-    const empList = [];
-    for (const e of (u.data && u.data.NV) || []) {
-      if (e && e['Mã NV'] && String(e['Phòng ban'] || '') === dept) {
-        const join = String(e['Ngày vào làm'] || '').slice(0, 10);
-        const left = String(e['Ngày nghỉ việc'] || '').slice(0, 10);
-        const stTxt = String(e['Trạng thái'] || '');
-        if ((join && join > range.b) || (left && left < range.a)) continue;
-        if (/nghỉ việc|đã nghỉ/i.test(stTxt) && (!left || left < range.a)) continue;
-        empList.push({ rawId: String(e['Mã NV']).trim(), join, left });
-      }
-    }
-    const empIds = empList.map(x => x.rawId);
-    const empUpper = empIds.map(x => x.toUpperCase()).filter(Boolean);
 
     const ccset = u.ccset || {};
     const deptExc = (ccset.exc && ccset.exc.dept && ccset.exc.dept[dept]) || {};
@@ -379,105 +485,7 @@ export async function lcLockFetch(req, env, url, helpers) {
       ? (allShifts.find(x => x && x.id === vpShiftId) || allShifts.find(x => x && x.k !== 'sx') || allShifts[0] || null)
       : null;
 
-    // Holiday map for range
-    const holSet = new Set();
-    const holYears = ccset.hol || {};
-    for (const y of [range.a.slice(0, 4), range.b.slice(0, 4)]) {
-      const days = (holYears[y] && holYears[y].days) || [];
-      for (const h of days) {
-        if (h && h.d && (h.k === 'le' || h.k === 'bu')) holSet.add(h.d);
-      }
-    }
-
-    // Ensure cfg.lich_cfg includes employees of this department + vpShift (if administrative dept)
-    const cfgRow = await db.prepare("SELECT v FROM cfg WHERE k = 'lich_cfg'").first();
-    let lc = null;
-    try { lc = cfgRow && cfgRow.v ? JSON.parse(cfgRow.v) : null; } catch { lc = null; }
-    if (!lc || typeof lc !== 'object') {
-      const ccShifts = allShifts.filter(x => x && x.k === 'sx');
-      const baseShifts = ccShifts.length ? ccShifts.slice() : allShifts.slice();
-      if (vpShift && vpShift.id && !baseShifts.some(x => x && x.id === vpShift.id)) {
-        baseShifts.push(vpShift);
-      }
-      lc = {
-        ky: kyMode,
-        mode: (lich.cfg && lich.cfg.mode === 'nv') ? 'nv' : 'ql',
-        ca: baseShifts.slice(0, 30).map(toLichCaEntry).filter(x => x.id),
-        kh: [
-          { k: 'N', t: 'Nghỉ theo lịch', mau: '#64748b', chinh: 1 },
-          { k: 'P', t: 'Nghỉ phép năm', mau: '#0ea5e9', chinh: 1 },
-          { k: 'KL', t: 'Nghỉ không lương', mau: '#ef4444', chinh: 1 }
-        ],
-        mo: [],
-        sx: empUpper,
-        cn: [],
-        can: {},
-        at: Date.now()
-      };
-      await db.prepare("INSERT INTO cfg (k, v) VALUES ('lich_cfg', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")
-        .bind(JSON.stringify(lc)).run();
-    } else {
-      const sxSet = new Set((lc.sx || []).map(x => String(x).toUpperCase()));
-      let changed = false;
-      for (const ma of empUpper) {
-        if (!sxSet.has(ma)) { sxSet.add(ma); changed = true; }
-      }
-      if (vpShift && vpShift.id && !(lc.ca || []).some(c => c && c.id === vpShift.id)) {
-        lc.ca = (lc.ca || []).concat([toLichCaEntry(vpShift)]).slice(0, 30);
-        changed = true;
-      }
-      if (changed) {
-        lc.sx = Array.from(sxSet).slice(0, 2000);
-        lc.at = Date.now();
-        await db.prepare("INSERT INTO cfg (k, v) VALUES ('lich_cfg', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")
-          .bind(JSON.stringify(lc)).run();
-      }
-    }
-
-    const rangeDays = [];
-    for (let cur = range.a; cur <= range.b;) {
-      rangeDays.push(cur);
-      const y = Number(cur.slice(0, 4)), m = Number(cur.slice(5, 7)), d = Number(cur.slice(8, 10));
-      const nx = new Date(Date.UTC(y, m - 1, d) + 86400000);
-      const p2 = n => (n < 10 ? '0' : '') + n;
-      cur = nx.getUTCFullYear() + '-' + p2(nx.getUTCMonth() + 1) + '-' + p2(nx.getUTCDate());
-    }
-
-    const dMap = lich.d || {};
-    const dcnMap = lich.dcn || {};
-    const stmts = [];
-    let cellCount = 0;
-    for (const emp of empList) {
-      const rawId = emp.rawId;
-      const ma = rawId.toUpperCase();
-      stmts.push(
-        db.prepare('DELETE FROM lich WHERE ma = ? AND ngay BETWEEN ? AND ?').bind(ma, range.a, range.b),
-        db.prepare('DELETE FROM dk_ca WHERE ma = ? AND ngay BETWEEN ? AND ?').bind(ma, range.a, range.b)
-      );
-      const empDays = dMap[rawId] || dMap[ma] || {};
-      const empCn = dcnMap[rawId] || dcnMap[ma] || {};
-      for (const iso of rangeDays) {
-        if ((emp.join && iso < emp.join) || (emp.left && iso > emp.left)) continue;
-        let c = String(empDays[iso] || '').slice(0, 40);
-        let cnStr = null;
-        if (c) {
-          const cnObj = empCn[iso];
-          cnStr = cnObj && typeof cnObj === 'object' ? JSON.stringify(cnObj) : null;
-        } else if (!isSxDept && vpShift && vpShift.id && !holSet.has(iso)) {
-          const dk = vpDayKind(vpShift, iso);
-          c = (dk === 'f' || dk === 'h') ? String(vpShift.id).slice(0, 40) : 'N';
-        }
-        if (!c) continue;
-        stmts.push(
-          db.prepare('INSERT INTO lich (ma, ngay, ca, ky, cn) VALUES (?, ?, ?, ?, ?) ON CONFLICT(ma, ngay) DO UPDATE SET ca = excluded.ca, ky = excluded.ky, cn = excluded.cn')
-            .bind(ma, iso, c, kyKey.slice(0, 20), cnStr)
-        );
-        cellCount++;
-      }
-    }
-    for (let i = 0; i < stmts.length; i += 400) {
-      await db.batch(stmts.slice(i, i + 400));
-    }
+    const { empIds, cellCount } = await pushDeptScheduleToD1(db, u, dept, kyMode, kyKey, range, isSxDept, vpShift, true);
 
     const nowStr = vnNowStr(Date.now());
     const actor = String(U.ten || U.tk || U.id || 'Quản trị');
@@ -523,113 +531,10 @@ export async function lcLockFetch(req, env, url, helpers) {
     const lich = (u && u.lich) || {};
     const kyMode = (lich.cfg && lich.cfg.ky) || 'tuan';
     const range = lcKyRange('thang', ym + '-01');
+    const { empIds, cellCount } = await pushDeptScheduleToD1(db, u, dept, kyMode, '', range, false, vpShift, false);
 
-    const empList = [];
-    for (const e of (u.data && u.data.NV) || []) {
-      if (e && e['Mã NV'] && String(e['Phòng ban'] || '') === dept) {
-        const join = String(e['Ngày vào làm'] || '').slice(0, 10);
-        const left = String(e['Ngày nghỉ việc'] || '').slice(0, 10);
-        const stTxt = String(e['Trạng thái'] || '');
-        if ((join && join > range.b) || (left && left < range.a)) continue;
-        if (/nghỉ việc|đã nghỉ/i.test(stTxt) && (!left || left < range.a)) continue;
-        empList.push({ rawId: String(e['Mã NV']).trim(), join, left });
-      }
-    }
-    const empUpper = empList.map(x => x.rawId.toUpperCase()).filter(Boolean);
-
-    const holSet = new Set();
-    const days = ((ccset.hol || {})[ym.slice(0, 4)] && ccset.hol[ym.slice(0, 4)].days) || [];
-    for (const h of days) {
-      if (h && h.d && (h.k === 'le' || h.k === 'bu')) holSet.add(h.d);
-    }
-
-    const cfgRow = await db.prepare("SELECT v FROM cfg WHERE k = 'lich_cfg'").first();
-    let lc = null;
-    try { lc = cfgRow && cfgRow.v ? JSON.parse(cfgRow.v) : null; } catch { lc = null; }
-    if (!lc || typeof lc !== 'object') {
-      const ccShifts = allShifts.filter(x => x && x.k === 'sx');
-      const baseShifts = ccShifts.length ? ccShifts.slice() : allShifts.slice();
-      if (!baseShifts.some(x => x && x.id === vpShift.id)) baseShifts.push(vpShift);
-      lc = {
-        ky: kyMode,
-        mode: (lich.cfg && lich.cfg.mode === 'nv') ? 'nv' : 'ql',
-        ca: baseShifts.slice(0, 30).map(toLichCaEntry).filter(x => x.id),
-        kh: [
-          { k: 'N', t: 'Nghỉ theo lịch', mau: '#64748b', chinh: 1 },
-          { k: 'P', t: 'Nghỉ phép năm', mau: '#0ea5e9', chinh: 1 },
-          { k: 'KL', t: 'Nghỉ không lương', mau: '#ef4444', chinh: 1 }
-        ],
-        mo: [],
-        sx: empUpper,
-        cn: [],
-        can: {},
-        at: Date.now()
-      };
-      await db.prepare("INSERT INTO cfg (k, v) VALUES ('lich_cfg', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")
-        .bind(JSON.stringify(lc)).run();
-    } else {
-      const sxSet = new Set((lc.sx || []).map(x => String(x).toUpperCase()));
-      let changed = false;
-      for (const ma of empUpper) {
-        if (!sxSet.has(ma)) { sxSet.add(ma); changed = true; }
-      }
-      if (!(lc.ca || []).some(c => c && c.id === vpShift.id)) {
-        lc.ca = (lc.ca || []).concat([toLichCaEntry(vpShift)]).slice(0, 30);
-        changed = true;
-      }
-      if (changed) {
-        lc.sx = Array.from(sxSet).slice(0, 2000);
-        lc.at = Date.now();
-        await db.prepare("INSERT INTO cfg (k, v) VALUES ('lich_cfg', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")
-          .bind(JSON.stringify(lc)).run();
-      }
-    }
-
-    const rangeDays = [];
-    for (let cur = range.a; cur <= range.b;) {
-      rangeDays.push(cur);
-      const y = Number(cur.slice(0, 4)), m = Number(cur.slice(5, 7)), d = Number(cur.slice(8, 10));
-      const nx = new Date(Date.UTC(y, m - 1, d) + 86400000);
-      const p2 = n => (n < 10 ? '0' : '') + n;
-      cur = nx.getUTCFullYear() + '-' + p2(nx.getUTCMonth() + 1) + '-' + p2(nx.getUTCDate());
-    }
-
-    const dMap = lich.d || {};
-    const dcnMap = lich.dcn || {};
-    const stmts = [];
-    let cellCount = 0;
-    for (const emp of empList) {
-      const rawId = emp.rawId;
-      const ma = rawId.toUpperCase();
-      stmts.push(db.prepare('DELETE FROM lich WHERE ma = ? AND ngay BETWEEN ? AND ?').bind(ma, range.a, range.b));
-      const empDays = dMap[rawId] || dMap[ma] || {};
-      const empCn = dcnMap[rawId] || dcnMap[ma] || {};
-      for (const iso of rangeDays) {
-        if ((emp.join && iso < emp.join) || (emp.left && iso > emp.left)) continue;
-        let c = String(empDays[iso] || '').slice(0, 40);
-        let cnStr = null;
-        if (c) {
-          const cnObj = empCn[iso];
-          cnStr = cnObj && typeof cnObj === 'object' ? JSON.stringify(cnObj) : null;
-        } else if (!holSet.has(iso)) {
-          const dk = vpDayKind(vpShift, iso);
-          c = (dk === 'f' || dk === 'h') ? String(vpShift.id).slice(0, 40) : 'N';
-        }
-        if (!c) continue;
-        const kyCell = lcIsoToKyKey(kyMode, iso);
-        stmts.push(
-          db.prepare('INSERT INTO lich (ma, ngay, ca, ky, cn) VALUES (?, ?, ?, ?, ?) ON CONFLICT(ma, ngay) DO UPDATE SET ca = excluded.ca, ky = excluded.ky, cn = excluded.cn')
-            .bind(ma, iso, c, kyCell.slice(0, 20), cnStr)
-        );
-        cellCount++;
-      }
-    }
-    for (let i = 0; i < stmts.length; i += 400) {
-      await db.batch(stmts.slice(i, i + 400));
-    }
-
-    await helpers.qtLog(db, U, 'thông báo lịch văn phòng', 'unit:' + unitId, dept + ' · tháng ' + ym + ' (' + empList.length + ' người, ' + cellCount + ' ô)');
-    return json({ ok: true, unit_id: unitId, dept: dept, ym: ym, emp_count: empList.length, cell_count: cellCount });
+    await helpers.qtLog(db, U, 'thông báo lịch văn phòng', 'unit:' + unitId, dept + ' · tháng ' + ym + ' (' + empIds.length + ' người, ' + cellCount + ' ô)');
+    return json({ ok: true, unit_id: unitId, dept: dept, ym: ym, emp_count: empIds.length, cell_count: cellCount });
   }
 
   if (p === '/api/ext/lc-lock/board' && req.method === 'GET') {

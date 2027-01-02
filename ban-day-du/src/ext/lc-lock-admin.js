@@ -820,7 +820,7 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     document.getElementById('bdKhoi').onchange = function () { boardState.khoi = this.value; drawBoardPage(); };
     document.getElementById('bdDept').onchange = function () { boardState.dept = this.value; drawBoardPage(); };
     document.getElementById('bdStatus').onchange = function () { boardState.status = this.value; drawBoardPage(); };
-    document.getElementById('bdQ').oninput = function () { boardState.q = this.value; drawBoardPage(); };
+    document.getElementById('bdQ').oninput = function () { var pos = this.selectionStart; boardState.q = this.value; drawBoardPage(); var el = document.getElementById('bdQ'); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} } };
     document.getElementById('bdRefresh').onclick = function () { loadBoardData(); };
     document.getElementById('bdPrint').onclick = function () { window.print(); };
     document.getElementById('bdXls').onclick = function () { exportBoardCsv(d, days, filtered); };
