@@ -30,11 +30,11 @@ export const EXT_LC_LOCK_APP_JS = String.raw`;(function () {
       heroIn.appendChild(r3);
     }
     var caEl = r3.querySelector('.ca');
-    var svg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
+    var svg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
     if (!caEl) {
       r3.setAttribute('data-ext-lc-fb', '1');
-      r3.innerHTML = '<span class="ca">' + svg + esc(text) + '</span>';
-    } else if (caEl.getAttribute('data-ext-ca') !== text) {
+      r3.innerHTML = '<span class="ca" data-ext-ca="' + esc(text) + '">' + svg + esc(text) + '</span>';
+    } else if (!caEl.querySelector('svg') || caEl.getAttribute('data-ext-ca') !== text) {
       caEl.setAttribute('data-ext-ca', text);
       caEl.innerHTML = svg + esc(text);
     }
