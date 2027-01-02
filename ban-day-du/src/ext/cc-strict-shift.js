@@ -45,8 +45,14 @@ const REPLACEMENTS = [
     name: 'ccCalcDay exact cong by worked hours',
     target: "else if (R.halfBy === 'hours') { var fh = dayK === 'h' ? +R.fullH / 2 : +R.fullH, hh = dayK === 'h' ? +R.halfH / 2 : +R.halfH; o.cong = o.worked >= fh ? full : o.worked >= hh ? half : 0; }",
     replacement:
-      "else if (R.halfBy === 'exact') { var stdDayH = dayK === 'h' ? i.half : i.full; o.cong = stdDayH > 0 ? Math.min(full, Math.round((o.worked / stdDayH) * full * 10000) / 10000) : 0; o.note.push('Quy đổi công theo giờ làm thực tế trong ca: ' + ccNum(Math.round(o.worked * 100) / 100) + ' / ' + ccNum(stdDayH) + ' giờ = ' + ccNum4(o.cong) + ' công'); }\n" +
+      "else if (R.halfBy === 'exact') { var stdDayH = dayK === 'h' ? i.half : i.full; o.cong = stdDayH > 0 ? Math.min(full, Math.round((o.worked / stdDayH) * full * 10000) / 10000) : 0; o.exactCong = 1; o.note.push('Quy đổi công theo giờ làm thực tế trong ca: ' + ccNum(Math.round(o.worked * 100) / 100) + ' / ' + ccNum(stdDayH) + ' giờ = ' + ccNum4(o.cong) + ' công'); }\n" +
       "    else if (R.halfBy === 'hours') { var fh = dayK === 'h' ? +R.fullH / 2 : +R.fullH, hh = dayK === 'h' ? +R.halfH / 2 : +R.halfH; o.cong = o.worked >= fh ? full : o.worked >= hh ? half : 0; }"
+  },
+  {
+    name: 'bcMonth propagate exactCong flag',
+    target: "else { c.k = workDay ? (fk && def && def.type === 'work' && def.r !== 'X' && def.r !== 'X/2' ? fk : r.code) : 'X'; c.cong = workDay ? r.cong : 0; }",
+    replacement:
+      "else { c.k = workDay ? (fk && def && def.type === 'work' && def.r !== 'X' && def.r !== 'X/2' ? fk : r.code) : 'X'; c.cong = workDay ? r.cong : 0; if (r.exactCong) c.exactCong = 1; }"
   },
   {
     name: 'tlccRule exact halfBy radio option',
@@ -56,10 +62,22 @@ const REPLACEMENTS = [
       "      '<div class=\"tl-rad\">' + rad('halfBy', 'exact', '<b>Quy đổi theo giờ làm thực tế trong ca (làm tròn 4 chữ số thập phân)</b>') + '</div><small class=\"faint\" style=\"display:block;margin:-2px 0 4px 24px\">Ví dụ: ca 8 giờ (08:00–17:30, nghỉ 12:00–13:30), chấm 10:00–17:40 → 6 / 8 = <b>0,75 công</b>.</small></div>' +"
   },
   {
-    name: 'bcCellTxt show exact decimal cong',
+    name: 'bcCellTxt show X for 1 and 2-decimal number for != 1',
     target: "function bcCellTxt(c) { return c.src === 'out' ? '' : c.hours != null ? (c.cv === 'c' && c.cq != null ? ccNum(c.cq) + 'c' : ccNum(c.hours) + 'h') : (bcK(c) || (c.inShift ? '…' : '')); }",
     replacement:
-      "function bcCellTxt(c) { return c.src === 'out' ? '' : c.hours != null ? (c.cv === 'c' && c.cq != null ? ccNum(c.cq) + 'c' : ccNum(c.hours) + 'h') : (c.type === 'work' && c.cong != null && c.cong > 0 && c.cong !== 1 && c.cong !== 0.5 && !c.k2 ? ccNum4(c.cong) : (bcK(c) || (c.inShift ? '…' : ''))); }"
+      "function bcCellTxt(c) { return c.src === 'out' ? '' : c.hours != null ? (c.cv === 'c' && c.cq != null ? ccNum(c.cq) + 'c' : ccNum(c.hours) + 'h') : (c.type === 'work' && c.cong != null && c.cong > 0 && !c.k2 && (c.exactCong || (c.cong !== 1 && c.cong !== 0.5)) ? (c.cong === 1 ? 'X' : ccNum(c.cong)) : (bcK(c) || (c.inShift ? '…' : ''))); }"
+  },
+  {
+    name: 'bcGrid tooltip show 4-decimal cong',
+    target: "var tip = HR.vnDate(c.iso) + ' · ' + BC_DAYK[c.kind]",
+    replacement:
+      "var tip = HR.vnDate(c.iso) + ' · ' + BC_DAYK[c.kind] + (c.hours == null && c.type === 'work' && c.cong != null && c.cong > 0 && c.cong !== 1 ? ' · ' + ccNum4(c.cong) + ' công' : '')"
+  },
+  {
+    name: 'wfCongOf send 2-decimal cell label and 4-decimal detail for app',
+    target: "function wfCongOf(p, tam, u, ym) { var S0 = p.sum, ng = {}, ct = {}; Object.keys(p.days).forEach(function (dd) { var c = p.days[dd]; if (c.src !== 'out' && c.k) ng[dd] = bcK(c); if (c.src !== 'out' && (c.tin || c.tout)) ct[dd] = [c.tin || '', c.tout || '', c.late || 0, c.early || 0, c.hours != null ? c.hours : null, c.otRaw || c.ot || 0]; });",
+    replacement:
+      "function wfCongOf(p, tam, u, ym) { var S0 = p.sum, ng = {}, ct = {}; Object.keys(p.days).forEach(function (dd) { var c = p.days[dd]; if (c.src !== 'out' && (c.k || (c.type === 'work' && c.cong != null && c.cong > 0))) ng[dd] = (c.type === 'work' && c.cong != null && c.cong > 0 && !c.k2 && (c.exactCong || (c.cong !== 1 && c.cong !== 0.5))) ? (c.cong === 1 ? 'X' : ccNum(c.cong)) : bcK(c); if (c.src !== 'out' && (c.tin || c.tout || (c.hours == null && c.type === 'work' && c.cong != null && c.cong !== 1))) ct[dd] = [c.tin || '', c.tout || '', c.late || 0, c.early || 0, c.hours != null ? c.hours : null, c.otRaw || c.ot || 0, (c.hours == null && c.type === 'work' && c.cong != null && c.cong !== 1) ? c.cong : null]; });"
   },
   {
     name: 'bcMonth round S0.work and S0.salary to 4 decimals',
@@ -121,6 +139,35 @@ export function extPatchHrmHtml(html) {
   if (!html || typeof html !== 'string') return html;
   let out = html;
   for (const r of REPLACEMENTS) {
+    const idx = out.indexOf(r.target);
+    if (idx < 0) continue;
+    out = out.slice(0, idx) + r.replacement + out.slice(idx + r.target.length);
+  }
+  return out;
+}
+
+const APP_REPLACEMENTS = [
+  {
+    name: 'app kType recognize numeric cong as work',
+    target: "return /^[A-ZĐ](\\+[A-ZĐ])*$/.test(c) ? 'work' : 'other';",
+    replacement: "return /^\\d+(?:[.,]\\d+)?$/.test(c) || /^[A-ZĐ](\\+[A-ZĐ])*$/.test(c) ? 'work' : 'other';"
+  },
+  {
+    name: 'app legendOf collapse numeric cong into X',
+    target: "Object.keys(ng).forEach(function (dd) { String(ng[dd] || '').split('·').forEach(function (k) { if (k && k !== '–') ks.push(k); }); });",
+    replacement: "Object.keys(ng).forEach(function (dd) { String(ng[dd] || '').split('·').forEach(function (k) { if (k && k !== '–') ks.push(/^\\d+(?:[.,]\\d+)?$/.test(k) ? 'X' : k); }); });"
+  },
+  {
+    name: 'app day detail show exact 4-decimal cong for numeric code',
+    target: "t === 'work' ? 'Làm theo lịch ca ' + k : KT_TXT[t] || ''",
+    replacement: "/^\\d+(?:[.,]\\d+)?$/.test(k) ? 'Công quy đổi theo giờ: ' + (ct && ct[6] != null ? num(ct[6], 4) : k) + ' công' : t === 'work' ? 'Làm theo lịch ca ' + k : KT_TXT[t] || ''"
+  }
+];
+
+export function extPatchAppHtml(html) {
+  if (!html || typeof html !== 'string') return html;
+  let out = html;
+  for (const r of APP_REPLACEMENTS) {
     const idx = out.indexOf(r.target);
     if (idx < 0) continue;
     out = out.slice(0, idx) + r.replacement + out.slice(idx + r.target.length);
