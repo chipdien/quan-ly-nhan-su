@@ -673,11 +673,18 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
 
+  function getTopUnitId() {
+    var sel = document.getElementById('unitSel');
+    return sel && sel.value ? String(sel.value) : '';
+  }
+
   function loadBoardData() {
     if (boardState.loading) return;
     boardState.loading = true;
     boardState.err = '';
     if (!boardState.ym) boardState.ym = currentYmStr();
+    var topUid = getTopUnitId();
+    if (topUid) boardState.unitId = topUid;
     var q = 'ym=' + encodeURIComponent(boardState.ym) + (boardState.unitId ? '&unit_id=' + encodeURIComponent(boardState.unitId) : '');
     drawBoardPage();
     api('/api/ext/lc-lock/board?' + q).then(function (res) {
@@ -786,9 +793,6 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
       days.map(function (iso) { return '<td>' + (dayCnt[iso] || '·') + '</td>'; }).join('') + '</tr></tfoot>';
 
     var holKeys = Object.keys(d.holidays || {}).sort();
-    var unitOpts = (d.units && d.units.length > 1)
-      ? '<div class="field"><label for="bdUnit">Công ty</label><select class="input" id="bdUnit">' + d.units.map(function (u0) { return '<option value="' + esc(u0.id) + '"' + (u0.id === d.unit_id ? ' selected' : '') + '>' + esc(u0.name) + '</option>'; }).join('') + '</select></div>'
-      : '';
 
     main.innerHTML = '<div id="ext-bd-root">' +
       '<div class="page-head"><div><h1>Lịch phân ca toàn công ty (Đã chốt)</h1><p>' + esc(d.unit_name) + ' · Tháng ' + esc(d.ym.slice(5) + '/' + d.ym.slice(0, 4)) + ' · Tổng hợp lịch đã khóa của cả khối sản xuất và khối văn phòng</p></div>' +
@@ -800,7 +804,6 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
         '<div class="ext-bd-kpi"><small>Ngày lễ trong tháng</small><b>' + holKeys.length + '</b><span>' + (holKeys.length ? esc(holKeys.map(function (k) { return k.slice(8, 10) + '/' + k.slice(5, 7); }).join(', ')) : 'Không có') + '</span></div>' +
       '</div>' +
       '<div class="card card-pad" style="margin-bottom:12px"><div class="filters" style="margin:0">' +
-        unitOpts +
         '<div class="field"><label for="bdYm">Tháng</label><input class="input" type="month" id="bdYm" value="' + esc(d.ym) + '"></div>' +
         '<div class="field"><label for="bdKhoi">Khối</label><select class="input" id="bdKhoi"><option value="">Tất cả khối</option><option value="sx"' + (boardState.khoi === 'sx' ? ' selected' : '') + '>Khối sản xuất, vận hành</option><option value="vp"' + (boardState.khoi === 'vp' ? ' selected' : '') + '>Khối văn phòng</option></select></div>' +
         '<div class="field"><label for="bdDept">Phòng ban</label><select class="input" id="bdDept"><option value="">Tất cả phòng ban</option>' + depts.map(function (dp) { return '<option value="' + esc(dp) + '"' + (boardState.dept === dp ? ' selected' : '') + '>' + esc(dp) + '</option>'; }).join('') + '</select></div>' +
@@ -813,8 +816,6 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
       '<div class="lc-leg" style="margin-top:10px"><span>Ô xanh dương: ca sản xuất</span><span>Ô xanh ngọc: ca hành chính</span><span>Ô tím: nghỉ lễ</span><span>Ô xanh nhạt: đơn nghỉ duyệt</span><span>Ô mờ sọc: lịch nháp chưa chốt · bấm vào từng ô để xem chi tiết ca có hiệu lực</span></div></div>' +
       '</div>';
 
-    var uEl = document.getElementById('bdUnit');
-    if (uEl) uEl.onchange = function () { boardState.unitId = uEl.value; boardState.dept = ''; loadBoardData(); };
     document.getElementById('bdYm').onchange = function () { boardState.ym = this.value; loadBoardData(); };
     document.getElementById('bdKhoi').onchange = function () { boardState.khoi = this.value; drawBoardPage(); };
     document.getElementById('bdDept').onchange = function () { boardState.dept = this.value; drawBoardPage(); };
@@ -841,6 +842,13 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
 
   function renderBoardPage() {
     if (!window.QTT_SV || !window.QTT_SV.api) return;
+    var topUid = getTopUnitId();
+    if (topUid && boardState.data && boardState.unitId !== topUid && !boardState.loading) {
+      boardState.unitId = topUid;
+      boardState.dept = '';
+      loadBoardData();
+      return;
+    }
     if (!boardState.data && !boardState.loading) loadBoardData();
     else if (!document.getElementById('ext-bd-root')) drawBoardPage();
   }
@@ -891,6 +899,12 @@ export const EXT_LC_LOCK_ADMIN_JS = String.raw`;(function () {
   }, true);
 
   document.addEventListener('change', function (e) {
+    if (e.target && e.target.id === 'unitSel' && location.hash === '#ext-lich-thang') {
+      boardState.unitId = e.target.value || '';
+      boardState.dept = '';
+      loadBoardData();
+      return;
+    }
     if (e.target && (e.target.id === 'lcKy' || e.target.id === 'lcDept')) {
       setTimeout(syncUI, 30);
     }
