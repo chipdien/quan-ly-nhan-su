@@ -261,6 +261,23 @@ async function logAlert(db, { loai, muc_do = 'warn', ma, may = '', ip = '', chi_
   ).bind(id, loai, muc_do, ma, may || '', ip || '', cleanStr(chi_tiet, 300), Date.now()).run();
 }
 
+async function enforceMaxTrustedDevices(db, ma, keepId, maxDev) {
+  const limit = Math.max(1, Math.min(5, Number(maxDev) || 1));
+  const rows = (await db.prepare(
+    "SELECT id FROM ext_dev_trusted WHERE ma = ? AND trang_thai = 'active' ORDER BY COALESCE(duyet_at, tao_at) DESC, COALESCE(last_at, tao_at) DESC, tao_at DESC"
+  ).bind(ma).all()).results || [];
+  const ordered = [];
+  if (keepId && rows.some(r => r.id === keepId)) ordered.push(keepId);
+  for (const r of rows) {
+    if (r.id !== keepId) ordered.push(r.id);
+  }
+  const toRevoke = ordered.slice(limit);
+  for (const revId of toRevoke) {
+    await db.prepare("UPDATE ext_dev_trusted SET trang_thai = 'revoked' WHERE id = ?").bind(revId).run();
+  }
+  return toRevoke.length;
+}
+
 async function checkSharedDevice(db, ma, may) {
   if (!may) return null;
   const otherTrusted = await db.prepare(
@@ -377,6 +394,13 @@ export async function devFetch(req, env, url, helpers) {
       }
     }
 
+    // Check WebAuthn status early so untrusted devices can still verify via biometrics
+    const pkCountRow = await db.prepare(
+      "SELECT COUNT(*) AS n FROM ext_dev_passkey WHERE ma = ? AND trang_thai = 'active'"
+    ).bind(ma).first();
+    const hasPasskey = Number(pkCountRow ? pkCountRow.n : 0) > 0;
+    let waVerified = false;
+
     // Check trusted device
     const maxDev = Math.max(1, Math.min(5, Number(cfg.max_dev) || 1));
     let trusted = may
@@ -394,7 +418,40 @@ export async function devFetch(req, env, url, helpers) {
         await db.prepare(
           "INSERT INTO ext_dev_trusted (id, ma, may, nhan, fp, trang_thai, tao_at, duyet_at, duyet_boi, last_at) VALUES (?, ?, ?, ?, ?, 'active', ?, ?, 'auto', ?)"
         ).bind(id, ma, may, shortUA(ua), fp, now, now, now).run();
+        await enforceMaxTrustedDevices(db, ma, id, maxDev);
         trusted = { id, ma, may, trang_thai: 'active' };
+      } else if ((cfg.mode === 'device' || cfg.mode === 'both') && hasPasskey && body.ext_wa_assertion) {
+        const resWa = await verifyAssertion(db, ma, body.ext_wa_assertion, url, now);
+        if (!resWa.ok) {
+          await logAlert(db, {
+            loai: 'webauthn_fail',
+            muc_do: 'high',
+            ma,
+            may,
+            ip,
+            chi_tiet: resWa.err
+          }, helpers);
+          return json({ ok: false, ext_need_wa: 1, loi: resWa.err }, 403);
+        }
+        waVerified = true;
+        await logAlert(db, {
+          loai: 'untrusted_device',
+          muc_do: 'info',
+          ma,
+          may,
+          ip,
+          chi_tiet: `Chấm công từ thiết bị lạ đã xác thực sinh trắc học (${shortUA(ua)})`
+        }, helpers);
+        if (resWa.cloneWarn) {
+          await logAlert(db, {
+            loai: 'webauthn_fail',
+            muc_do: 'high',
+            ma,
+            may,
+            ip,
+            chi_tiet: 'Cảnh báo signCount WebAuthn bất thường (nghi vấn sao chép khóa).'
+          }, helpers);
+        }
       } else {
         await logAlert(db, {
           loai: 'untrusted_device',
@@ -408,6 +465,14 @@ export async function devFetch(req, env, url, helpers) {
         }, helpers);
 
         if (cfg.mode === 'device' || cfg.mode === 'both') {
+          if (hasPasskey) {
+            return json({
+              ok: false,
+              ext_need_wa: 1,
+              ext_need_device: 1,
+              loi: 'Thiết bị này chưa được tin cậy. Vui lòng xác thực FaceID / Vân tay để chấm công hoặc gửi yêu cầu duyệt thiết bị.'
+            }, 403);
+          }
           return json({
             ok: false,
             ext_need_device: 1,
@@ -423,13 +488,9 @@ export async function devFetch(req, env, url, helpers) {
     }
 
     // Check WebAuthn (if mode === 'both' or wa_req === '1', or employee has active passkeys)
-    const pkCountRow = await db.prepare(
-      "SELECT COUNT(*) AS n FROM ext_dev_passkey WHERE ma = ? AND trang_thai = 'active'"
-    ).bind(ma).first();
-    const hasPasskey = Number(pkCountRow ? pkCountRow.n : 0) > 0;
     const needWa = (cfg.mode === 'both' && cfg.wa_req === '1') || (cfg.mode === 'both' && hasPasskey);
 
-    if (needWa) {
+    if (needWa && !waVerified) {
       if (!hasPasskey) {
         return json({
           ok: false,
@@ -498,7 +559,7 @@ export async function devFetch(req, env, url, helpers) {
     const ma = s.nv.ma;
     const cfg = await getDevCfg(db);
     const devices = (await db.prepare(
-      'SELECT id, may, nhan, trang_thai, tao_at, duyet_at, last_at, ghi_chu FROM ext_dev_trusted WHERE ma = ? ORDER BY tao_at DESC'
+      'SELECT id, may, nhan, trang_thai, tao_at, duyet_at, duyet_boi, last_at, ghi_chu FROM ext_dev_trusted WHERE ma = ? ORDER BY tao_at DESC'
     ).bind(ma).all()).results || [];
     const passkeys = (await db.prepare(
       "SELECT cred_id, may, alg, nhan, tao_at, last_at FROM ext_dev_passkey WHERE ma = ? AND trang_thai = 'active' ORDER BY tao_at DESC"
@@ -550,6 +611,7 @@ export async function devFetch(req, env, url, helpers) {
 
     // Auto-approve if first device, auto_first enabled, and not shared
     if (activeCount === 0 && cfg.auto_first === '1' && !shared) {
+      let devId = existing ? existing.id : ('DV-' + helpers.randHex(6));
       if (existing) {
         await db.prepare(
           "UPDATE ext_dev_trusted SET trang_thai = 'active', duyet_at = ?, duyet_boi = 'auto', nhan = ?, fp = ? WHERE id = ?"
@@ -557,8 +619,9 @@ export async function devFetch(req, env, url, helpers) {
       } else {
         await db.prepare(
           "INSERT INTO ext_dev_trusted (id, ma, may, nhan, fp, trang_thai, tao_at, duyet_at, duyet_boi, last_at, ghi_chu) VALUES (?, ?, ?, ?, ?, 'active', ?, ?, 'auto', ?, ?)"
-        ).bind('DV-' + helpers.randHex(6), ma, may, shortUA(ua), fp, now, now, now, ghiChu).run();
+        ).bind(devId, ma, may, shortUA(ua), fp, now, now, now, ghiChu).run();
       }
+      await enforceMaxTrustedDevices(db, ma, devId, cfg.max_dev);
       return json({ ok: true, status: 'active', msg: 'Đã kích hoạt thiết bị tin cậy thành công.' });
     }
 
@@ -580,6 +643,75 @@ export async function devFetch(req, env, url, helpers) {
       chi_tiet: `Gửi yêu cầu duyệt thiết bị mới (${shortUA(ua)})${ghiChu ? ': ' + ghiChu : ''}`
     }, helpers);
     return json({ ok: true, status: 'pending', msg: 'Đã gửi yêu cầu duyệt thiết bị cho quản lý.' });
+  }
+
+  // Self-service switch/trust current device via WebAuthn biometric verification
+  if (p === '/api/ext/dev/trust-with-wa' && req.method === 'POST') {
+    const s = await helpers.session(db, req, 'nv');
+    if (!s) return bad('Phiên đăng nhập đã hết.', 401);
+    const ma = s.nv.ma;
+    const may = req.may || '';
+    if (!may) return bad('Không nhận diện được mã thiết bị.');
+
+    const cfg = await getDevCfg(db);
+    const body = await req.json().catch(() => ({}));
+    const fp = cleanStr(body.fp || '', 64);
+
+    const shared = await checkSharedDevice(db, ma, may);
+    if (shared && cfg.block_shared === '1') {
+      return bad('Thiết bị này đã từng gắn với nhân viên ' + shared.ma + '. Không thể dùng chung thiết bị.', 403);
+    }
+
+    const pkCountRow = await db.prepare(
+      "SELECT COUNT(*) AS n FROM ext_dev_passkey WHERE ma = ? AND trang_thai = 'active'"
+    ).bind(ma).first();
+    if (!Number(pkCountRow ? pkCountRow.n : 0)) {
+      return bad('Bạn chưa đăng ký khóa sinh trắc học (FaceID / Vân tay).', 400);
+    }
+
+    const resWa = await verifyAssertion(db, ma, body.ext_wa_assertion, url, now);
+    if (!resWa.ok) {
+      await logAlert(db, {
+        loai: 'webauthn_fail',
+        muc_do: 'high',
+        ma,
+        may,
+        ip,
+        chi_tiet: 'Đổi thiết bị tin cậy thất bại: ' + resWa.err
+      }, helpers);
+      return bad(resWa.err, 403);
+    }
+
+    const existing = await db.prepare('SELECT * FROM ext_dev_trusted WHERE ma = ? AND may = ?').bind(ma, may).first();
+    const devId = existing ? existing.id : ('DV-' + helpers.randHex(6));
+    if (existing) {
+      await db.prepare(
+        "UPDATE ext_dev_trusted SET trang_thai = 'active', duyet_at = ?, duyet_boi = 'wa', nhan = ?, fp = COALESCE(NULLIF(?, ''), fp), last_at = ? WHERE id = ?"
+      ).bind(now, shortUA(ua), fp, now, devId).run();
+    } else {
+      await db.prepare(
+        "INSERT INTO ext_dev_trusted (id, ma, may, nhan, fp, trang_thai, tao_at, duyet_at, duyet_boi, last_at, ghi_chu) VALUES (?, ?, ?, ?, ?, 'active', ?, ?, 'wa', ?, 'Đổi qua sinh trắc học')"
+      ).bind(devId, ma, may, shortUA(ua), fp, now, now, now).run();
+    }
+
+    const revokedCount = await enforceMaxTrustedDevices(db, ma, devId, cfg.max_dev);
+    await logAlert(db, {
+      loai: 'req_device',
+      muc_do: 'info',
+      ma,
+      may,
+      ip,
+      chi_tiet: `Tự động đổi thiết bị tin cậy qua sinh trắc học (${shortUA(ua)})${revokedCount ? ' · Đã bỏ tin cậy ' + revokedCount + ' máy cũ' : ''}`
+    }, helpers);
+
+    return json({
+      ok: true,
+      status: 'active',
+      revoked_count: revokedCount,
+      msg: revokedCount
+        ? `Đã cập nhật thiết bị này làm thiết bị tin cậy (đã bỏ tin cậy ${revokedCount} thiết bị cũ).`
+        : 'Đã cập nhật thiết bị này làm thiết bị tin cậy.'
+    });
   }
 
   // WebAuthn Registration Options
@@ -756,10 +888,18 @@ export async function devFetch(req, env, url, helpers) {
     if (!row) return bad('Không tìm thấy thiết bị.', 404);
 
     if (act === 'approve') {
+      const cfg = await getDevCfg(db);
       await db.prepare(
         "UPDATE ext_dev_trusted SET trang_thai = 'active', duyet_at = ?, duyet_boi = ? WHERE id = ?"
       ).bind(now, qt.ma || qt.ten, id).run();
-      await helpers.qtLog(db, qt, 'duyệt thiết bị chấm công', row.ma, `${row.may} (${row.nhan})`);
+      const revokedCount = await enforceMaxTrustedDevices(db, row.ma, id, cfg.max_dev);
+      await helpers.qtLog(
+        db,
+        qt,
+        'duyệt thiết bị chấm công',
+        row.ma,
+        `${row.may} (${row.nhan})${revokedCount ? ' · bỏ tin cậy ' + revokedCount + ' máy cũ' : ''}`
+      );
     } else if (act === 'revoke') {
       await db.prepare("UPDATE ext_dev_trusted SET trang_thai = 'revoked' WHERE id = ?").bind(id).run();
       await helpers.qtLog(db, qt, 'thu hồi thiết bị chấm công', row.ma, `${row.may} (${row.nhan})`);

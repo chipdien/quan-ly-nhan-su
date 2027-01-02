@@ -162,7 +162,8 @@ export const EXT_DEV_APP_JS = String.raw`;(function () {
 
           var cfg = me && me.cfg ? me.cfg : {};
           var hasPk = me && me.passkeys && me.passkeys.length > 0;
-          var needWa = (cfg.mode === 'both' && (cfg.wa_req === '1' || hasPk));
+          var isTrusted = !!(me && me.cur_trusted && me.cur_trusted.trang_thai === 'active');
+          var needWa = (cfg.mode === 'both' && (cfg.wa_req === '1' || hasPk)) || ((cfg.mode === 'device' || cfg.mode === 'both') && !isTrusted && hasPk);
 
           if (!needWa) {
             var nextInit = Object.assign({}, init || {}, { body: JSON.stringify(payload) });
@@ -172,7 +173,17 @@ export const EXT_DEV_APP_JS = String.raw`;(function () {
           return doWebAuthnGet().then(function (assertion) {
             if (assertion) payload.ext_wa_assertion = assertion;
             var nextInit = Object.assign({}, init || {}, { body: JSON.stringify(payload) });
-            return window.__extOrigFetch(input, nextInit);
+            return window.__extOrigFetch(input, nextInit).then(function (res) {
+              if (!isTrusted && hasPk && res && res.ok) {
+                res.clone().json().then(function (j) {
+                  if (j && j.ok) {
+                    loadMe(true);
+                    showSwitchTrustedPrompt();
+                  }
+                }).catch(function () {});
+              }
+              return res;
+            });
           }).catch(function (err) {
             var msg = (err && err.name === 'NotAllowedError')
               ? 'Đã hủy hoặc hết thời gian xác thực FaceID / Vân tay.'
@@ -258,6 +269,85 @@ export const EXT_DEV_APP_JS = String.raw`;(function () {
     });
   }
 
+  function switchTrustedWithWa(onDone) {
+    return doWebAuthnGet().then(function (assertion) {
+      if (!assertion) throw new Error('Không nhận được xác thực sinh trắc học.');
+      return rawApi('/api/ext/dev/trust-with-wa', {
+        fp: getFp(),
+        ext_wa_assertion: assertion
+      });
+    }).then(function (res) {
+      if (res && res.ok) {
+        return loadMe(true).then(function () {
+          if (onDone) onDone(res);
+          return res;
+        });
+      }
+      if (onDone) onDone(res || { ok: false, loi: 'Không thể đổi thiết bị tin cậy.' });
+      return res;
+    });
+  }
+
+  function closeSwitchPrompt() {
+    var ov = document.getElementById('ext-dev-sw-ov');
+    if (ov && ov.parentNode) ov.parentNode.removeChild(ov);
+  }
+
+  function showSwitchTrustedPrompt() {
+    if (document.getElementById('ext-dev-sw-ov')) return;
+    var ov = document.createElement('div');
+    ov.id = 'ext-dev-sw-ov';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:510;background:rgba(15,20,12,.55);display:flex;align-items:flex-end;justify-content:center;padding:12px';
+    ov.onclick = function (e) { if (e.target === ov) closeSwitchPrompt(); };
+
+    var dlg = document.createElement('div');
+    dlg.style.cssText = 'width:100%;max-width:440px;background:var(--mcard,#fff);color:var(--ink,#1f2a1c);border-radius:18px;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,.35)';
+    dlg.innerHTML =
+      '<div style="font-weight:700;font-size:16px;margin-bottom:6px">Đổi thiết bị tin cậy?</div>' +
+      '<div style="font-size:13.5px;opacity:.85;line-height:1.45;margin-bottom:12px">' +
+        'Bạn vừa chấm công bằng sinh trắc học trên thiết bị lạ. Bạn có muốn xác thực sinh trắc học thêm một bước để đặt thiết bị này làm thiết bị tin cậy không?' +
+      '</div>' +
+      '<div id="ext-dev-sw-msg" style="display:none;margin-bottom:10px"></div>' +
+      '<button type="button" class="ext-dev-btn" id="ext-dev-sw-ok">Xác thực &amp; Đổi sang thiết bị này</button>' +
+      '<button type="button" class="ext-dev-btn sec" id="ext-dev-sw-no">Để sau</button>';
+    ov.appendChild(dlg);
+    document.body.appendChild(ov);
+
+    var okBtn = document.getElementById('ext-dev-sw-ok');
+    var noBtn = document.getElementById('ext-dev-sw-no');
+    var msgEl = document.getElementById('ext-dev-sw-msg');
+    if (noBtn) noBtn.onclick = closeSwitchPrompt;
+    if (okBtn) {
+      okBtn.onclick = function () {
+        okBtn.disabled = true;
+        if (noBtn) noBtn.disabled = true;
+        msgEl.style.display = 'block';
+        msgEl.className = 'ext-dev-msg inf';
+        msgEl.textContent = 'Đang xác thực FaceID / Vân tay…';
+        switchTrustedWithWa(function (res) {
+          if (res && res.ok) {
+            msgEl.className = 'ext-dev-msg ok';
+            msgEl.textContent = res.msg || 'Đã đổi thiết bị tin cậy thành công!';
+            setTimeout(closeSwitchPrompt, 1400);
+          } else {
+            okBtn.disabled = false;
+            if (noBtn) noBtn.disabled = false;
+            msgEl.className = 'ext-dev-msg err';
+            msgEl.textContent = (res && res.loi) || 'Không thể đổi thiết bị tin cậy.';
+          }
+        }).catch(function (err) {
+          okBtn.disabled = false;
+          if (noBtn) noBtn.disabled = false;
+          msgEl.style.display = 'block';
+          msgEl.className = 'ext-dev-msg err';
+          msgEl.textContent = (err && err.name === 'NotAllowedError')
+            ? 'Đã hủy hoặc hết thời gian xác thực FaceID / Vân tay.'
+            : ((err && err.message) || 'Xác thực sinh trắc học thất bại.');
+        });
+      };
+    }
+  }
+
   function requestDevice() {
     var noteEl = document.getElementById('ext-dev-note');
     var note = noteEl ? noteEl.value.trim() : '';
@@ -328,9 +418,12 @@ export const EXT_DEV_APP_JS = String.raw`;(function () {
       '<div style="font-size:13px;opacity:.8">' + esc((d && d.cur_ua) || 'Trình duyệt') + ' · Mã: <code>' + esc((d && d.cur_may) || '—') + '</code></div>';
 
     if (!curT || curT.trang_thai !== 'active') {
+      if (pks.length > 0) {
+        h += '<button type="button" class="ext-dev-btn" id="ext-dev-wa-trust"' + (state.busy ? ' disabled' : '') + '>Xác thực FaceID / Vân tay để tin cậy máy này</button>';
+      }
       h += '<div style="margin-top:8px"><input id="ext-dev-note" placeholder="Lý do (VD: Đổi điện thoại mới)" style="width:100%;box-sizing:border-box;padding:9px 11px;border-radius:10px;border:1px solid var(--mline,#cbd5e1);font:inherit;font-size:13.5px;background:transparent;color:inherit"></div>' +
-        '<button type="button" class="ext-dev-btn" id="ext-dev-req"' + (state.busy ? ' disabled' : '') + '>' +
-        (curT && curT.trang_thai === 'pending' ? 'Gửi lại yêu cầu duyệt thiết bị' : 'Đăng ký / Yêu cầu duyệt thiết bị này') +
+        '<button type="button" class="ext-dev-btn' + (pks.length > 0 ? ' sec' : '') + '" id="ext-dev-req"' + (state.busy ? ' disabled' : '') + '>' +
+        (curT && curT.trang_thai === 'pending' ? 'Gửi lại yêu cầu quản lý duyệt' : 'Gửi yêu cầu quản lý duyệt thiết bị này') +
         '</button>';
     }
     h += '</div>';
@@ -369,6 +462,33 @@ export const EXT_DEV_APP_JS = String.raw`;(function () {
 
     var xBtn = document.getElementById('ext-dev-x');
     if (xBtn) xBtn.onclick = closeSheet;
+    var waTrustBtn = document.getElementById('ext-dev-wa-trust');
+    if (waTrustBtn) {
+      waTrustBtn.onclick = function () {
+        state.busy = true;
+        state.msg = 'Đang mở xác thực FaceID / Vân tay…';
+        state.msgType = 'inf';
+        renderSheet();
+        switchTrustedWithWa(function (res) {
+          state.busy = false;
+          if (res && res.ok) {
+            state.msg = res.msg || 'Đã cập nhật thiết bị tin cậy!';
+            state.msgType = 'ok';
+          } else {
+            state.msg = (res && res.loi) || 'Không thể đổi thiết bị tin cậy.';
+            state.msgType = 'err';
+          }
+          renderSheet();
+        }).catch(function (err) {
+          state.busy = false;
+          state.msg = (err && err.name === 'NotAllowedError')
+            ? 'Bạn đã hủy hoặc thiết bị từ chối xác thực sinh trắc học.'
+            : ((err && err.message) || 'Xác thực sinh trắc học thất bại.');
+          state.msgType = 'err';
+          renderSheet();
+        });
+      };
+    }
     var reqBtn = document.getElementById('ext-dev-req');
     if (reqBtn) reqBtn.onclick = requestDevice;
     var waBtn = document.getElementById('ext-dev-wa');

@@ -433,7 +433,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
 
     var gUid = globalUnitId();
     if (!st.ctx || (gUid && gUid !== st.uid)) {
-      pg.innerHTML = '<div class="card card-pad">Đang tải cấu hình KPI...</div>';
+      pg.innerHTML = '<div id="ext-kpi-loading" class="card card-pad">Đang tải cấu hình KPI...</div>';
       loadContext(gUid).then(function () {
         ensureKpiNav();
         Promise.all([ensureSetupMeta(), loadTabData()]).then(drawKpiWorkspace);
@@ -447,7 +447,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
     var pg = document.getElementById('page');
     if (!pg || location.hash !== '#ext-kpi') return;
     if (!hasAnyKpiAccess(st.ctx)) {
-      pg.innerHTML = '<div class="card card-pad"><div class="ext-err">Tài khoản chưa được cấp quyền truy cập phân hệ KPI.</div></div>';
+      pg.innerHTML = '<div id="ext-kpi-err" class="card card-pad"><div class="ext-err">Tài khoản chưa được cấp quyền truy cập phân hệ KPI.</div></div>';
       return;
     }
 
@@ -2839,6 +2839,14 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       new MutationObserver(function () {
         ensureKpiNav();
       }).observe(navEl, { childList: true });
+    }
+    var pgEl = document.getElementById('page');
+    if (pgEl && window.MutationObserver) {
+      new MutationObserver(function () {
+        if (location.hash === '#ext-kpi' && !document.getElementById('ext-kpi-body') && !document.getElementById('ext-kpi-loading') && !document.getElementById('ext-kpi-err')) {
+          setTimeout(renderKpiPage, 0);
+        }
+      }).observe(pgEl, { childList: true });
     }
     window.addEventListener('hashchange', function () {
       if (location.hash === '#ext-kpi') setTimeout(renderKpiPage, 0);
