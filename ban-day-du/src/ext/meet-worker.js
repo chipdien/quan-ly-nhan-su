@@ -69,40 +69,59 @@ async function getAdminActor(req, db, helpers) {
   return null;
 }
 
-async function getEmpInfo(db, ma) {
+async function loadUnitNvList(db, k, helpers) {
+  if (helpers && typeof helpers.xcLoad === 'function') {
+    const L0 = await helpers.xcLoad(db, k);
+    if (!L0 || L0.loi || !L0.u || !L0.u.data || !Array.isArray(L0.u.data.NV)) return [];
+    return L0.u.data.NV;
+  }
+  const parts = (await db.prepare('SELECT v FROM qt_part WHERE k = ? ORDER BY i').bind(k).all()).results || [];
+  const raw = parts.map(x => x.v).join('');
+  if (!raw) return [];
+  const u = JSON.parse(raw);
+  return (u && u.data && Array.isArray(u.data.NV)) ? u.data.NV : [];
+}
+
+async function listAllEmployees(db, helpers) {
   try {
-    const row = await db.prepare("SELECT v FROM kv WHERE k = 'unit:main' OR k LIKE 'unit:%' LIMIT 1").first();
-    if (!row || !row.v) return { ma, name: ma, pb: '' };
-    const u = JSON.parse(row.v);
-    const list = (u && u.data && Array.isArray(u.data.NV)) ? u.data.NV : [];
-    const found = list.find(x => String(x['Mã NV'] || x.ma || '').trim() === ma);
+    const rows = (await db.prepare("SELECT k FROM qt_kv WHERE k LIKE 'unit:%' ORDER BY k").all()).results || [];
+    const out = [];
+    const seen = new Set();
+    for (const r of rows) {
+      const list = await loadUnitNvList(db, r.k, helpers);
+      for (const x of list) {
+        if (!x) continue;
+        const ma = String(x['Mã NV'] || x.ma || '').trim();
+        if (!ma || seen.has(ma.toUpperCase())) continue;
+        seen.add(ma.toUpperCase());
+        out.push({
+          ma,
+          ten: String(x['Họ và tên'] || x.ten || '').trim(),
+          pb: String(x['Phòng ban'] || x.pb || '').trim()
+        });
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+async function getEmpInfo(db, ma, helpers) {
+  try {
+    const up = String(ma || '').trim().toUpperCase();
+    if (!up) return { ma, name: ma, pb: '' };
+    const emps = await listAllEmployees(db, helpers);
+    const found = emps.find(x => x.ma.toUpperCase() === up);
     if (found) {
       return {
-        ma,
-        name: String(found['Họ và tên'] || found.ten || ma),
-        pb: String(found['Phòng ban'] || found.pb || '')
+        ma: found.ma,
+        name: found.ten || found.ma,
+        pb: found.pb || ''
       };
     }
   } catch {}
   return { ma, name: ma, pb: '' };
-}
-
-async function listAllEmployees(db) {
-  try {
-    const row = await db.prepare("SELECT v FROM kv WHERE k = 'unit:main' OR k LIKE 'unit:%' LIMIT 1").first();
-    if (!row || !row.v) return [];
-    const u = JSON.parse(row.v);
-    const list = (u && u.data && Array.isArray(u.data.NV)) ? u.data.NV : [];
-    return list
-      .map(x => ({
-        ma: String(x['Mã NV'] || x.ma || '').trim(),
-        ten: String(x['Họ và tên'] || x.ten || '').trim(),
-        pb: String(x['Phòng ban'] || x.pb || '').trim()
-      }))
-      .filter(x => x.ma);
-  } catch {
-    return [];
-  }
 }
 
 export async function meetFetch(req, env, url, helpers) {
@@ -131,16 +150,17 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
   const { json, bad } = helpers;
   const now = Date.now();
 
+  const admin = await getAdminActor(req, db, helpers);
   const s = await helpers.session(db, req, 'nv');
-  const admin = s ? null : await getAdminActor(req, db, helpers);
   if (!s && !admin) return bad('Chưa đăng nhập hoặc không có quyền.', 401);
 
-  const actorMa = s ? String(s.ma) : admin.ma;
+  const empMa = s ? String((s.nv && s.nv.ma) || s.ma || '') : '';
+  const actorMa = empMa || (admin ? admin.ma : '');
   const isAdmin = !!admin;
 
   // 1. Danh sách nhân viên (để chia sẻ / đổi owner)
   if (p === '/api/ext/meet/employees' && req.method === 'GET') {
-    const emps = await listAllEmployees(db);
+    const emps = await listAllEmployees(db, helpers);
     return json({ ok: true, employees: emps });
   }
 
@@ -169,8 +189,16 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
       ORDER BY updated_at DESC
       LIMIT 500
     `).all()).results;
+    const emps = await listAllEmployees(db, helpers);
+    const empMap = new Map();
+    for (const e of emps) empMap.set(e.ma.toUpperCase(), e);
     let totalR2 = 0, lockedCount = 0, deletedCount = 0;
     for (const r of rows) {
+      const emp = empMap.get(String(r.owner_ma || '').trim().toUpperCase());
+      if (emp) {
+        if (emp.ten) r.owner_name = emp.ten;
+        if (!r.pb && emp.pb) r.pb = emp.pb;
+      }
       totalR2 += Number(r.r2_size || 0);
       if (r.is_locked) lockedCount++;
       if (r.deleted_at) deletedCount++;
@@ -206,7 +234,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
     let body = {};
     try { body = await req.json(); } catch {}
     const title = String(body.title || '').trim().slice(0, 160) || ('Cuộc họp ' + new Date(now).toLocaleDateString('vi-VN'));
-    const info = isAdmin ? { ma: actorMa, name: admin.name, pb: 'Quản trị' } : await getEmpInfo(db, actorMa);
+    const info = isAdmin ? { ma: actorMa, name: admin.name, pb: 'Quản trị' } : await getEmpInfo(db, actorMa, helpers);
     const id = uid('meet');
     await db.prepare(`
       INSERT INTO ext_meetings (id, title, owner_ma, owner_name, pb, created_at, updated_at)
@@ -445,7 +473,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
       await db.prepare('DELETE FROM ext_meeting_shares WHERE meeting_id = ? AND ma_nv = ?').bind(id, targetMa).run();
       await addLog(db, id, actorMa, 'unshare', targetMa);
     } else {
-      const emp = await getEmpInfo(db, targetMa);
+      const emp = await getEmpInfo(db, targetMa, helpers);
       await db.prepare(`
         INSERT INTO ext_meeting_shares (meeting_id, ma_nv, ten_nv, role, added_by, at)
         VALUES (?, ?, ?, ?, ?, ?)
@@ -482,7 +510,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
     if (!m) return bad('Không tìm thấy cuộc họp.', 404);
     if (!isAdmin && m.owner_ma !== actorMa) return bad('Chỉ owner hoặc quản trị mới được đổi owner.', 403);
 
-    const emp = await getEmpInfo(db, newOwner);
+    const emp = await getEmpInfo(db, newOwner, helpers);
     await db.prepare('UPDATE ext_meetings SET owner_ma = ?, owner_name = ?, updated_at = ? WHERE id = ?')
       .bind(emp.ma, emp.name, now, id).run();
     await addLog(db, id, actorMa, 'change_owner', `${m.owner_ma} -> ${emp.ma}`);
