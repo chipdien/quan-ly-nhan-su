@@ -215,7 +215,7 @@ export const EXT_MEET_ADMIN_JS = String.raw`
       rowsHtml +=
         '<tr style="border-bottom:1px solid var(--line,#D8E1DB);">' +
           '<td style="padding:10px 12px;"><strong>' + esc(m.title) + '</strong></td>' +
-          '<td style="padding:10px 12px;">' + esc(m.owner_name || m.owner_ma) + ' <span style="color:var(--muted,#4A5C52);font-size:11.5px;">(' + esc(m.owner_ma) + ')</span></td>' +
+          '<td style="padding:10px 12px;">' + esc(m.owner_name || m.owner_ma) + '<span style="color:var(--muted,#4A5C52);font-size:11.5px;">(' + esc(m.owner_ma) + ')</span></td>' +
           '<td style="padding:10px 12px;">' + esc(m.pb || '-') + '</td>' +
           '<td style="padding:10px 12px;font-variant-numeric:tabular-nums;">' + fmtSize(m.r2_size) + '</td>' +
           '<td style="padding:10px 12px;">' + statusBadge + '</td>' +

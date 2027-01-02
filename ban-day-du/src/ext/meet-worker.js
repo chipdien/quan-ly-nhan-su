@@ -89,17 +89,25 @@ async function getEmpInfo(db, ma) {
 
 async function listAllEmployees(db) {
   try {
-    const row = await db.prepare("SELECT v FROM kv WHERE k = 'unit:main' OR k LIKE 'unit:%' LIMIT 1").first();
-    if (!row || !row.v) return [];
-    const u = JSON.parse(row.v);
-    const list = (u && u.data && Array.isArray(u.data.NV)) ? u.data.NV : [];
-    return list
-      .map(x => ({
-        ma: String(x['Mã NV'] || x.ma || '').trim(),
-        ten: String(x['Họ và tên'] || x.ten || '').trim(),
-        pb: String(x['Phòng ban'] || x.pb || '').trim()
-      }))
-      .filter(x => x.ma);
+    const rows = (await db.prepare("SELECT v FROM kv WHERE k = 'unit:main' OR k LIKE 'unit:%'").all()).results || [];
+    const out = [];
+    const seen = new Set();
+    for (const row of rows) {
+      if (!row || !row.v) continue;
+      const u = JSON.parse(row.v);
+      const list = (u && u.data && Array.isArray(u.data.NV)) ? u.data.NV : [];
+      for (const x of list) {
+        const ma = String(x['Mã NV'] || x.ma || '').trim();
+        if (!ma || seen.has(ma.toUpperCase())) continue;
+        seen.add(ma.toUpperCase());
+        out.push({
+          ma,
+          ten: String(x['Họ và tên'] || x.ten || '').trim(),
+          pb: String(x['Phòng ban'] || x.pb || '').trim()
+        });
+      }
+    }
+    return out;
   } catch {
     return [];
   }
@@ -170,8 +178,16 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
       ORDER BY updated_at DESC
       LIMIT 500
     `).all()).results;
+    const emps = await listAllEmployees(db);
+    const empMap = new Map();
+    for (const e of emps) empMap.set(e.ma.toUpperCase(), e);
     let totalR2 = 0, lockedCount = 0, deletedCount = 0;
     for (const r of rows) {
+      const emp = empMap.get(String(r.owner_ma || '').trim().toUpperCase());
+      if (emp) {
+        if (emp.ten) r.owner_name = emp.ten;
+        if (!r.pb && emp.pb) r.pb = emp.pb;
+      }
       totalR2 += Number(r.r2_size || 0);
       if (r.is_locked) lockedCount++;
       if (r.deleted_at) deletedCount++;
