@@ -66,19 +66,43 @@ export const EXT_MEET_APP_JS = String.raw`
       '.ext-m-pill.warn{background:var(--mwarns,#FCEFD9);color:var(--mwarnt,#A35F0F);}' +
       '.ext-m-item{padding:11px 12px;border-radius:12px;border:1px solid var(--mline,#EAE6DA);background:var(--mbg,#F4F2EA);margin-bottom:8px;cursor:pointer;}' +
       '.ext-m-item.active{background:var(--mcard,#fff);border-color:var(--m,#3F6B35);box-shadow:0 0 0 1px var(--m,#3F6B35);}' +
-      '.ext-m-ta{width:100%;padding:10px 12px;border:1px solid var(--mline,#EAE6DA);border-radius:10px;background:var(--mbg,#F4F2EA);color:var(--mtx,#1F2A1C);font-size:14px;line-height:1.55;font-family:inherit;}';
+      '.ext-m-ta{width:100%;padding:10px 12px;border:1px solid var(--mline,#EAE6DA);border-radius:10px;background:var(--mbg,#F4F2EA);color:var(--mtx,#1F2A1C);font-size:14px;line-height:1.55;font-family:inherit;}' +
+      '.nvx-wrap.dk .nvx-main.up{grid-template-areas:"msg msg" "kpi punch" "task up" "tools tools" "link link";}' +
+      '.nvx-wrap.dk .nvx-main.up:not(:has(.hb-up:not(:empty))){grid-template-areas:"msg msg" "kpi punch" "task task" "tools tools" "link link";}' +
+      '.nvx-wrap.dk .hb-tools{grid-area:tools;background:var(--moff);border:1px solid var(--mline);border-radius:24px;padding:18px 18px 20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;align-items:stretch;}' +
+      '.nvx-wrap.dk .hb-tools>.nvx-sec{grid-column:1/-1;}' +
+      '.nvx-wrap.dk .hb-tools>*{margin:0!important;min-width:0;}';
     document.head.appendChild(st);
   }
 
-  function injectLauncher() {
+  function mountToolsSection() {
     if (isMeetPage) return;
-    if (document.getElementById('ext-meet-fab')) return;
-    var btn = document.createElement('a');
-    btn.id = 'ext-meet-fab';
-    btn.href = '/cuoc-hop';
-    btn.textContent = '🎙️ Cuộc họp';
-    btn.style.cssText = 'position:fixed;right:18px;bottom:76px;z-index:9990;background:var(--m,#3F6B35);color:#fff;border:none;border-radius:999px;padding:10px 16px;font-weight:600;font-size:13px;box-shadow:0 4px 14px rgba(31,42,28,0.22);cursor:pointer;text-decoration:none;';
-    document.body.appendChild(btn);
+    var mainEl = document.querySelector('#app main.nvx-main.t-home');
+    if (!mainEl) return;
+    if (document.getElementById('ext-tools-sec')) return;
+
+    var kpiEl = mainEl.querySelector('.hb-kpi');
+    var taskEl = mainEl.querySelector('.hb-task');
+    if (!kpiEl && !taskEl) return;
+
+    var sec = document.createElement('div');
+    sec.id = 'ext-tools-sec';
+    sec.className = 'hb hb-tools';
+    sec.innerHTML =
+      '<div class="nvx-sec">Công cụ</div>' +
+      '<a class="nvx-task" id="ext-meet-tool-btn" href="/cuoc-hop" style="text-decoration:none;color:inherit">' +
+        '<span class="ti" style="background:#E0F2FE;color:#0369A1">🎙️</span>' +
+        '<span class="tx"><b>Ghi âm cuộc họp</b><small>Ghi âm, chuyển văn bản &amp; tóm tắt biên bản AI</small></span>' +
+        '<span style="opacity:.45;font-size:18px;font-weight:700">›</span>' +
+      '</a>';
+
+    if (kpiEl && kpiEl.parentNode === mainEl) {
+      mainEl.insertBefore(sec, kpiEl);
+    } else if (taskEl && taskEl.parentNode === mainEl) {
+      mainEl.insertBefore(sec, taskEl.nextSibling);
+    } else {
+      mainEl.appendChild(sec);
+    }
   }
 
   function loadAll() {
@@ -594,7 +618,21 @@ export const EXT_MEET_APP_JS = String.raw`
     if (isMeetPage) {
       loadAll();
     } else {
-      injectLauncher();
+      mountToolsSection();
+      var appEl = document.getElementById('app');
+      if (appEl && window.MutationObserver) {
+        var mo = new MutationObserver(function(mutations) {
+          var internalOnly = mutations && mutations.length && mutations.every(function(m) {
+            var t = m.target;
+            return t && t.nodeType === 1 && t.closest && (
+              t.closest('#ext-tools-sec') || t.closest('#ext-hs-box') || t.closest('#ext-hs-hist-box') || t.closest('#sheet')
+            );
+          });
+          if (internalOnly) return;
+          mountToolsSection();
+        });
+        mo.observe(appEl, { childList: true, subtree: true });
+      }
     }
   }
 
