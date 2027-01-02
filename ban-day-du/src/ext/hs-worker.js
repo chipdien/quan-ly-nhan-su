@@ -5,6 +5,7 @@ import { EXT_KPI_MGR_APP_JS } from './kpi-mgr-app.js';
 import { EXT_DEV_APP_JS } from './dev-app.js';
 import { EXT_TB_APP_JS } from './tb-app.js';
 import { EXT_MEET_APP_JS } from './meet-app.js';
+import { EXT_VIEW_AS_APP_JS } from './view-as-app.js';
 import { EXT_ADMIN_JS } from './hs-admin.js';
 import { EXT_KPI_ADMIN_JS } from './kpi-admin.js';
 import { EXT_KPI_FORM_ADMIN_JS } from './kpi-form-admin.js';
@@ -12,6 +13,7 @@ import { EXT_DEV_ADMIN_JS } from './dev-admin.js';
 import { EXT_TB_ADMIN_JS } from './tb-admin.js';
 import { EXT_LC_LOCK_ADMIN_JS } from './lc-lock-admin.js';
 import { EXT_MEET_ADMIN_JS } from './meet-admin.js';
+import { EXT_VIEW_AS_ADMIN_JS } from './view-as-admin.js';
 import { handleR2Routes, handleR2StatusNoBinding, protectNoR2KhoSync, hasR2, b64ToBytes, bytesToB64 } from './r2-storage.js';
 import { kpiEnsureSchema, kpiFetch } from './kpi-worker.js';
 import { kpiPublicPageFetch } from './kpi-form-worker.js';
@@ -20,8 +22,10 @@ import { devEnsureSchema, devFetch } from './dev-worker.js';
 import { tbEnsureSchema, tbFetch } from './tb-worker.js';
 import { lcLockEnsureSchema, lcLockFetch } from './lc-lock-worker.js';
 import { meetEnsureSchema, meetFetch } from './meet-worker.js';
+import { viewAsFetch, viewAsSession } from './view-as-worker.js';
 
-export const EXT_REV = 58;
+export const extViewAsSession = viewAsSession;
+export const EXT_REV = 60;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }
@@ -683,11 +687,13 @@ function canApproveHs(QS) {
 export async function extFetch(req, env, url, helpers) {
   const p = url.pathname;
   if (p === '/ext/app.js') {
-    return new Response(EXT_APP_JS + '\n' + EXT_KPI_APP_JS + '\n' + EXT_KPI_FORM_APP_JS + '\n' + EXT_KPI_MGR_APP_JS + '\n' + EXT_DEV_APP_JS + '\n' + EXT_TB_APP_JS + '\n' + EXT_MEET_APP_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
+    return new Response(EXT_APP_JS + '\n' + EXT_KPI_APP_JS + '\n' + EXT_KPI_FORM_APP_JS + '\n' + EXT_KPI_MGR_APP_JS + '\n' + EXT_DEV_APP_JS + '\n' + EXT_TB_APP_JS + '\n' + EXT_MEET_APP_JS + '\n' + EXT_VIEW_AS_APP_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
   }
   if (p === '/ext/admin.js') {
-    return new Response(EXT_ADMIN_JS + '\n' + EXT_KPI_ADMIN_JS + '\n' + EXT_KPI_FORM_ADMIN_JS + '\n' + EXT_DEV_ADMIN_JS + '\n' + EXT_TB_ADMIN_JS + '\n' + EXT_LC_LOCK_ADMIN_JS + '\n' + EXT_MEET_ADMIN_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
+    return new Response(EXT_ADMIN_JS + '\n' + EXT_KPI_ADMIN_JS + '\n' + EXT_KPI_FORM_ADMIN_JS + '\n' + EXT_DEV_ADMIN_JS + '\n' + EXT_TB_ADMIN_JS + '\n' + EXT_LC_LOCK_ADMIN_JS + '\n' + EXT_MEET_ADMIN_JS + '\n' + EXT_VIEW_AS_ADMIN_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
   }
+  const vaRes = await viewAsFetch(req, env, url, helpers);
+  if (vaRes) return vaRes;
   if (p.startsWith('/f/') || p.startsWith('/api/ext/kpi/public-form/')) {
     await helpers.ensureSchema(env.DB);
     const pubRes = await kpiPublicPageFetch(req, env, url, helpers);

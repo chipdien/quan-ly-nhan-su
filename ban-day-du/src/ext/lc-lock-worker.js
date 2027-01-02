@@ -280,11 +280,12 @@ export async function lcLockFetch(req, env, url, helpers) {
     const empList = [];
     for (const e of (u.data && u.data.NV) || []) {
       if (e && e['Mã NV'] && String(e['Phòng ban'] || '') === dept) {
-        empList.push({
-          rawId: String(e['Mã NV']).trim(),
-          join: String(e['Ngày vào làm'] || '').slice(0, 10),
-          left: String(e['Ngày nghỉ việc'] || '').slice(0, 10)
-        });
+        const join = String(e['Ngày vào làm'] || '').slice(0, 10);
+        const left = String(e['Ngày nghỉ việc'] || '').slice(0, 10);
+        const stTxt = String(e['Trạng thái'] || '');
+        if ((join && join > range.b) || (left && left < range.a)) continue;
+        if (/nghỉ việc|đã nghỉ/i.test(stTxt) && (!left || left < range.a)) continue;
+        empList.push({ rawId: String(e['Mã NV']).trim(), join, left });
       }
     }
     const empIds = empList.map(x => x.rawId);
@@ -440,21 +441,22 @@ export async function lcLockFetch(req, env, url, helpers) {
     const vpShift = allShifts.find(x => x && x.id === vpShiftId) || allShifts.find(x => x && x.k !== 'sx') || allShifts[0] || null;
     if (!vpShift || !vpShift.id) return bad('Chưa tìm thấy ca hành chính của phòng ban "' + dept + '".');
 
-    const empList = [];
-    for (const e of (u.data && u.data.NV) || []) {
-      if (e && e['Mã NV'] && String(e['Phòng ban'] || '') === dept) {
-        empList.push({
-          rawId: String(e['Mã NV']).trim(),
-          join: String(e['Ngày vào làm'] || '').slice(0, 10),
-          left: String(e['Ngày nghỉ việc'] || '').slice(0, 10)
-        });
-      }
-    }
-    const empUpper = empList.map(x => x.rawId.toUpperCase()).filter(Boolean);
-
     const lich = (u && u.lich) || {};
     const kyMode = (lich.cfg && lich.cfg.ky) || 'tuan';
     const range = lcKyRange('thang', ym + '-01');
+
+    const empList = [];
+    for (const e of (u.data && u.data.NV) || []) {
+      if (e && e['Mã NV'] && String(e['Phòng ban'] || '') === dept) {
+        const join = String(e['Ngày vào làm'] || '').slice(0, 10);
+        const left = String(e['Ngày nghỉ việc'] || '').slice(0, 10);
+        const stTxt = String(e['Trạng thái'] || '');
+        if ((join && join > range.b) || (left && left < range.a)) continue;
+        if (/nghỉ việc|đã nghỉ/i.test(stTxt) && (!left || left < range.a)) continue;
+        empList.push({ rawId: String(e['Mã NV']).trim(), join, left });
+      }
+    }
+    const empUpper = empList.map(x => x.rawId.toUpperCase()).filter(Boolean);
 
     const holSet = new Set();
     const days = ((ccset.hol || {})[ym.slice(0, 4)] && ccset.hol[ym.slice(0, 4)].days) || [];
