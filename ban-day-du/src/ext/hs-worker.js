@@ -21,7 +21,7 @@ import { tbEnsureSchema, tbFetch } from './tb-worker.js';
 import { lcLockEnsureSchema, lcLockFetch } from './lc-lock-worker.js';
 import { meetEnsureSchema, meetFetch } from './meet-worker.js';
 
-export const EXT_REV = 57;
+export const EXT_REV = 58;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }
@@ -239,6 +239,12 @@ export async function extEnsureSchema(db) {
     await lcLockEnsureSchema(db);
     try {
       await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '16') ON CONFLICT(k) DO UPDATE SET v = '16'").run();
+    } catch { }
+  }
+  if (sv < 17) {
+    await kpiEnsureSchema(db);
+    try {
+      await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '17') ON CONFLICT(k) DO UPDATE SET v = '17'").run();
     } catch { }
   }
 }
