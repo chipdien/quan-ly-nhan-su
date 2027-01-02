@@ -21,7 +21,7 @@ import { tbEnsureSchema, tbFetch } from './tb-worker.js';
 import { lcLockEnsureSchema, lcLockFetch } from './lc-lock-worker.js';
 import { meetEnsureSchema, meetFetch } from './meet-worker.js';
 
-export const EXT_REV = 56;
+export const EXT_REV = 57;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }
