@@ -105,15 +105,18 @@ export const EXT_VER_APP_JS = String.raw`;(function () {
   function ensureVerFooter() {
     var v = clientVer();
     if (!v) return;
+    var scr = document.querySelector('.nvx-scr');
     var main = document.querySelector('main.nvx-main');
-    if (!main) return;
+    if (!scr || !main) return;
     var el = document.getElementById('ext-ver-foot');
     if (!el) {
       el = document.createElement('p');
       el.id = 'ext-ver-foot';
-      el.className = 'faint small';
-      el.style.cssText = 'text-align:center;margin:18px 0 8px;opacity:.75';
-      main.appendChild(el);
+      el.className = 'faint';
+      el.style.cssText = 'text-align:center;font-size:10px;line-height:1.4;margin:14px 0 8px;opacity:.7';
+      scr.appendChild(el);
+    } else if (el.parentNode !== scr) {
+      scr.appendChild(el);
     }
     if (el.getAttribute('data-rev') !== v) {
       el.setAttribute('data-rev', v);
