@@ -16,8 +16,6 @@ export const EXT_VIEW_AS_ADMIN_JS = String.raw`;(function () {
 
   var css = document.createElement('style');
   css.textContent =
-    '#ext-va-navbtn{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:10px;border:1px solid var(--line,#dbe3dc);background:var(--card,#fff);color:inherit;font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}' +
-    '#ext-va-navbtn:hover{border-color:var(--pri,#2F7D4F)}' +
     '#ext-va-ov{position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.52);display:flex;align-items:center;justify-content:center;padding:14px}' +
     '#ext-va-mod{width:100%;max-width:960px;max-height:92vh;background:var(--card,#fff);color:var(--ink,#1e293b);border-radius:16px;box-shadow:0 20px 50px rgba(0,0,0,.25);display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--line,#e2e8f0)}' +
     '.ext-va-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line,#e2e8f0);font-weight:700;font-size:15px}' +
@@ -58,20 +56,42 @@ export const EXT_VIEW_AS_ADMIN_JS = String.raw`;(function () {
     });
   }
 
-  function ensureButton() {
-    var tools = document.querySelector('.top-tools');
-    if (!tools) return;
-    var btn = document.getElementById('ext-va-navbtn');
-    if (!btn) {
-      btn = document.createElement('button');
-      btn.id = 'ext-va-navbtn';
-      btn.type = 'button';
-      btn.title = 'Xem thử ứng dụng nhân viên dưới góc nhìn từng người (Chỉ xem)';
-      btn.textContent = 'Xem thử App NV';
-      btn.onclick = openModal;
-      tools.insertBefore(btn, tools.firstChild);
+  function updateToolsCount(grp) {
+    var body = grp && grp.querySelector('.tg-b');
+    var cntEl = grp && grp.querySelector('.tg-n');
+    if (body && cntEl) cntEl.textContent = String(body.querySelectorAll('.nav-item').length);
+  }
+
+  function ensureMenuLink() {
+    var existing = document.getElementById('ext-nav-view-as');
+    var grp = document.getElementById('ext-grp-congcu');
+    if (!state.allowed) {
+      if (existing && existing.parentNode) {
+        existing.parentNode.removeChild(existing);
+        if (grp) updateToolsCount(grp);
+      }
+      return;
     }
-    btn.hidden = !state.allowed;
+    if (!grp) return;
+    var body = grp.querySelector('.tg-b');
+    if (!body) return;
+    if (!existing) {
+      var btn = document.createElement('button');
+      btn.id = 'ext-nav-view-as';
+      btn.type = 'button';
+      btn.className = 'nav-item';
+      btn.title = 'Xem thử ứng dụng nhân viên dưới góc nhìn từng người (Chỉ xem)';
+      btn.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>' +
+        '<span>Xem thử App NV</span>';
+      btn.onclick = function (e) {
+        e.preventDefault();
+        document.body.classList.remove('nav-open');
+        openModal();
+      };
+      body.appendChild(btn);
+      updateToolsCount(grp);
+    }
   }
 
   function checkPermission() {
@@ -83,10 +103,10 @@ export const EXT_VIEW_AS_ADMIN_JS = String.raw`;(function () {
       } else {
         state.allowed = false;
       }
-      ensureButton();
+      ensureMenuLink();
     }).catch(function () {
       state.allowed = false;
-      ensureButton();
+      ensureMenuLink();
     });
   }
 
@@ -238,11 +258,11 @@ export const EXT_VIEW_AS_ADMIN_JS = String.raw`;(function () {
 
   function init() {
     checkPermission();
-    var top = document.querySelector('.top-tools');
-    if (top && window.MutationObserver) {
+    var navEl = document.getElementById('nav');
+    if (navEl && window.MutationObserver) {
       new MutationObserver(function () {
-        ensureButton();
-      }).observe(top, { childList: true });
+        ensureMenuLink();
+      }).observe(navEl, { childList: true });
     }
   }
 

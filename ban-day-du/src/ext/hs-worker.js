@@ -28,7 +28,7 @@ import { viewAsFetch, viewAsSession } from './view-as-worker.js';
 import { extPatchHrmHtml, extPatchAppHtml } from './cc-strict-shift.js';
 
 export const extViewAsSession = viewAsSession;
-export const EXT_REV = 74;
+export const EXT_REV = 75;
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }
