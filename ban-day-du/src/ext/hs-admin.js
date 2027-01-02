@@ -224,7 +224,7 @@ export const EXT_ADMIN_JS = String.raw`;(function () {
       if (j.r2_enabled) {
         h += '<div style="margin-top:18px;padding-top:16px;border-top:1px solid var(--line,#e2e8f0)">' +
           '<div class="ext-sec-hd"><div><h3>Sao lưu cơ sở dữ liệu (D1 → R2)</h3>' +
-            '<div class="ext-req-meta">Tạo bản sao lưu toàn bộ bảng dữ liệu D1 (nhân sự, chấm công, KPI, cấu hình...) dưới dạng file JSON lưu trên Cloudflare R2.</div></div>' +
+            '<div class="ext-req-meta">Tạo bản sao lưu toàn bộ bảng dữ liệu D1 (nhân sự, chấm công, KPI, cấu hình...) dưới dạng file JSON nén gzip (.json.gz) lưu trên Cloudflare R2.</div></div>' +
             '<button type="button" class="btn btn-primary" id="ext-r2-backup-btn"' + (state.r2BackupBusy ? ' disabled' : '') + '>' + (state.r2BackupBusy ? 'Đang sao lưu…' : 'Sao lưu CSDL lên R2') + '</button>' +
           '</div>';
         if (state.r2BackupErr) h += '<div class="ext-err" style="margin-bottom:10px">' + esc(state.r2BackupErr) + '</div>';

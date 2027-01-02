@@ -1,3 +1,5 @@
+import { timingSafeEq } from './ext-common.js';
+
 const VIEW_AS_COOKIE = 'qtt_view_as';
 const VIEW_AS_TTL_MS = 3600 * 1000;
 const MA_RE = /^[A-Z0-9_-]{1,32}$/;
@@ -43,7 +45,7 @@ async function getSignSecret(db) {
     const salt = await db.prepare("SELECT v FROM cfg WHERE k = 'ql_salt'").first();
     if (salt && salt.v) return 'va:' + salt.v;
   } catch { }
-  return 'va-fallback-secret';
+  return '';
 }
 
 function canUseViewAs(U, QS) {
@@ -106,8 +108,9 @@ async function verifyViewAsToken(db, req, helpers) {
   if (qtTokHash.slice(0, 16) !== qtPrefix) return null;
 
   const secret = await getSignSecret(db);
+  if (!secret) return null;
   const expectedSig = await hmacHex(secret, ma + '.' + expStr + '.' + qtPrefix);
-  if (expectedSig !== sig) return null;
+  if (!timingSafeEq(expectedSig, sig)) return null;
 
   const U = await helpers.qtUser(db, req);
   if (!U) return null;
@@ -136,10 +139,9 @@ function isAdminMutationRoute(p) {
   if (p.startsWith('/api/ext/view-as/')) return true;
   if (p === '/api/ext/hs-duyet' || p === '/api/ext/hs-tu-choi') return true;
   if (p === '/api/ext/tb-link') return true;
-  if (p.startsWith('/api/ext/r2/')) return true;
   if (p.startsWith('/api/ext/lc-lock/')) return true;
   if (p === '/api/ext/tram-pin' || p.startsWith('/api/ext/tram-pin/')) return true;
-  if (p.includes('/admin/') || p.endsWith('/admin')) return true;
+  if (p === '/api/ext/meet/admin/list' || p === '/api/ext/meet/restore') return true;
   return false;
 }
 
@@ -163,6 +165,15 @@ export async function viewAsFetch(req, env, url, helpers) {
 
   if (p === '/api/ext/view-as/stop' && req.method === 'POST') {
     return json({ ok: true }, 200, { 'set-cookie': makeCookie(VIEW_AS_COOKIE, '', 0) });
+  }
+
+  if (p === '/api/ext/view-as/can' && req.method === 'GET') {
+    await helpers.ensureSchema(db);
+    if (helpers.isDemo(env, url)) return json({ ok: true, allowed: false });
+    const U = await helpers.qtUser(db, req);
+    if (!U) return json({ ok: true, allowed: false });
+    const QS = await helpers.qtScope(db, U);
+    return json({ ok: true, allowed: canUseViewAs(U, QS) });
   }
 
   if (p === '/api/ext/view-as/employees' && req.method === 'GET') {

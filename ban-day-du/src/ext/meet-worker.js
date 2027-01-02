@@ -1,4 +1,10 @@
+import { EXT_REV } from './ext-common.js';
+
 export async function meetEnsureSchema(db) {
+  try {
+    const vRow = await db.prepare("SELECT v FROM cfg WHERE k = 'ext_meet_schema_v'").first();
+    if (vRow && vRow.v === '2') return;
+  } catch { }
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS ext_meetings (
       id TEXT PRIMARY KEY,
@@ -45,6 +51,9 @@ export async function meetEnsureSchema(db) {
   try {
     await db.prepare(`ALTER TABLE ext_meetings ADD COLUMN audios TEXT DEFAULT '[]'`).run();
   } catch {}
+  try {
+    await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_meet_schema_v', '2') ON CONFLICT(k) DO UPDATE SET v = '2'").run();
+  } catch {}
 }
 
 function uid(prefix) {
@@ -63,8 +72,8 @@ async function getAdminActor(req, db, helpers) {
   const qu = await helpers.qtUser(db, req);
   if (!qu) return null;
   const qs = await helpers.qtScope(db, qu);
-  if (qs && !qs.none && (qs.sys || qs.w || qs.can(['thongtin', 'appnv']))) {
-    return { ma: qu.u || qu.ma || 'admin', name: qu.ten || qu.u || 'Quản trị viên', isAdmin: true };
+  if (qs && !qs.none && !qs.pb.length && (qs.sys || qs.can(['thongtin', 'appnv']))) {
+    return { ma: String(qu.u || qu.ma || 'admin').trim().toUpperCase(), name: qu.ten || qu.u || 'Quản trị viên', isAdmin: true, qs };
   }
   return null;
 }
@@ -82,12 +91,14 @@ async function loadUnitNvList(db, k, helpers) {
   return (u && u.data && Array.isArray(u.data.NV)) ? u.data.NV : [];
 }
 
-async function listAllEmployees(db, helpers) {
+async function listAllEmployees(db, helpers, unitFilterFn) {
   try {
     const rows = (await db.prepare("SELECT k FROM qt_kv WHERE k LIKE 'unit:%' ORDER BY k").all()).results || [];
     const out = [];
     const seen = new Set();
     for (const r of rows) {
+      const uid = r.k.slice(5);
+      if (unitFilterFn && !unitFilterFn(uid)) continue;
       const list = await loadUnitNvList(db, r.k, helpers);
       for (const x of list) {
         if (!x) continue;
@@ -131,7 +142,7 @@ export async function meetFetch(req, env, url, helpers) {
 <style>:root{--mbg:#F4F2EA;--mcard:#FFFFFF;--mline:#EAE6DA;--mtx:#1F2A1C;--mmut:#5F6B5A;--m:#3F6B35;--m2:#5C8A4A;--mws:#E3EFD9;--mwt:#2F6B2A;--mwarns:#FCEFD9;--mwarnt:#A35F0F;--merr:#FDE7E7;--merrt:#B42318;--moff:#F1EFE8;--r-lg:14px;--r:10px}
 @media(prefers-color-scheme:dark){:root{--mbg:#121410;--mcard:#1C1F19;--mline:#2C3027;--mtx:#E8EBE2;--mmut:#A3AC9C;--m:#8BC17A;--m2:#4E7A40;--mws:#21321B;--mwt:#9BD38A;--mwarns:#3A2C1C;--mwarnt:#E8B06A;--merr:#3A1F1A;--merrt:#E58B7C;--moff:#22251F}}
 body{margin:0;background:var(--mbg);color:var(--mtx);font-family:"Be Vietnam Pro","Segoe UI",system-ui,sans-serif;font-size:15px;line-height:1.45}</style>
-</head><body><div id="ext-meet-page"></div><script src="/ext/app.js"></script></body></html>`;
+</head><body><div id="ext-meet-page"></div><script src="/ext/app.js?v=${EXT_REV}"></script></body></html>`;
     return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
   }
   if (p === '/quan-ly/cuoc-hop' && req.method === 'GET') {
@@ -139,7 +150,7 @@ body{margin:0;background:var(--mbg);color:var(--mtx);font-family:"Be Vietnam Pro
 <style>:root{--paper:#F1F4F2;--surface:#FFFFFF;--surface-2:#E7EDE9;--line:#D8E1DB;--line-2:#B4C3BA;--ink:#16241D;--ink-2:#2A3C33;--muted:#4A5C52;--pri:#3A6B56;--pri-soft:#DFEBE4;--pri-ink:#2B5444;--warn:#8F4F00;--warn-soft:#F8DFB5;--danger:#B3261A;--danger-soft:#F6D3CC;--r-lg:14px;--r:10px}
 @media(prefers-color-scheme:dark){:root{--paper:#0C1310;--surface:#131C17;--surface-2:#18241E;--line:#23332B;--line-2:#33493E;--ink:#E4EEE8;--ink-2:#C2D2C9;--muted:#97AAA0;--pri:#7DB39A;--pri-soft:#173126;--pri-ink:#A6CDB9;--warn:#E9B160;--warn-soft:#382A14;--danger:#EE8E7F;--danger-soft:#3A1E1A}}
 body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Segoe UI",system-ui,sans-serif;font-size:14px;line-height:1.5}</style>
-</head><body><div id="ext-meet-admin-page"></div><script src="/ext/admin.js"></script></body></html>`;
+</head><body><div id="ext-meet-admin-page"></div><script src="/ext/admin.js?v=${EXT_REV}"></script></body></html>`;
     return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
   }
   if (!p.startsWith('/api/ext/meet')) return null;
@@ -154,13 +165,20 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
   const s = await helpers.session(db, req, 'nv');
   if (!s && !admin) return bad('Chưa đăng nhập hoặc không có quyền.', 401);
 
-  const empMa = s ? String((s.nv && s.nv.ma) || s.ma || '') : '';
-  const actorMa = empMa || (admin ? admin.ma : '');
+  const empMa = s ? String((s.nv && s.nv.ma) || s.ma || '').trim().toUpperCase() : '';
+  const actorMa = (empMa || (admin ? admin.ma : '')).trim().toUpperCase();
   const isAdmin = !!admin;
 
-  // 1. Danh sách nhân viên (để chia sẻ / đổi owner)
+  // 1. Danh sách nhân viên (để chia sẻ / đổi owner, giới hạn theo đơn vị)
   if (p === '/api/ext/meet/employees' && req.method === 'GET') {
-    const emps = await listAllEmployees(db, helpers);
+    let unitFilterFn = null;
+    if (isAdmin && admin.qs && !admin.qs.sys) {
+      unitFilterFn = uid => admin.qs.unitOk(uid);
+    } else if (!isAdmin && empMa) {
+      const hs = await helpers.hoSoOf(db, empMa);
+      if (hs && hs.uid) unitFilterFn = uid => uid === hs.uid;
+    }
+    const emps = await listAllEmployees(db, helpers, unitFilterFn);
     return json({ ok: true, employees: emps });
   }
 
@@ -169,10 +187,10 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
     const rows = (await db.prepare(`
       SELECT DISTINCT m.id, m.title, m.owner_ma, m.owner_name, m.pb, m.r2_key, m.r2_size, m.duration_sec,
              m.is_locked, m.created_at, m.updated_at,
-             CASE WHEN m.owner_ma = ? THEN 'owner' ELSE COALESCE(sh.role, 'viewer') END AS my_role
+             CASE WHEN UPPER(m.owner_ma) = ? THEN 'owner' ELSE COALESCE(sh.role, 'viewer') END AS my_role
       FROM ext_meetings m
-      LEFT JOIN ext_meeting_shares sh ON sh.meeting_id = m.id AND sh.ma_nv = ?
-      WHERE m.deleted_at IS NULL AND (m.owner_ma = ? OR sh.ma_nv = ?)
+      LEFT JOIN ext_meeting_shares sh ON sh.meeting_id = m.id AND UPPER(sh.ma_nv) = ?
+      WHERE m.deleted_at IS NULL AND (UPPER(m.owner_ma) = ? OR UPPER(sh.ma_nv) = ?)
       ORDER BY m.updated_at DESC
       LIMIT 200
     `).bind(actorMa, actorMa, actorMa, actorMa).all()).results;
@@ -182,6 +200,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
   // 3. Danh sách cuộc họp cho Quản trị (xem toàn bộ kể cả soft delete)
   if (p === '/api/ext/meet/admin/list' && req.method === 'GET') {
     if (!isAdmin) return bad('Chỉ quản trị viên mới có quyền.', 403);
+    const unitFilterFn = admin.qs && !admin.qs.sys ? (uid => admin.qs.unitOk(uid)) : null;
     const rows = (await db.prepare(`
       SELECT id, title, owner_ma, owner_name, pb, r2_key, r2_size, duration_sec,
              is_locked, deleted_at, deleted_by, created_at, updated_at
@@ -189,7 +208,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
       ORDER BY updated_at DESC
       LIMIT 500
     `).all()).results;
-    const emps = await listAllEmployees(db, helpers);
+    const emps = await listAllEmployees(db, helpers, unitFilterFn);
     const empMap = new Map();
     for (const e of emps) empMap.set(e.ma.toUpperCase(), e);
     let totalR2 = 0, lockedCount = 0, deletedCount = 0;
@@ -218,9 +237,9 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
     if (!m) return bad('Không tìm thấy cuộc họp.', 404);
     if (m.deleted_at && !isAdmin) return bad('Cuộc họp đã bị xóa.', 404);
 
-    let myRole = isAdmin ? 'admin' : (m.owner_ma === actorMa ? 'owner' : '');
+    let myRole = isAdmin ? 'admin' : (String(m.owner_ma || '').trim().toUpperCase() === actorMa ? 'owner' : '');
     if (!myRole) {
-      const sh = await db.prepare('SELECT role FROM ext_meeting_shares WHERE meeting_id = ? AND ma_nv = ?').bind(id, actorMa).first();
+      const sh = await db.prepare('SELECT role FROM ext_meeting_shares WHERE meeting_id = ? AND UPPER(ma_nv) = ?').bind(id, actorMa).first();
       if (!sh) return bad('Bạn không có quyền xem cuộc họp này.', 403);
       myRole = sh.role || 'viewer';
     }
@@ -251,7 +270,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
     if (!id) return bad('Thiếu mã cuộc họp.', 400);
     const m = await db.prepare('SELECT * FROM ext_meetings WHERE id = ? AND deleted_at IS NULL').bind(id).first();
     if (!m) return bad('Không tìm thấy cuộc họp.', 404);
-    if (!isAdmin && m.owner_ma !== actorMa) return bad('Chỉ owner mới được upload file ghi âm.', 403);
+    if (!isAdmin && String(m.owner_ma || '').trim().toUpperCase() !== actorMa) return bad('Chỉ owner mới được upload file ghi âm.', 403);
     if (m.is_locked && !isAdmin) return bad('Cuộc họp đã bị khóa chỉnh sửa.', 403);
 
     const filename = String(url.searchParams.get('name') || 'audio.webm').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80);
@@ -288,8 +307,8 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
     const m = await db.prepare('SELECT * FROM ext_meetings WHERE id = ? AND deleted_at IS NULL').bind(id).first();
     if (!m) return bad('Không tìm thấy cuộc họp.', 404);
     if (m.is_locked && !isAdmin) return bad('Cuộc họp đã bị khóa chỉnh sửa.', 403);
-    if (!isAdmin && m.owner_ma !== actorMa) {
-      const sh = await db.prepare("SELECT 1 FROM ext_meeting_shares WHERE meeting_id = ? AND ma_nv = ? AND role = 'editor'").bind(id, actorMa).first();
+    if (!isAdmin && String(m.owner_ma || '').trim().toUpperCase() !== actorMa) {
+      const sh = await db.prepare("SELECT 1 FROM ext_meeting_shares WHERE meeting_id = ? AND UPPER(ma_nv) = ? AND role = 'editor'").bind(id, actorMa).first();
       if (!sh) return bad('Bạn không có quyền xóa file ghi âm.', 403);
     }
     let audios = [];
@@ -322,8 +341,8 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
     const m = await db.prepare('SELECT owner_ma, r2_key, mime_type, audios, deleted_at FROM ext_meetings WHERE id = ?').bind(id).first();
     if (!m) return bad('Không tìm thấy cuộc họp.', 404);
     if (m.deleted_at && !isAdmin) return bad('Cuộc họp đã bị xóa.', 404);
-    if (!isAdmin && m.owner_ma !== actorMa) {
-      const sh = await db.prepare('SELECT 1 FROM ext_meeting_shares WHERE meeting_id = ? AND ma_nv = ?').bind(id, actorMa).first();
+    if (!isAdmin && String(m.owner_ma || '').trim().toUpperCase() !== actorMa) {
+      const sh = await db.prepare('SELECT 1 FROM ext_meeting_shares WHERE meeting_id = ? AND UPPER(ma_nv) = ?').bind(id, actorMa).first();
       if (!sh) return bad('Không có quyền nghe file này.', 403);
     }
     let r2Key = m.r2_key;
@@ -353,9 +372,9 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
     if (!m) return bad('Không tìm thấy cuộc họp.', 404);
     if (m.is_locked && !isAdmin) return bad('Cuộc họp đã bị khóa, không thể chỉnh sửa.', 403);
 
-    let canEdit = isAdmin || m.owner_ma === actorMa;
+    let canEdit = isAdmin || String(m.owner_ma || '').trim().toUpperCase() === actorMa;
     if (!canEdit) {
-      const sh = await db.prepare("SELECT role FROM ext_meeting_shares WHERE meeting_id = ? AND ma_nv = ? AND role = 'editor'").bind(id, actorMa).first();
+      const sh = await db.prepare("SELECT role FROM ext_meeting_shares WHERE meeting_id = ? AND UPPER(ma_nv) = ? AND role = 'editor'").bind(id, actorMa).first();
       canEdit = !!sh;
     }
     if (!canEdit) return bad('Bạn không có quyền chỉnh sửa cuộc họp này.', 403);
@@ -379,6 +398,21 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
   if (p === '/api/ext/meet/ai' && req.method === 'POST') {
     let body = {};
     try { body = await req.json(); } catch {}
+    const id = String(body.id || '').trim();
+    if (!id) return bad('Thiếu mã cuộc họp.', 400);
+    const m = await db.prepare('SELECT owner_ma, is_locked, deleted_at FROM ext_meetings WHERE id = ?').bind(id).first();
+    if (!m || (m.deleted_at && !isAdmin)) return bad('Không tìm thấy cuộc họp.', 404);
+    if (m.is_locked && !isAdmin) return bad('Cuộc họp đã bị khóa, không thể xử lý AI.', 403);
+    let canUseAi = isAdmin || String(m.owner_ma || '').trim().toUpperCase() === actorMa;
+    if (!canUseAi) {
+      const sh = await db.prepare("SELECT 1 FROM ext_meeting_shares WHERE meeting_id = ? AND UPPER(ma_nv) = ? AND role = 'editor'").bind(id, actorMa).first();
+      canUseAi = !!sh;
+    }
+    if (!canUseAi) return bad('Bạn không có quyền xử lý AI cho cuộc họp này.', 403);
+
+    const apiKey = env && env.AI_API_KEY ? String(env.AI_API_KEY).trim() : '';
+    if (!apiKey) return bad('Chưa cấu hình AI_API_KEY trên máy chủ.', 503);
+
     const task = String(body.task || 'summary'); // summary | minutes | actions | spellcheck
     const text = String(body.text || '').trim();
     if (!text) return bad('Chưa có nội dung văn bản để AI xử lý.', 400);
@@ -395,7 +429,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': 'Bearer sk-43f069d5eff02c56-7c4f13-25735a57'
+          'Authorization': 'Bearer ' + apiKey
         },
         body: JSON.stringify({
           model: 'gpt-6-luna',
@@ -462,15 +496,15 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
     let body = {};
     try { body = await req.json(); } catch {}
     const id = String(body.id || '').trim();
-    const targetMa = String(body.ma_nv || '').trim();
+    const targetMa = String(body.ma_nv || '').trim().toUpperCase();
     const role = body.role === 'editor' ? 'editor' : 'viewer';
     const remove = !!body.remove;
     const m = await db.prepare('SELECT owner_ma FROM ext_meetings WHERE id = ? AND deleted_at IS NULL').bind(id).first();
     if (!m) return bad('Không tìm thấy cuộc họp.', 404);
-    if (!isAdmin && m.owner_ma !== actorMa) return bad('Chỉ owner mới được chia sẻ.', 403);
+    if (!isAdmin && String(m.owner_ma || '').trim().toUpperCase() !== actorMa) return bad('Chỉ owner mới được chia sẻ.', 403);
 
     if (remove) {
-      await db.prepare('DELETE FROM ext_meeting_shares WHERE meeting_id = ? AND ma_nv = ?').bind(id, targetMa).run();
+      await db.prepare('DELETE FROM ext_meeting_shares WHERE meeting_id = ? AND UPPER(ma_nv) = ?').bind(id, targetMa).run();
       await addLog(db, id, actorMa, 'unshare', targetMa);
     } else {
       const emp = await getEmpInfo(db, targetMa, helpers);
@@ -492,7 +526,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
     const lock = body.locked ? 1 : 0;
     const m = await db.prepare('SELECT owner_ma FROM ext_meetings WHERE id = ? AND deleted_at IS NULL').bind(id).first();
     if (!m) return bad('Không tìm thấy cuộc họp.', 404);
-    if (!isAdmin && m.owner_ma !== actorMa) return bad('Chỉ owner hoặc quản trị mới được khóa/mở khóa.', 403);
+    if (!isAdmin && String(m.owner_ma || '').trim().toUpperCase() !== actorMa) return bad('Chỉ owner hoặc quản trị mới được khóa/mở khóa.', 403);
 
     await db.prepare('UPDATE ext_meetings SET is_locked = ?, updated_at = ? WHERE id = ?').bind(lock, now, id).run();
     await addLog(db, id, actorMa, lock ? 'lock' : 'unlock', '');
@@ -508,7 +542,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
     if (!newOwner) return bad('Thiếu mã nhân viên owner mới.', 400);
     const m = await db.prepare('SELECT owner_ma FROM ext_meetings WHERE id = ?').bind(id).first();
     if (!m) return bad('Không tìm thấy cuộc họp.', 404);
-    if (!isAdmin && m.owner_ma !== actorMa) return bad('Chỉ owner hoặc quản trị mới được đổi owner.', 403);
+    if (!isAdmin && String(m.owner_ma || '').trim().toUpperCase() !== actorMa) return bad('Chỉ owner hoặc quản trị mới được đổi owner.', 403);
 
     const emp = await getEmpInfo(db, newOwner, helpers);
     await db.prepare('UPDATE ext_meetings SET owner_ma = ?, owner_name = ?, updated_at = ? WHERE id = ?')
@@ -523,13 +557,23 @@ body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Seg
     try { body = await req.json(); } catch {}
     const id = String(body.id || '').trim();
     const hard = !!body.hard;
-    const m = await db.prepare('SELECT owner_ma, r2_key FROM ext_meetings WHERE id = ?').bind(id).first();
+    const m = await db.prepare('SELECT owner_ma, r2_key, audios FROM ext_meetings WHERE id = ?').bind(id).first();
     if (!m) return bad('Không tìm thấy cuộc họp.', 404);
-    if (!isAdmin && m.owner_ma !== actorMa) return bad('Chỉ owner mới được xóa cuộc họp.', 403);
+    if (!isAdmin && String(m.owner_ma || '').trim().toUpperCase() !== actorMa) return bad('Chỉ owner mới được xóa cuộc họp.', 403);
 
     if (hard && isAdmin) {
-      if (m.r2_key && env.R2) {
-        try { await env.R2.delete(m.r2_key); } catch {}
+      if (env.R2) {
+        const keys = new Set();
+        if (m.r2_key) keys.add(m.r2_key);
+        try {
+          const audios = JSON.parse(m.audios || '[]');
+          if (Array.isArray(audios)) {
+            for (const a of audios) { if (a && a.r2_key) keys.add(a.r2_key); }
+          }
+        } catch {}
+        if (keys.size) {
+          try { await env.R2.delete([...keys]); } catch {}
+        }
       }
       await db.batch([
         db.prepare('DELETE FROM ext_meeting_shares WHERE meeting_id = ?').bind(id),

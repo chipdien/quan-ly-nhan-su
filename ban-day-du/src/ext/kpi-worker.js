@@ -1069,6 +1069,7 @@ export async function kpiFetch(req, env, url, helpers) {
     const fRes = await kpiFormFetch(req, env, url, helpers, {
       requireScopePerm: requireScopePermForForm,
       kpiFindEmployeeUnit,
+      kpiLoadAllowedPb,
       kpiWriteLog,
       syncTicketAutoByKho: (d, u, th, m, k) => syncTicketAutoByKho(d, u, th, m, k, helpers)
     });
@@ -1117,7 +1118,7 @@ export async function kpiFetch(req, env, url, helpers) {
 
     const targetThang = /^\d{4}-\d{2}$/.test(reqThang)
       ? reqThang
-      : (histRows[0] ? histRows[0].thang : new Date().toISOString().slice(0, 7));
+      : (histRows[0] ? histRows[0].thang : monthNowVn(Date.now()));
 
     const phieu = await db.prepare(
       'SELECT * FROM ext_kpi_phieu WHERE uid = ? AND thang = ? AND UPPER(ma_nv) = ?'
@@ -1417,11 +1418,16 @@ export async function kpiFetch(req, env, url, helpers) {
     const now = Date.now();
     const id = cleanStr(body.id, 60);
     if (id) {
-      await db.prepare(
-        `UPDATE ext_kpi_kho
-         SET ma = ?, ten = ?, nhom = ?, bo_phan = ?, huong_tinh = ?, don_vi = ?, mo_ta = ?, loai = ?, nguon = ?, cong_thuc_json = ?, tran_vuot = ?, tac_dong_luong = ?, cap_nhat = ?
-         WHERE id = ? AND uid = ?`
-      ).bind(ma, ten, nhom, boPhan, huongTinh, donVi, moTa, loai, nguon, JSON.stringify(congThuc), tranVuot, tacDongLuong, now, id, uid).run();
+      try {
+        await db.prepare(
+          `UPDATE ext_kpi_kho
+           SET ma = ?, ten = ?, nhom = ?, bo_phan = ?, huong_tinh = ?, don_vi = ?, mo_ta = ?, loai = ?, nguon = ?, cong_thuc_json = ?, tran_vuot = ?, tac_dong_luong = ?, cap_nhat = ?
+           WHERE id = ? AND uid = ?`
+        ).bind(ma, ten, nhom, boPhan, huongTinh, donVi, moTa, loai, nguon, JSON.stringify(congThuc), tranVuot, tacDongLuong, now, id, uid).run();
+      } catch (e) {
+        if (/unique/i.test(String(e && e.message))) return bad(`Mã tiêu chí "${ma}" đã tồn tại.`);
+        throw e;
+      }
       await kpiWriteLog(db, uid, 'sửa tiêu chí KPI', `${ma} - ${ten}`, actor);
       return json({ ok: true, id });
     }

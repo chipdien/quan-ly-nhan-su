@@ -228,7 +228,7 @@ export const EXT_DEV_ADMIN_JS = String.raw`;(function () {
 
     var qIn = document.getElementById('dev-q');
     if (qIn) {
-      qIn.oninput = function () { state.q = qIn.value; draw(host); };
+      qIn.oninput = function () { var pos = qIn.selectionStart; state.q = qIn.value; draw(host); var el = document.getElementById('dev-q'); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} } };
     }
 
     var alAll = document.getElementById('dev-al-all');

@@ -168,35 +168,42 @@ function derToRawEcdsa(der) {
 // Minimal CBOR decoder for WebAuthn attestationObject & COSE public key
 function decodeCbor(buf, offset = 0) {
   const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  function need(pos, n) {
+    if (pos < 0 || n < 0 || pos + n > buf.byteLength) throw new Error('CBOR out of bounds');
+  }
   function readLen(ai, pos) {
     if (ai < 24) return [ai, pos];
-    if (ai === 24) return [view.getUint8(pos), pos + 1];
-    if (ai === 25) return [view.getUint16(pos), pos + 2];
-    if (ai === 26) return [view.getUint32(pos), pos + 4];
+    if (ai === 24) { need(pos, 1); return [view.getUint8(pos), pos + 1]; }
+    if (ai === 25) { need(pos, 2); return [view.getUint16(pos), pos + 2]; }
+    if (ai === 26) { need(pos, 4); return [view.getUint32(pos), pos + 4]; }
     throw new Error('Unsupported CBOR len');
   }
-  function next(pos) {
+  function next(pos, depth = 0) {
+    if (depth > 12) throw new Error('CBOR too deep');
+    need(pos, 1);
     const b = view.getUint8(pos++);
     const mt = b >> 5;
     const ai = b & 0x1f;
     if (mt === 0) { const [v, p] = readLen(ai, pos); return [v, p]; }
     if (mt === 1) { const [v, p] = readLen(ai, pos); return [-1 - v, p]; }
-    if (mt === 2) { const [l, p] = readLen(ai, pos); return [buf.slice(p, p + l), p + l]; }
-    if (mt === 3) { const [l, p] = readLen(ai, pos); return [new TextDecoder().decode(buf.slice(p, p + l)), p + l]; }
+    if (mt === 2) { const [l, p] = readLen(ai, pos); need(p, l); return [buf.slice(p, p + l), p + l]; }
+    if (mt === 3) { const [l, p] = readLen(ai, pos); need(p, l); return [new TextDecoder().decode(buf.slice(p, p + l)), p + l]; }
     if (mt === 4) {
       const [l, p0] = readLen(ai, pos);
+      if (l > 256) throw new Error('CBOR array too large');
       const arr = [];
       let p = p0;
-      for (let i = 0; i < l; i++) { const [val, np] = next(p); arr.push(val); p = np; }
+      for (let i = 0; i < l; i++) { const [val, np] = next(p, depth + 1); arr.push(val); p = np; }
       return [arr, p];
     }
     if (mt === 5) {
       const [l, p0] = readLen(ai, pos);
-      const obj = {};
+      if (l > 256) throw new Error('CBOR map too large');
+      const obj = Object.create(null);
       let p = p0;
       for (let i = 0; i < l; i++) {
-        const [k, kp] = next(p);
-        const [v, vp] = next(kp);
+        const [k, kp] = next(p, depth + 1);
+        const [v, vp] = next(kp, depth + 1);
         obj[k] = v;
         p = vp;
       }
@@ -209,7 +216,7 @@ function decodeCbor(buf, offset = 0) {
     }
     throw new Error('Unsupported CBOR type ' + mt);
   }
-  return next(offset)[0];
+  return next(offset, 0)[0];
 }
 
 // Fixed P-256 SPKI prefix (26 bytes) + 65-byte uncompressed point (0x04 || x || y)
@@ -311,10 +318,9 @@ async function verifyAssertion(db, ma, assertion, url, now) {
   if (clientData.origin !== url.origin) return { ok: false, err: 'Origin WebAuthn không khớp.' };
 
   const chRow = await db.prepare(
-    "SELECT ch, exp FROM ext_dev_challenge WHERE ch = ? AND ma = ? AND kind = 'auth'"
-  ).bind(String(clientData.challenge || ''), ma).first();
-  if (!chRow || chRow.exp < now) return { ok: false, err: 'Phiên xác thực sinh trắc học đã hết hạn. Vui lòng thử lại.' };
-  await db.prepare('DELETE FROM ext_dev_challenge WHERE ch = ?').bind(chRow.ch).run();
+    "DELETE FROM ext_dev_challenge WHERE ch = ? AND ma = ? AND kind = 'auth' AND exp >= ? RETURNING ch"
+  ).bind(String(clientData.challenge || ''), ma, now).first();
+  if (!chRow) return { ok: false, err: 'Phiên xác thực sinh trắc học đã hết hạn. Vui lòng thử lại.' };
 
   const authData = b64uToBytes(assertion.response.authenticatorData);
   if (authData.length < 37) return { ok: false, err: 'authenticatorData không hợp lệ.' };
@@ -772,46 +778,59 @@ export async function devFetch(req, env, url, helpers) {
     if (clientData.origin !== url.origin) return bad('Origin không khớp.');
 
     const chRow = await db.prepare(
-      "SELECT ch, exp FROM ext_dev_challenge WHERE ch = ? AND ma = ? AND kind = 'reg'"
-    ).bind(String(clientData.challenge || ''), ma).first();
-    if (!chRow || chRow.exp < now) return bad('Phiên đăng ký đã hết hạn. Vui lòng thử lại.');
-    await db.prepare('DELETE FROM ext_dev_challenge WHERE ch = ?').bind(chRow.ch).run();
+      "DELETE FROM ext_dev_challenge WHERE ch = ? AND ma = ? AND kind = 'reg' AND exp >= ? RETURNING ch"
+    ).bind(String(clientData.challenge || ''), ma, now).first();
+    if (!chRow) return bad('Phiên đăng ký đã hết hạn. Vui lòng thử lại.');
 
-    let alg = Number(body.response.publicKeyAlgorithm || -7);
+    if (!body.response.attestationObject) {
+      return bad('Thiếu dữ liệu attestationObject từ thiết bị.');
+    }
+
+    let alg = -7;
     let spkiBytes = null;
-    if (body.response.publicKey) {
-      try {
-        spkiBytes = b64uToBytes(body.response.publicKey);
-        await importWaPublicKey(spkiBytes, alg);
-      } catch {
-        spkiBytes = null;
+    try {
+      const att = decodeCbor(b64uToBytes(body.response.attestationObject));
+      const authData = att && att.authData;
+      if (!(authData instanceof Uint8Array) || authData.length < 55) {
+        return bad('Dữ liệu authData không hợp lệ.');
       }
-    }
-
-    if (!spkiBytes && body.response.attestationObject) {
-      try {
-        const att = decodeCbor(b64uToBytes(body.response.attestationObject));
-        const authData = att.authData;
-        const expectedRpHash = await sha256Bytes(url.hostname);
-        if (!eqBytes(authData.slice(0, 32), expectedRpHash)) return bad('RP ID không khớp.');
-        const flags = authData[32];
-        if ((flags & 0x40) === 0) return bad('Thiếu dữ liệu khóa công khai trong attestationObject.');
-        // Skip rpIdHash(32) + flags(1) + signCount(4) + aaguid(16) = 53 bytes
-        const credIdLen = (authData[53] << 8) | authData[54];
-        const coseBytes = authData.slice(55 + credIdLen);
-        const coseObj = decodeCbor(coseBytes);
-        alg = Number(coseObj[3] || -7);
-        if (alg === -7) spkiBytes = coseP256ToSpki(coseObj);
-      } catch (e) {
-        return bad('Không đọc được khóa sinh trắc học từ thiết bị: ' + e.message);
+      const expectedRpHash = await sha256Bytes(url.hostname);
+      if (!eqBytes(authData.slice(0, 32), expectedRpHash)) return bad('RP ID không khớp.');
+      const flags = authData[32];
+      if ((flags & 0x01) === 0 || (flags & 0x04) === 0 || (flags & 0x40) === 0) {
+        return bad('Thiết bị chưa xác thực sinh trắc học hợp lệ (UP/UV/AT).');
       }
+      // Skip rpIdHash(32) + flags(1) + signCount(4) + aaguid(16) = 53 bytes
+      const credIdLen = (authData[53] << 8) | authData[54];
+      if (credIdLen <= 0 || 55 + credIdLen >= authData.length) {
+        return bad('Độ dài credential ID không hợp lệ.');
+      }
+      const attCredId = authData.slice(55, 55 + credIdLen);
+      const rawIdBytes = b64uToBytes(body.rawId || body.id);
+      if (!eqBytes(attCredId, rawIdBytes)) {
+        return bad('Credential ID không khớp với thiết bị.');
+      }
+      const coseObj = decodeCbor(authData.slice(55 + credIdLen));
+      alg = Number(coseObj[3] || -7);
+      if (alg === -7) spkiBytes = coseP256ToSpki(coseObj);
+      else if (body.response.publicKey && alg === -257) {
+        const pkBytes = b64uToBytes(body.response.publicKey);
+        await importWaPublicKey(pkBytes, alg);
+        spkiBytes = pkBytes;
+      }
+    } catch (e) {
+      return bad('Không đọc được khóa sinh trắc học từ thiết bị: ' + e.message);
     }
-    if (!spkiBytes) return bad('Trình duyệt không cung cấp khóa công khai hợp lệ (cần Safari/Chrome bản mới).');
+    if (!spkiBytes) return bad('Trình duyệt không cung cấp khóa công khai hợp lệ (hỗ trợ ES256 / P-256).');
 
     const credId = String(body.id);
+    const existingCred = await db.prepare('SELECT ma FROM ext_dev_passkey WHERE cred_id = ?').bind(credId).first();
+    if (existingCred && String(existingCred.ma || '').toUpperCase() !== String(ma || '').toUpperCase()) {
+      return bad('Khóa sinh trắc học này đã được đăng ký cho tài khoản khác.', 409);
+    }
     const label = cleanStr(body.label || shortUA(ua), 60);
     await db.prepare(
-      "INSERT INTO ext_dev_passkey (cred_id, ma, may, alg, pub_spki, sign_count, nhan, tao_at, last_at, trang_thai) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, 'active') ON CONFLICT(cred_id) DO UPDATE SET ma = excluded.ma, may = excluded.may, alg = excluded.alg, pub_spki = excluded.pub_spki, nhan = excluded.nhan, trang_thai = 'active'"
+      "INSERT INTO ext_dev_passkey (cred_id, ma, may, alg, pub_spki, sign_count, nhan, tao_at, last_at, trang_thai) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, 'active') ON CONFLICT(cred_id) DO UPDATE SET may = excluded.may, alg = excluded.alg, pub_spki = excluded.pub_spki, nhan = excluded.nhan, trang_thai = 'active' WHERE ma = excluded.ma"
     ).bind(credId, ma, req.may || '', alg, bytesToB64u(spkiBytes), label, now, now).run();
 
     return json({ ok: true, msg: 'Đã đăng ký FaceID / Vân tay thành công.' });

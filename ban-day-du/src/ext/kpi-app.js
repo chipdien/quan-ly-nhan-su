@@ -297,7 +297,7 @@ export const EXT_KPI_APP_JS = String.raw`;(function () {
     var canSelf = d.ky && d.ky.trang_thai === 'mo' && ph.trang_thai !== 'da_duyet' && ph.trang_thai !== 'da_chot';
     var hanTxt = '';
     if (d.ky && d.ky.han_tu_cham) {
-      var todayIso = new Date().toISOString().slice(0, 10);
+      var todayIso = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
       var isLate = canSelf && d.ky.han_tu_cham < todayIso;
       hanTxt = ' <span class="ext-km-badge ' + (isLate ? 'ext-km-b-warn' : 'ext-km-b-info') + '">Hạn tự chấm: ' + esc(fmtDateVn(d.ky.han_tu_cham)) + '</span>';
     }

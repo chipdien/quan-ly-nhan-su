@@ -294,6 +294,10 @@ export const EXT_TB_ADMIN_JS = String.raw`;(function () {
               state.links[j.id] = { url: lk.url, title: lk.title };
               state.url = '';
               state.title = '';
+              var uEl = document.getElementById('extTbLinkUrl');
+              var tEl = document.getElementById('extTbLinkTitle');
+              if (uEl) uEl.value = '';
+              if (tEl) tEl.value = '';
               return res;
             }, function () {
               return res;
@@ -317,7 +321,13 @@ export const EXT_TB_ADMIN_JS = String.raw`;(function () {
   }
 
   if (document.body && window.MutationObserver) {
-    new MutationObserver(tick).observe(document.body, { childList: true, subtree: true });
+    new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var t = muts[i].target;
+        if (t && t.closest && t.closest('#ext-tb-compose-box, #ext-tb-preview-link')) return;
+      }
+      tick();
+    }).observe(document.body, { childList: true, subtree: true });
   }
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', tick);

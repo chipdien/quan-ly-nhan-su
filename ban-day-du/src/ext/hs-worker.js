@@ -16,6 +16,7 @@ import { EXT_TB_ADMIN_JS } from './tb-admin.js';
 import { EXT_LC_LOCK_ADMIN_JS } from './lc-lock-admin.js';
 import { EXT_MEET_ADMIN_JS } from './meet-admin.js';
 import { EXT_VIEW_AS_ADMIN_JS } from './view-as-admin.js';
+import { EXT_KL_TPL_ADMIN_JS } from './kl-tpl-admin.js';
 import { handleR2Routes, handleR2StatusNoBinding, protectNoR2KhoSync, hasR2, b64ToBytes, bytesToB64 } from './r2-storage.js';
 import { kpiEnsureSchema, kpiFetch } from './kpi-worker.js';
 import { kpiPublicPageFetch } from './kpi-form-worker.js';
@@ -25,10 +26,13 @@ import { tbEnsureSchema, tbFetch } from './tb-worker.js';
 import { lcLockEnsureSchema, lcLockFetch } from './lc-lock-worker.js';
 import { meetEnsureSchema, meetFetch } from './meet-worker.js';
 import { viewAsFetch, viewAsSession } from './view-as-worker.js';
+import { klTplFetch } from './kl-tpl-worker.js';
 import { extPatchHrmHtml, extPatchAppHtml } from './cc-strict-shift.js';
+import { EXT_REV } from './ext-common.js';
+import { kpiBackfillFormFiles } from './kpi-form-worker.js';
 
 export const extViewAsSession = viewAsSession;
-export const EXT_REV = 75;
+export { EXT_REV };
 export function extFormatVer(baseVer) {
   return `${baseVer || '1.0.0'}.r${EXT_REV}`;
 }
@@ -254,6 +258,13 @@ export async function extEnsureSchema(db) {
       await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '17') ON CONFLICT(k) DO UPDATE SET v = '17'").run();
     } catch { }
   }
+  if (sv < 18) {
+    await kpiEnsureSchema(db);
+    await kpiBackfillFormFiles(db);
+    try {
+      await db.prepare("INSERT INTO cfg (k, v) VALUES ('ext_schema_v', '18') ON CONFLICT(k) DO UPDATE SET v = '18'").run();
+    } catch { }
+  }
 }
 
 export function extInjectBodyEnd(html, tag) {
@@ -385,12 +396,6 @@ async function findEmployeeUnit(db, ma, uidHint, helpers) {
       return { k, uid: k.slice(5), L0, idx, e: L0.u.data.NV[idx] };
     }
   }
-  const kpiRes = await kpiFetch(req, env, url, helpers);
-  if (kpiRes) return kpiRes;
-
-  const tramRes = await tramPinFetch(req, env, url, helpers);
-  if (tramRes) return tramRes;
-
   return null;
 }
 
@@ -583,6 +588,8 @@ const DOC_OPT = { 'CV': 1 };
 const GT_FIX = { 'Mã NV': 1, 'Họ và tên': 1, 'Ghi chú hồ sơ': 1 };
 const EXT_DOC_MAX_FILE = 5 * 1024 * 1024;
 const EXT_DOC_MAX_TOTAL = 15 * 1024 * 1024;
+const EXT_DOC_MAX_FILE_NO_R2 = 1300 * 1024;
+const EXT_DOC_MAX_TOTAL_NO_R2 = 4 * 1024 * 1024;
 const EXT_DOC_MAX_COUNT = 6;
 const EXT_DOC_MIMES = new Set([
   'image/jpeg',
@@ -690,11 +697,12 @@ function canApproveHs(QS) {
 
 export async function extFetch(req, env, url, helpers) {
   const p = url.pathname;
+  const bundleCache = url.searchParams.get('v') ? 'public, max-age=31536000, immutable' : 'no-cache';
   if (p === '/ext/app.js') {
-    return new Response(EXT_APP_JS + '\n' + EXT_KPI_APP_JS + '\n' + EXT_KPI_FORM_APP_JS + '\n' + EXT_KPI_MGR_APP_JS + '\n' + EXT_DEV_APP_JS + '\n' + EXT_TB_APP_JS + '\n' + EXT_MEET_APP_JS + '\n' + EXT_VIEW_AS_APP_JS + '\n' + EXT_LC_LOCK_APP_JS + '\n' + EXT_VER_APP_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
+    return new Response(EXT_APP_JS + '\n' + EXT_KPI_APP_JS + '\n' + EXT_KPI_FORM_APP_JS + '\n' + EXT_KPI_MGR_APP_JS + '\n' + EXT_DEV_APP_JS + '\n' + EXT_TB_APP_JS + '\n' + EXT_MEET_APP_JS + '\n' + EXT_VIEW_AS_APP_JS + '\n' + EXT_LC_LOCK_APP_JS + '\n' + EXT_VER_APP_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': bundleCache } });
   }
   if (p === '/ext/admin.js') {
-    return new Response(EXT_ADMIN_JS + '\n' + EXT_KPI_ADMIN_JS + '\n' + EXT_KPI_FORM_ADMIN_JS + '\n' + EXT_DEV_ADMIN_JS + '\n' + EXT_TB_ADMIN_JS + '\n' + EXT_LC_LOCK_ADMIN_JS + '\n' + EXT_MEET_ADMIN_JS + '\n' + EXT_VIEW_AS_ADMIN_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' } });
+    return new Response(EXT_ADMIN_JS + '\n' + EXT_KPI_ADMIN_JS + '\n' + EXT_KPI_FORM_ADMIN_JS + '\n' + EXT_DEV_ADMIN_JS + '\n' + EXT_TB_ADMIN_JS + '\n' + EXT_LC_LOCK_ADMIN_JS + '\n' + EXT_MEET_ADMIN_JS + '\n' + EXT_VIEW_AS_ADMIN_JS + '\n' + EXT_KL_TPL_ADMIN_JS, { headers: { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': bundleCache } });
   }
   if (p === '/api/ext/app-ver' && req.method === 'GET') {
     const ver = helpers.ver ? extFormatVer(helpers.ver) : extFormatVer('1.0.15');
@@ -713,6 +721,8 @@ export async function extFetch(req, env, url, helpers) {
   if (tbRes) return tbRes;
   const meetRes = await meetFetch(req, env, url, helpers);
   if (meetRes) return meetRes;
+  const klTplRes = await klTplFetch(req, env, url, helpers);
+  if (klTplRes) return klTplRes;
   const lcLockRes = await lcLockFetch(req, env, url, helpers);
   if (lcLockRes) return lcLockRes;
   const r2Res = await handleR2Routes(req, env, url, helpers);
@@ -886,14 +896,25 @@ export async function extFetch(req, env, url, helpers) {
     if (!rawFiles.length) return bad('Vui lòng chọn ít nhất 1 file hoặc ảnh để tải lên.', 400);
     if (rawFiles.length > EXT_DOC_MAX_COUNT) return bad(`Mỗi lần nộp tối đa ${EXT_DOC_MAX_COUNT} file.`, 400);
 
+    const useR2 = hasR2(env);
+    const maxFile = useR2 ? EXT_DOC_MAX_FILE : EXT_DOC_MAX_FILE_NO_R2;
+    const maxTotal = useR2 ? EXT_DOC_MAX_TOTAL : EXT_DOC_MAX_TOTAL_NO_R2;
     let totalSize = 0;
     const parsedFiles = [];
     const rolesRaw = fd.getAll('roles').map(x => cleanStr(x, 40));
     for (let i = 0; i < rawFiles.length; i++) {
       const f = rawFiles[i];
-      if (f.size > EXT_DOC_MAX_FILE) return bad(`File "${cleanStr(f.name, 60)}" vượt quá giới hạn 5 MB.`, 413);
+      if (f.size > maxFile) {
+        return bad(useR2
+          ? `File "${cleanStr(f.name, 60)}" vượt quá giới hạn 5 MB.`
+          : `File "${cleanStr(f.name, 60)}" vượt quá giới hạn 1,3 MB (máy chủ chưa gắn kho lưu trữ R2).`, 413);
+      }
       totalSize += f.size;
-      if (totalSize > EXT_DOC_MAX_TOTAL) return bad('Tổng dung lượng các file vượt quá 15 MB.', 413);
+      if (totalSize > maxTotal) {
+        return bad(useR2
+          ? 'Tổng dung lượng các file vượt quá 15 MB.'
+          : 'Tổng dung lượng các file vượt quá 4 MB (máy chủ chưa gắn kho lưu trữ R2).', 413);
+      }
       const mime = inferDocMime(f);
       if (!mime) return bad(`Định dạng file "${cleanStr(f.name, 60)}" không hỗ trợ. Chỉ nhận ảnh (JPG, PNG, WebP), PDF hoặc Word (.doc, .docx).`, 400);
       const buf = new Uint8Array(await f.arrayBuffer());
@@ -932,7 +953,6 @@ export async function extFetch(req, env, url, helpers) {
     const ten = found.e['Họ và tên'] || s.nv.ten || ma;
     const pb = found.e['Phòng ban'] || s.nv.pb || '';
     const cty = (found.L0.u.info && found.L0.u.info.ten) || found.L0.u.name || '';
-    const useR2 = hasR2(env);
 
     const docMetaList = [];
     const docStmts = [];
@@ -991,8 +1011,17 @@ export async function extFetch(req, env, url, helpers) {
       if (U) {
         const QS = await helpers.qtScope(db, U);
         if (canViewHs(QS)) {
-          const yc = await db.prepare('SELECT uid FROM ext_hs_yc WHERE id = ?').bind(doc.yc_id).first();
-          if (yc && QS.unitOk(yc.uid)) allowed = true;
+          const yc = await db.prepare('SELECT uid, ma FROM ext_hs_yc WHERE id = ?').bind(doc.yc_id).first();
+          if (yc && QS.unitOk(yc.uid)) {
+            if (!QS.pb || !QS.pb.length || QS.sys) {
+              allowed = true;
+            } else {
+              const L0 = await helpers.xcLoad(db, 'unit:' + yc.uid);
+              const okMap = (!L0.loi && L0.u) ? helpers.xcPbSet(L0.u, QS.pb) : {};
+              const maUp = String(yc.ma || '').toUpperCase();
+              if (Object.keys(okMap).some(m => m.toUpperCase() === maUp)) allowed = true;
+            }
+          }
         }
       }
     }
@@ -1052,22 +1081,49 @@ export async function extFetch(req, env, url, helpers) {
 
     const canApprove = canApproveHs(QS);
 
+    const pbRestricted = !QS.sys && Array.isArray(QS.pb) && QS.pb.length > 0;
+    const dvRestricted = !QS.sys && QS.dv !== 'all';
     let pbAllowMap = null;
-    if (!QS.sys && QS.pb && QS.pb.length) {
-      pbAllowMap = {};
+    let allowedUids = null;
+    if (pbRestricted || dvRestricted) {
       const units = (await db.prepare("SELECT k FROM qt_kv WHERE k LIKE 'unit:%'").all()).results;
+      allowedUids = [];
+      if (pbRestricted) pbAllowMap = {};
       for (const r of units) {
         const uid = r.k.slice(5);
         if (!QS.unitOk(uid)) continue;
-        const L0 = await helpers.xcLoad(db, r.k);
-        if (!L0.loi && L0.u) {
-          const okMap = helpers.xcPbSet(L0.u, QS.pb);
-          const set = {};
-          Object.keys(okMap).forEach(m => { set[m.toUpperCase()] = 1; });
-          pbAllowMap[uid] = set;
+        allowedUids.push(uid);
+        if (pbRestricted) {
+          const L0 = await helpers.xcLoad(db, r.k);
+          if (!L0.loi && L0.u) {
+            const okMap = helpers.xcPbSet(L0.u, QS.pb);
+            const set = {};
+            Object.keys(okMap).forEach(m => { set[m.toUpperCase()] = 1; });
+            pbAllowMap[uid] = set;
+          }
         }
       }
     }
+    const sqlLit = v => "'" + String(v == null ? '' : v).replace(/'/g, "''") + "'";
+    const sqlIn = arr => arr.map(sqlLit).join(',');
+    const scopeSql = alias => {
+      if (QS.sys) return '';
+      const uidCol = alias + '.uid';
+      const maCol = alias + '.ma';
+      if (pbAllowMap) {
+        const parts = [];
+        for (const uid of Object.keys(pbAllowMap)) {
+          const mas = Object.keys(pbAllowMap[uid] || {});
+          if (!mas.length) continue;
+          parts.push(`(${uidCol} = ${sqlLit(uid)} AND UPPER(${maCol}) IN (${sqlIn(mas)}))`);
+        }
+        return parts.length ? ' AND (' + parts.join(' OR ') + ')' : ' AND 0';
+      }
+      if (allowedUids) {
+        return allowedUids.length ? ` AND ${uidCol} IN (${sqlIn(allowedUids)})` : ' AND 0';
+      }
+      return '';
+    };
     const rowInScope = r => QS.unitOk(r.uid) && (!pbAllowMap || (pbAllowMap[r.uid] && pbAllowMap[r.uid][String(r.ma || '').toUpperCase()]));
 
     if (p === '/api/ext/hs-kho-status' && req.method === 'GET') {
@@ -1087,19 +1143,27 @@ export async function extFetch(req, env, url, helpers) {
 
     if (p === '/api/ext/hs-ds' && req.method === 'GET') {
       const summary = url.searchParams.get('summary') === '1';
-      const pendingAll = (await db.prepare("SELECT * FROM ext_hs_yc WHERE trang_thai = 'Chờ duyệt' ORDER BY tao DESC LIMIT 200").all()).results.filter(rowInScope);
+      const pendingSql = "SELECT y.* FROM ext_hs_yc y WHERE y.trang_thai = 'Chờ duyệt'" + scopeSql('y') + ' ORDER BY y.tao DESC LIMIT 200';
+      const pendingAll = (await db.prepare(pendingSql).all()).results;
       if (summary) {
         return json({ ok: true, ver, pending_count: pendingAll.length, can_duyet: canApprove });
       }
 
       const q = cleanStr(url.searchParams.get('q') || '', 60).toLowerCase();
       const act = cleanStr(url.searchParams.get('act') || '', 20);
-      const histAll = (await db.prepare('SELECT * FROM ext_hs_log ORDER BY at DESC LIMIT 300').all()).results.filter(r => {
-        if (!rowInScope(r)) return false;
-        if (act && r.hanh_dong !== act) return false;
-        if (q && !(String(r.ma || '').toLowerCase().includes(q) || String(r.ten || '').toLowerCase().includes(q))) return false;
-        return true;
-      }).slice(0, 120);
+      let histSql = 'SELECT l.* FROM ext_hs_log l WHERE 1=1' + scopeSql('l');
+      const histParams = [];
+      if (act) {
+        histSql += ' AND l.hanh_dong = ?';
+        histParams.push(act);
+      }
+      if (q) {
+        histSql += ' AND (LOWER(l.ma) LIKE ? OR LOWER(l.ten) LIKE ?)';
+        histParams.push('%' + q + '%', '%' + q + '%');
+      }
+      histSql += ' ORDER BY l.at DESC LIMIT 120';
+      const histStmt = histParams.length ? db.prepare(histSql).bind(...histParams) : db.prepare(histSql);
+      const histAll = (await histStmt.all()).results;
 
       return json({
         ok: true,
@@ -1149,8 +1213,10 @@ export async function extFetch(req, env, url, helpers) {
 
       const yc = await db.prepare('SELECT * FROM ext_hs_yc WHERE id = ?').bind(id).first();
       if (!yc) return bad('Không tìm thấy yêu cầu.', 404);
-      if (!QS.unitOk(yc.uid)) return bad('Tài khoản không được giao công ty này.', 403);
+      if (!rowInScope(yc)) return bad('Tài khoản không được giao công ty hoặc phòng ban này.', 403);
       if (yc.trang_thai !== 'Chờ duyệt') return bad('Yêu cầu này đã được xử lý trước đó.', 409);
+      const claim = await db.prepare("UPDATE ext_hs_yc SET cap_nhat = ? WHERE id = ? AND trang_thai = 'Chờ duyệt' AND cap_nhat = ?").bind(now, id, yc.cap_nhat).run();
+      if (!claim.meta || claim.meta.changes === 0) return bad('Yêu cầu này đang được xử lý hoặc đã duyệt trước đó.', 409);
 
       const rawChanges = parseJson(yc.thay_doi, {});
       const loai = yc.loai || (rawChanges._meta && rawChanges._meta.loai) || 'ho_so';
@@ -1442,18 +1508,17 @@ export async function extFetch(req, env, url, helpers) {
 
       const yc = await db.prepare('SELECT * FROM ext_hs_yc WHERE id = ?').bind(id).first();
       if (!yc) return bad('Không tìm thấy yêu cầu.', 404);
-      if (!QS.unitOk(yc.uid)) return bad('Tài khoản không được giao công ty này.', 403);
+      if (!rowInScope(yc)) return bad('Tài khoản không được giao công ty hoặc phòng ban này.', 403);
       if (yc.trang_thai !== 'Chờ duyệt') return bad('Yêu cầu này đã được xử lý trước đó.', 409);
 
       const loai = yc.loai || 'ho_so';
       const masked = maskChanges(parseJson(yc.thay_doi, {}));
       const logNote = lyDo ? `Từ chối: ${lyDo}` : 'Từ chối yêu cầu';
-      await db.batch([
-        db.prepare("UPDATE ext_hs_yc SET trang_thai = 'Từ chối', ly_do_tc = ?, duyet_ma = ?, duyet_ten = ?, duyet_at = ?, cap_nhat = ? WHERE id = ? AND trang_thai = 'Chờ duyệt'")
-          .bind(lyDo, U.ma || 'quantri', U.ten || 'Quản trị', now, now, id),
-        db.prepare('INSERT INTO ext_hs_log (yc_id, ma, ten, uid, pb, loai, hanh_dong, thay_doi, ghi_chu, nguoi_ma, nguoi_ten, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-          .bind(id, yc.ma, yc.ten, yc.uid, yc.pb, loai, 'tu_choi', JSON.stringify(masked), logNote, U.ma || 'quantri', U.ten || 'Quản trị', now)
-      ]);
+      const tcRes = await db.prepare("UPDATE ext_hs_yc SET trang_thai = 'Từ chối', ly_do_tc = ?, duyet_ma = ?, duyet_ten = ?, duyet_at = ?, cap_nhat = ? WHERE id = ? AND trang_thai = 'Chờ duyệt'")
+        .bind(lyDo, U.ma || 'quantri', U.ten || 'Quản trị', now, now, id).run();
+      if (!tcRes.meta || tcRes.meta.changes === 0) return bad('Yêu cầu này đã được xử lý trước đó.', 409);
+      await db.prepare('INSERT INTO ext_hs_log (yc_id, ma, ten, uid, pb, loai, hanh_dong, thay_doi, ghi_chu, nguoi_ma, nguoi_ten, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(id, yc.ma, yc.ten, yc.uid, yc.pb, loai, 'tu_choi', JSON.stringify(masked), logNote, U.ma || 'quantri', U.ten || 'Quản trị', now).run();
       if (loai === 'giay_to') await cleanupPendingDocs(db, env, id);
       await helpers.qtLog(db, U, loai === 'giay_to' ? 'từ chối nộp giấy tờ' : loai === 'hoc_van' ? 'từ chối cập nhật học vấn' : 'từ chối cập nhật hồ sơ', `${yc.ma} (${id})`, lyDo || 'không ghi lý do');
       return json({ ok: true, ver });

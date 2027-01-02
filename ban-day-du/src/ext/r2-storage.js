@@ -486,8 +486,9 @@ export async function handleR2Routes(req, env, url, helpers) {
       const obj = await r2.get(key);
       if (!obj) return helpers.bad('Không tìm thấy bản sao lưu trên R2.', 404);
       const fname = key.slice('backups/'.length);
+      const ct = fname.endsWith('.gz') ? 'application/gzip' : 'application/json; charset=utf-8';
       return new Response(obj.body, {
-        headers: r2StreamHeaders('application/json; charset=utf-8', {
+        headers: r2StreamHeaders(ct, {
           'content-disposition': `attachment; filename="${fname}"`,
           'cache-control': 'no-store'
         })
@@ -656,7 +657,7 @@ export async function backupD1ToR2(db, r2, actor) {
   const vn = new Date(nowMs + 7 * 3600e3);
   const pad = n => String(n).padStart(2, '0');
   const stamp = `${vn.getUTCFullYear()}${pad(vn.getUTCMonth() + 1)}${pad(vn.getUTCDate())}_${pad(vn.getUTCHours())}${pad(vn.getUTCMinutes())}${pad(vn.getUTCSeconds())}`;
-  const key = `backups/d1_backup_${stamp}.json`;
+  const key = `backups/d1_backup_${stamp}.json.gz`;
 
   const header =
     '{"format":"vn-ns-d1-backup-v1"' +
@@ -666,22 +667,27 @@ export async function backupD1ToR2(db, r2, actor) {
     ',"total_rows":' + JSON.stringify(totalRows) +
     ',"schema":' + JSON.stringify(schema) +
     ',"data":{';
-  const blob = new Blob([enc.encode(header), ...dataParts, enc.encode('}}')], {
+  const rawBlob = new Blob([enc.encode(header), ...dataParts, enc.encode('}}')], {
     type: 'application/json; charset=utf-8'
   });
+  const gzBytes = new Uint8Array(
+    await new Response(rawBlob.stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()
+  );
 
-  await r2.put(key, blob, {
-    httpMetadata: { contentType: 'application/json; charset=utf-8' },
+  await r2.put(key, gzBytes, {
+    httpMetadata: { contentType: 'application/gzip' },
     customMetadata: {
       actor: String(actor || ''),
       table_count: String(tableCount),
-      total_rows: String(totalRows)
+      total_rows: String(totalRows),
+      raw_size: String(rawBlob.size)
     }
   });
 
   return {
     key,
-    size: blob.size,
+    size: gzBytes.byteLength,
+    raw_size: rawBlob.size,
     table_count: tableCount,
     total_rows: totalRows,
     created_at: nowMs
@@ -690,8 +696,14 @@ export async function backupD1ToR2(db, r2, actor) {
 
 async function listR2Backups(r2) {
   if (!r2 || typeof r2.list !== 'function') return [];
-  const res = await r2.list({ prefix: 'backups/', limit: 50 });
-  const objs = (res && res.objects) || [];
+  const objs = [];
+  let cursor;
+  let guard = 0;
+  do {
+    const res = await r2.list({ prefix: 'backups/', limit: 1000, cursor });
+    if (res && Array.isArray(res.objects)) objs.push(...res.objects);
+    cursor = res && res.truncated ? res.cursor : undefined;
+  } while (cursor && ++guard < 20);
   return objs
     .slice()
     .sort((a, b) => new Date(b.uploaded || 0).getTime() - new Date(a.uploaded || 0).getTime())

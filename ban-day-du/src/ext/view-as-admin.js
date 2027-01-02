@@ -94,19 +94,31 @@ export const EXT_VIEW_AS_ADMIN_JS = String.raw`;(function () {
     }
   }
 
-  function checkPermission() {
+  function checkCan() {
+    api('/api/ext/view-as/can').then(function (j) {
+      state.allowed = !!(j && j.ok && j.allowed);
+      ensureMenuLink();
+    }).catch(function () {
+      state.allowed = false;
+      ensureMenuLink();
+    });
+  }
+
+  function loadEmployees() {
     api('/api/ext/view-as/employees').then(function (j) {
       if (j && j.ok) {
         state.allowed = true;
         state.employees = j.employees || [];
         state.loaded = true;
+        renderModalBody();
       } else {
-        state.allowed = false;
+        state.err = (j && j.loi) || 'Không tải được danh sách nhân viên.';
+        renderModalBody();
       }
       ensureMenuLink();
     }).catch(function () {
-      state.allowed = false;
-      ensureMenuLink();
+      state.err = 'Lỗi kết nối máy chủ.';
+      renderModalBody();
     });
   }
 
@@ -253,11 +265,11 @@ export const EXT_VIEW_AS_ADMIN_JS = String.raw`;(function () {
       renderList();
     };
     renderModalBody();
-    if (!state.loaded) checkPermission();
+    if (!state.loaded) loadEmployees();
   }
 
   function init() {
-    checkPermission();
+    checkCan();
     var navEl = document.getElementById('nav');
     if (navEl && window.MutationObserver) {
       new MutationObserver(function () {

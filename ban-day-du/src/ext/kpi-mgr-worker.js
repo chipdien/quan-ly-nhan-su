@@ -178,7 +178,7 @@ export async function kpiMgrFetch(req, env, url, helpers) {
       const empAdjs = adjRows.filter(x => cleanStr(x.ma_nv, 40).toUpperCase() === ma);
 
       const enrichedItems = items.map(it => {
-        const itemSubs = empSubs.filter(x => x.kho_id === it.kho_id && (!x.tuan || x.tuan === tuan || true)).map(x => ({
+        const itemSubs = empSubs.filter(x => x.kho_id === it.kho_id && (!x.tuan || x.tuan === tuan)).map(x => ({
           id: x.id,
           tuan: x.tuan,
           data: parseJsonSafe(x.data_json, {}),
@@ -301,7 +301,7 @@ export async function kpiMgrFetch(req, env, url, helpers) {
          WHERE id = ?`
       ).bind(
         JSON.stringify(calc.items), calc.tong_diem, finalScore, grade.hang, bonus, tienThuong,
-        nxQl || ph.nhan_xet_ql || '', now, ph.id
+        body.nhan_xet_ql !== undefined ? nxQl : (ph.nhan_xet_ql || ''), now, ph.id
       ).run();
     }
 

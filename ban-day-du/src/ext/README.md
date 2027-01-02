@@ -10,7 +10,7 @@ Thư mục này chứa toàn bộ tính năng phát triển riêng trên fork c�
   - `hs-admin.js`: Hộp thoại duyệt hồ sơ & hiển thị phiên bản fork trên `/quan-tri`.
 - **Điểm móc tối thiểu tại `ban-day-du/src/worker.js`:** chỉ gồm `extFetch`, `extEnsureSchema`, `extInjectBodyEnd`, và `extFormatVer`.
 - **Không chỉnh sửa tệp gốc:** Giữ nguyên `ban-day-du/src/app.html`, `ban-day-du/src/phan-mem.html`, `ban-day-du/package.json` và `const VER` trong `worker.js`.
-- **Bộ đếm phiên bản fork:** Tăng `EXT_REV` trong `hs-worker.js` mỗi đợt phát triển mới của fork. Hàm `extFormatVer(VER)` tự ghép thành `<VER>.r<EXT_REV>` (ví dụ `1.0.13.r1`). Khi kéo bản gốc mới (ví dụ `1.0.14`), hệ thống tự thành `1.0.14.r1` mà không gây conflict.
+- **Bộ đếm phiên bản fork:** Tăng `EXT_REV` trong `ext-common.js` (được `hs-worker.js` và `meet-worker.js` dùng chung) mỗi đợt phát triển mới của fork. Hàm `extFormatVer(VER)` tự ghép thành `<VER>.r<EXT_REV>` (ví dụ `1.0.13.r1`). Khi kéo bản gốc mới (ví dụ `1.0.14`), hệ thống tự thành `1.0.14.r1` mà không gây conflict.
 
 ## 2. Quy tắc kỹ thuật bắt buộc (tránh lỗi đã từng gặp)
 
@@ -27,7 +27,7 @@ Thư mục này chứa toàn bộ tính năng phát triển riêng trên fork c�
 ## 3. Cơ sở dữ liệu D1 & Cấu trúc dữ liệu Core
 
 - **Schema & Migration tự động (`extEnsureSchema`):**
-  - Bảng mở rộng: `ext_hs_yc`, `ext_hs_log`, theo dõi phiên bản bằng khóa `cfg.k = 'ext_schema_v'` (hiện tại là `2`).
+  - Bảng mở rộng: `ext_hs_yc`, `ext_hs_log`, theo dõi phiên bản bằng khóa `cfg.k = 'ext_schema_v'` (hiện tại là `18`).
   - Mọi nâng cấp bảng về sau phải tăng `ext_schema_v` và dùng câu lệnh idempotent (`CREATE TABLE IF NOT EXISTS`, `ALTER TABLE ...` có bỏ qua lỗi `duplicate column`) để chạy an toàn khi deploy lên production.
 - **Định dạng ghi dữ liệu nhân sự (`unit:<uid>`):**
   - Phần mềm quản trị lưu dữ liệu ghi đè trong `u.ovr.NV[ma] = { row, at }` và `u.ovr.QT[qtKey] = { row, at }` (bọc trong `{ row, at }`), đồng bộ `u.data.NV` / `u.data.QT`, ghi `u.chlog`, `qt_log` và lưu qua `qt_kv`/`qt_part`.

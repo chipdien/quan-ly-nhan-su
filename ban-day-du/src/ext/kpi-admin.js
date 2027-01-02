@@ -1780,7 +1780,7 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
       if (el) {
         var r = Math.round(s * 100) / 100;
         el.textContent = r + '%';
-        el.style.color = Math.round(r * 100) === 10000 ? '#166534' : '#b91c1c';
+        el.style.color = (isPointQt || Math.round(r * 100) === 10000) ? '#166534' : '#b91c1c';
       }
     }
     bd.querySelectorAll('.tpl-k-w').forEach(function (inp) { inp.oninput = refreshTplSumW; });
@@ -1888,54 +1888,6 @@ export const EXT_KPI_ADMIN_JS = String.raw`;(function () {
         }).then(function (r) {
           if (!r || !r.ok) { st.err = (r && r.error) || 'Không xóa được'; st.msg = ''; drawKpiWorkspace(); return; }
           st.err = ''; st.msg = 'Đã xóa Template KPI.';
-          loadTabData().then(drawKpiWorkspace);
-        });
-      };
-    });
-  }
-
-  // ---------- TAB 4: PHAN QUYEN KPI (SYS ONLY) ----------
-  function renderPermTab(bd) {
-    var defs = (st.ctx && st.ctx.perm_defs) || [];
-    var pq = (st.ctx && st.ctx.pq) || { roles: [], users: [] };
-    var savedMap = {};
-    (st.perms || []).forEach(function (p) {
-      savedMap[p.doi_tuong_loai + ':' + p.doi_tuong_id] = p.quyen || {};
-    });
-
-    function buildRows(loai, list, getId, getLabel) {
-      return list.map(function (it) {
-        var id = getId(it);
-        var q = savedMap[loai + ':' + id] || {};
-        var cells = defs.map(function (d) {
-          return '<td style="text-align:center"><input type="checkbox" class="kp-chk" data-loai="' + loai + '" data-id="' + esc(id) + '" data-key="' + esc(d.key) + '"' + (q[d.key] ? ' checked' : '') + '></td>';
-        }).join('');
-        return '<tr><td><b>' + esc(getLabel(it)) + '</b></td>' + cells + '<td><button type="button" class="btn btn-soft kp-save-row" data-loai="' + loai + '" data-id="' + esc(id) + '">Lưu</button></td></tr>';
-      }).join('');
-    }
-
-    var ths = defs.map(function (d) { return '<th style="text-align:center">' + esc(d.label) + '</th>'; }).join('');
-    var roleRows = buildRows('role', (pq.roles || []).filter(function (r) { return !r.sys; }), function (r) { return r.id; }, function (r) { return 'Vai trò: ' + r.ten; });
-    var userRows = buildRows('user', pq.users || [], function (u) { return u.id; }, function (u) { return 'Tài khoản: ' + u.user + (u.nv ? ' (' + u.nv + ')' : ''); });
-
-    bd.innerHTML =
-      '<p style="font-size:13px;color:var(--muted);margin-top:0">Quản trị viên hệ thống (sys) mặc định có toàn quyền. Quyền theo Tài khoản sẽ ghi đè quyền theo Vai trò; dữ liệu vẫn tự động giới hạn theo Đơn vị/Phòng ban của tài khoản.</p>' +
-      '<table class="ext-tbl"><thead><tr><th>Đối tượng</th>' + ths + '<th></th></tr></thead><tbody>' + roleRows + userRows + '</tbody></table>';
-
-    bd.querySelectorAll('.kp-save-row').forEach(function (btn) {
-      btn.onclick = function () {
-        var loai = btn.getAttribute('data-loai');
-        var id = btn.getAttribute('data-id');
-        var quyen = {};
-        bd.querySelectorAll('.kp-chk[data-loai="' + loai + '"][data-id="' + id + '"]').forEach(function (c) {
-          quyen[c.getAttribute('data-key')] = !!c.checked;
-        });
-        api('/api/ext/kpi/perms', {
-          method: 'POST',
-          body: { uid: st.uid, doi_tuong_loai: loai, doi_tuong_id: id, quyen: quyen }
-        }).then(function (r) {
-          if (!r || !r.ok) { st.err = (r && r.error) || 'Lưu phân quyền thất bại'; st.msg = ''; }
-          else { st.err = ''; st.msg = 'Đã lưu phân quyền KPI cho ' + loai + ':' + id; }
           loadTabData().then(drawKpiWorkspace);
         });
       };

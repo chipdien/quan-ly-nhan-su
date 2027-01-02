@@ -157,7 +157,7 @@ export const EXT_MEET_ADMIN_JS = String.raw`
         state.meetings = res.meetings || [];
         state.stats = res.stats || state.stats;
       } else {
-        state.err = (res && res.error) || 'Không tải được danh sách cuộc họp.';
+        state.err = (res && (res.loi || res.error)) || 'Không tải được danh sách cuộc họp.';
       }
       renderPage();
     });
@@ -271,7 +271,7 @@ export const EXT_MEET_ADMIN_JS = String.raw`
         '</div>' +
       '</div>';
 
-    document.getElementById('adm-meet-q').oninput = function(){ state.q = this.value; renderPage(); };
+    document.getElementById('adm-meet-q').oninput = function(){ var pos = this.selectionStart; state.q = this.value; renderPage(); var el = document.getElementById('adm-meet-q'); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} } };
     document.getElementById('adm-meet-flt').onchange = function(){ state.filter = this.value; renderPage(); };
 
     bindRowActions();
