@@ -130,23 +130,58 @@ export const EXT_DEV_ADMIN_JS = String.raw`;(function () {
         if (!q) return true;
         return ((x.ma || '') + ' ' + (x.ten || '') + ' ' + (x.may || '') + ' ' + (x.nhan || '')).toLowerCase().indexOf(q) >= 0;
       });
-      h += '<table class="ext-tbl"><thead><tr><th>Nhân viên</th><th>Thiết bị / Mã máy</th><th>Trạng thái</th><th>Cập nhật</th><th>Thao tác</th></tr></thead><tbody>' +
-        (devList.map(function (x) {
-          var st = x.trang_thai === 'active' ? ['ext-p-duyet', 'Tin cậy'] : (x.trang_thai === 'pending' ? ['ext-p-cho', 'Chờ duyệt'] : ['ext-p-tuchoi', 'Thu hồi']);
-          var acts = '';
-          if (can) {
-            if (x.trang_thai !== 'active') acts += '<button type="button" class="btn btn-sm btn-primary dev-act" data-act="approve" data-id="' + esc(x.id) + '">Duyệt</button> ';
-            if (x.trang_thai === 'active') acts += '<button type="button" class="btn btn-sm dev-act" data-act="revoke" data-id="' + esc(x.id) + '">Thu hồi</button> ';
-            acts += '<button type="button" class="btn btn-sm dev-act" data-act="delete" data-id="' + esc(x.id) + '">Xóa</button>';
-          }
-          return '<tr>' +
-            '<td><b>' + esc(x.ma) + '</b>' + (x.ten ? '<br><span class="ext-req-meta">' + esc(x.ten) + '</span>' : '') + '</td>' +
-            '<td><b>' + esc(x.nhan || 'Thiết bị') + '</b><br><span class="ext-req-meta">Mã: <code>' + esc(x.may) + '</code>' + (x.ghi_chu ? ' · ' + esc(x.ghi_chu) : '') + '</span></td>' +
-            '<td><span class="ext-pill ' + st[0] + '">' + st[1] + '</span></td>' +
-            '<td style="white-space:nowrap">' + fmtTs(x.last_at || x.tao_at) + '</td>' +
-            '<td style="white-space:nowrap">' + acts + '</td>' +
+      var groupsMap = {};
+      var groups = [];
+      devList.forEach(function (x) {
+        var key = x.ma || '';
+        if (!groupsMap[key]) {
+          groupsMap[key] = { ma: key, ten: x.ten || '', items: [], pending: 0, active: 0, revoked: 0 };
+          groups.push(groupsMap[key]);
+        }
+        var g = groupsMap[key];
+        if (!g.ten && x.ten) g.ten = x.ten;
+        g.items.push(x);
+        if (x.trang_thai === 'pending') g.pending++;
+        else if (x.trang_thai === 'active') g.active++;
+        else g.revoked++;
+      });
+      groups.sort(function (a, b) {
+        if ((b.pending > 0) !== (a.pending > 0)) return b.pending > 0 ? 1 : -1;
+        if ((b.active > 0) !== (a.active > 0)) return b.active > 0 ? 1 : -1;
+        return a.ma.localeCompare(b.ma);
+      });
+      h += '<table class="ext-tbl"><thead><tr><th>Thiết bị / Mã máy</th><th>Trạng thái</th><th>Cập nhật</th><th>Thao tác</th></tr></thead><tbody>' +
+        (groups.map(function (g) {
+          var badges = [];
+          if (g.active) badges.push('<span class="ext-pill ext-p-duyet">' + g.active + ' tin cậy</span>');
+          if (g.pending) badges.push('<span class="ext-pill ext-p-cho">' + g.pending + ' chờ duyệt</span>');
+          if (g.revoked) badges.push('<span class="ext-pill ext-p-tuchoi">' + g.revoked + ' thu hồi</span>');
+          var hdr = '<tr style="background:var(--paper,#f8fafc)">' +
+            '<td colspan="4" style="padding:9px 10px">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">' +
+                '<div><b>' + esc(g.ma) + '</b>' + (g.ten ? ' · <span>' + esc(g.ten) + '</span>' : '') + ' <span class="ext-req-meta">(' + g.items.length + ' thiết bị)</span></div>' +
+                '<div style="display:flex;gap:6px;flex-wrap:wrap">' + badges.join('') + '</div>' +
+              '</div>' +
+            '</td>' +
           '</tr>';
-        }).join('') || '<tr><td colspan="5" style="color:var(--muted)">Chưa có thiết bị nào được đăng ký.</td></tr>') +
+          var rows = g.items.map(function (x) {
+            var st = x.trang_thai === 'active' ? ['ext-p-duyet', 'Tin cậy'] : (x.trang_thai === 'pending' ? ['ext-p-cho', 'Chờ duyệt'] : ['ext-p-tuchoi', 'Thu hồi']);
+            var acts = '';
+            if (can) {
+              if (x.trang_thai !== 'active') acts += '<button type="button" class="btn btn-sm btn-primary dev-act" data-act="approve" data-id="' + esc(x.id) + '">Duyệt</button> ';
+              if (x.trang_thai === 'active') acts += '<button type="button" class="btn btn-sm dev-act" data-act="revoke" data-id="' + esc(x.id) + '">Thu hồi</button> ';
+              acts += '<button type="button" class="btn btn-sm dev-act" data-act="delete" data-id="' + esc(x.id) + '">Xóa</button>';
+            }
+            var duyetInfo = x.duyet_boi ? ' · Duyệt: ' + esc(x.duyet_boi === 'auto' ? 'Tự động' : (x.duyet_boi === 'wa' ? 'Sinh trắc học' : x.duyet_boi)) : '';
+            return '<tr>' +
+              '<td style="padding-left:20px"><b>' + esc(x.nhan || 'Thiết bị') + '</b><br><span class="ext-req-meta">Mã: <code>' + esc(x.may) + '</code>' + (x.ghi_chu ? ' · ' + esc(x.ghi_chu) : '') + duyetInfo + '</span></td>' +
+              '<td><span class="ext-pill ' + st[0] + '">' + st[1] + '</span></td>' +
+              '<td style="white-space:nowrap">' + fmtTs(x.last_at || x.tao_at) + '</td>' +
+              '<td style="white-space:nowrap">' + acts + '</td>' +
+            '</tr>';
+          }).join('');
+          return hdr + rows;
+        }).join('') || '<tr><td colspan="4" style="color:var(--muted)">Chưa có thiết bị nào được đăng ký.</td></tr>') +
         '</tbody></table>';
     } else {
       var pkList = (d.passkeys || []).filter(function (x) {
