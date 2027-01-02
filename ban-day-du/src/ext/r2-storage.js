@@ -552,24 +552,52 @@ export async function protectNoR2KhoSync(req, env, url, helpers) {
   return null;
 }
 
-export async function backupD1ToR2(db, r2, actor) {
-  const tblRows = (await db.prepare(
-    "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name"
-  ).all()).results || [];
+function isD1SizeError(err) {
+  const msg = String((err && err.message) || err || '');
+  return /exceeded.*maximum response size|50\s*mb|too large|response size limit/i.test(msg);
+}
 
-  const schema = {};
-  const data = {};
-  let totalRows = 0;
+async function exportTableRows(db, safeIdent, onBatch) {
+  let useRowId = true;
+  let lastRowId = null;
+  let offset = 0;
+  let batchSize = 200;
 
-  for (const t of tblRows) {
-    const name = String(t.name || '');
-    if (!name) continue;
-    schema[name] = t.sql || '';
-    const safeIdent = '"' + name.replace(/"/g, '""') + '"';
-    const rows = (await db.prepare(`SELECT * FROM ${safeIdent}`).all()).results || [];
-    data[name] = rows.map(row => {
+  while (true) {
+    let rows;
+    try {
+      if (useRowId) {
+        const sql = lastRowId === null
+          ? `SELECT rowid AS __bk_rowid__, * FROM ${safeIdent} ORDER BY rowid ASC LIMIT ?`
+          : `SELECT rowid AS __bk_rowid__, * FROM ${safeIdent} WHERE rowid > ? ORDER BY rowid ASC LIMIT ?`;
+        const stmt = lastRowId === null
+          ? db.prepare(sql).bind(batchSize)
+          : db.prepare(sql).bind(lastRowId, batchSize);
+        rows = (await stmt.all()).results || [];
+      } else {
+        rows = (await db.prepare(`SELECT * FROM ${safeIdent} LIMIT ? OFFSET ?`).bind(batchSize, offset).all()).results || [];
+      }
+    } catch (err) {
+      const msg = String((err && err.message) || err || '');
+      if (useRowId && /no such column:\s*rowid/i.test(msg)) {
+        useRowId = false;
+        offset = 0;
+        continue;
+      }
+      if (isD1SizeError(err) && batchSize > 1) {
+        batchSize = Math.max(1, Math.floor(batchSize / 2));
+        continue;
+      }
+      throw err;
+    }
+
+    if (!rows.length) break;
+
+    const formatted = [];
+    for (const row of rows) {
       const out = {};
       for (const k of Object.keys(row)) {
+        if (useRowId && k === '__bk_rowid__') continue;
         const v = row[k];
         if (v instanceof Uint8Array || v instanceof ArrayBuffer) {
           out[k] = { __b64__: bytesToB64(v) };
@@ -577,9 +605,51 @@ export async function backupD1ToR2(db, r2, actor) {
           out[k] = v;
         }
       }
-      return out;
+      formatted.push(out);
+    }
+    onBatch(formatted);
+
+    if (useRowId) {
+      lastRowId = rows[rows.length - 1].__bk_rowid__;
+    } else {
+      offset += rows.length;
+    }
+
+    if (rows.length < batchSize) break;
+  }
+}
+
+export async function backupD1ToR2(db, r2, actor) {
+  const tblRows = (await db.prepare(
+    "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name"
+  ).all()).results || [];
+
+  const enc = new TextEncoder();
+  const schema = {};
+  const dataParts = [];
+  let tableCount = 0;
+  let totalRows = 0;
+
+  for (const t of tblRows) {
+    const name = String(t.name || '');
+    if (!name) continue;
+    schema[name] = t.sql || '';
+    dataParts.push(enc.encode((tableCount > 0 ? ',' : '') + JSON.stringify(name) + ':[' ));
+    tableCount++;
+
+    const safeIdent = '"' + name.replace(/"/g, '""') + '"';
+    let firstRow = true;
+    await exportTableRows(db, safeIdent, (batch) => {
+      const chunk = [];
+      for (const out of batch) {
+        chunk.push((firstRow ? '' : ',') + JSON.stringify(out));
+        firstRow = false;
+        totalRows++;
+      }
+      if (chunk.length) dataParts.push(enc.encode(chunk.join('')));
     });
-    totalRows += rows.length;
+
+    dataParts.push(enc.encode(']'));
   }
 
   const nowMs = Date.now();
@@ -588,29 +658,31 @@ export async function backupD1ToR2(db, r2, actor) {
   const stamp = `${vn.getUTCFullYear()}${pad(vn.getUTCMonth() + 1)}${pad(vn.getUTCDate())}_${pad(vn.getUTCHours())}${pad(vn.getUTCMinutes())}${pad(vn.getUTCSeconds())}`;
   const key = `backups/d1_backup_${stamp}.json`;
 
-  const payload = JSON.stringify({
-    format: 'vn-ns-d1-backup-v1',
-    created_at: nowMs,
-    actor: String(actor || ''),
-    table_count: Object.keys(data).length,
-    total_rows: totalRows,
-    schema,
-    data
+  const header =
+    '{"format":"vn-ns-d1-backup-v1"' +
+    ',"created_at":' + JSON.stringify(nowMs) +
+    ',"actor":' + JSON.stringify(String(actor || '')) +
+    ',"table_count":' + JSON.stringify(tableCount) +
+    ',"total_rows":' + JSON.stringify(totalRows) +
+    ',"schema":' + JSON.stringify(schema) +
+    ',"data":{';
+  const blob = new Blob([enc.encode(header), ...dataParts, enc.encode('}}')], {
+    type: 'application/json; charset=utf-8'
   });
-  const bytes = new TextEncoder().encode(payload);
-  await r2.put(key, bytes, {
+
+  await r2.put(key, blob, {
     httpMetadata: { contentType: 'application/json; charset=utf-8' },
     customMetadata: {
       actor: String(actor || ''),
-      table_count: String(Object.keys(data).length),
+      table_count: String(tableCount),
       total_rows: String(totalRows)
     }
   });
 
   return {
     key,
-    size: bytes.byteLength,
-    table_count: Object.keys(data).length,
+    size: blob.size,
+    table_count: tableCount,
     total_rows: totalRows,
     created_at: nowMs
   };
