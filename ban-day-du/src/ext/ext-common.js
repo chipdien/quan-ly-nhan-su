@@ -1,5 +1,6 @@
 // Shared backend helpers for ban-day-du/src/ext/*
 
+export const EXT_REV = 78;
 export const VN_MS = 7 * 3600000;
 
 export function cleanStr(v, maxLen = 200) {

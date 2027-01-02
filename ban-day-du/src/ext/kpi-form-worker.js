@@ -1,6 +1,22 @@
 // KPI Dynamic Report Forms, Public QR/Tickets, QA/Manager +/- Adjustments & Auto-Scoring Engine
 import { hasR2 } from './r2-storage.js';
 
+export const KPI_FORM_FILE_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS ext_kpi_form_file (
+    r2_key TEXT PRIMARY KEY,
+    uid TEXT DEFAULT '',
+    ma_nv TEXT DEFAULT '',
+    form_id TEXT DEFAULT '',
+    field_key TEXT DEFAULT '',
+    owner TEXT DEFAULT '',
+    size INTEGER DEFAULT 0,
+    tao INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS ext_kpi_ffile_ma ON ext_kpi_form_file (ma_nv, tao DESC)`,
+  `CREATE INDEX IF NOT EXISTS ext_kpi_ffile_owner ON ext_kpi_form_file (owner, tao DESC)`,
+  `CREATE INDEX IF NOT EXISTS ext_kpi_ffile_uid ON ext_kpi_form_file (uid, form_id)`
+];
+
 export const KPI_FORM_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS ext_kpi_form (
     id TEXT PRIMARY KEY,
@@ -81,7 +97,9 @@ export const KPI_FORM_SCHEMA = [
     tao INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS ext_kpi_fadj_lookup ON ext_kpi_form_adj (uid, thang, ma_nv, kho_id)`,
-  `CREATE INDEX IF NOT EXISTS ext_kpi_fadj_sub ON ext_kpi_form_adj (sub_id)`
+  `CREATE INDEX IF NOT EXISTS ext_kpi_fadj_sub ON ext_kpi_form_adj (sub_id)`,
+
+  ...KPI_FORM_FILE_SCHEMA
 ];
 
 export const KPI_FORM_MIGRATE_V13 = [
@@ -105,6 +123,70 @@ function parseJsonSafe(s, fallback) {
   } catch {
     return fallback;
   }
+}
+
+function kpiExtractFileKeys(input) {
+  const arr = Array.isArray(input) ? input : parseJsonSafe(input, []);
+  const out = [];
+  if (!Array.isArray(arr)) return out;
+  for (const x of arr) {
+    let k = '';
+    if (typeof x === 'string') k = x;
+    else if (x && typeof x === 'object') k = x.key || x.r2_key || '';
+    k = cleanStr(k, 240);
+    if (k.startsWith('kpi-form/') && !k.startsWith('kpi-form/guides/') && out.indexOf(k) < 0) out.push(k);
+  }
+  return out;
+}
+
+async function kpiLinkFormFiles(db, files, meta) {
+  const keys = kpiExtractFileKeys(files);
+  if (!keys.length) return 0;
+  const uid = cleanStr(meta && meta.uid || '', 80);
+  const formId = cleanStr(meta && meta.form_id || '', 60);
+  const maNv = cleanStr(meta && meta.ma_nv || '', 40).toUpperCase();
+  const allowClaim = !!(meta && meta.allowClaim);
+  const stmts = [];
+  for (const key of keys) {
+    const row = await db.prepare('SELECT r2_key, uid, ma_nv FROM ext_kpi_form_file WHERE r2_key = ?').bind(key).first();
+    if (!row) continue;
+    const curMa = cleanStr(row.ma_nv || '', 40).toUpperCase();
+    if (curMa && curMa !== maNv) continue;
+    if (!allowClaim && curMa !== maNv) continue;
+    stmts.push(db.prepare('UPDATE ext_kpi_form_file SET uid = ?, ma_nv = ?, form_id = ? WHERE r2_key = ?')
+      .bind(uid || cleanStr(row.uid || '', 80), maNv, formId, key));
+  }
+  if (stmts.length) await db.batch(stmts);
+  return stmts.length;
+}
+
+export async function kpiBackfillFormFiles(db) {
+  await db.batch(KPI_FORM_FILE_SCHEMA.map(s => db.prepare(s)));
+  const now = Date.now();
+  const stmts = [];
+  const pushRow = (key, uid, maNv, formId, owner, tao) => {
+    stmts.push(db.prepare(
+      `INSERT OR IGNORE INTO ext_kpi_form_file (r2_key, uid, ma_nv, form_id, field_key, owner, size, tao)
+       VALUES (?, ?, ?, ?, '', ?, 0, ?)`
+    ).bind(key, uid, maNv, formId, owner, tao || now));
+  };
+  const subs = (await db.prepare("SELECT uid, form_id, ma_nv, files_json, tao FROM ext_kpi_form_sub WHERE files_json LIKE '%kpi-form/%'").all()).results || [];
+  for (const s of subs) {
+    const uid = cleanStr(s.uid || '', 80);
+    const maNv = cleanStr(s.ma_nv || '', 40).toUpperCase();
+    const formId = cleanStr(s.form_id || '', 60);
+    for (const key of kpiExtractFileKeys(s.files_json)) pushRow(key, uid, maNv, formId, maNv, s.tao);
+  }
+  const adjs = (await db.prepare("SELECT uid, ma_nv, files_json, tao FROM ext_kpi_form_adj WHERE files_json LIKE '%kpi-form/%'").all()).results || [];
+  for (const a of adjs) {
+    const uid = cleanStr(a.uid || '', 80);
+    const maNv = cleanStr(a.ma_nv || '', 40).toUpperCase();
+    for (const key of kpiExtractFileKeys(a.files_json)) pushRow(key, uid, maNv, '', 'backfill', a.tao);
+  }
+  for (let i = 0; i < stmts.length; i += 100) {
+    await db.batch(stmts.slice(i, i + 100));
+  }
+  return stmts.length;
 }
 
 export function kpiSanitizeRichHtml(raw) {
@@ -800,19 +882,34 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
       const nvS = await helpers.session(db, req, 'nv').catch(() => null);
       const qtU = await helpers.qtUser(db, req).catch(() => null);
       if (!nvS && !qtU) return bad('Cần đăng nhập để xem tệp.', 401);
-      if (nvS && !qtU) {
+      const fRow = await db.prepare('SELECT r2_key, uid, ma_nv, owner FROM ext_kpi_form_file WHERE r2_key = ?').bind(key).first();
+      if (!fRow) return bad('Không có quyền xem tệp này.', 403);
+      const fMa = cleanStr(fRow.ma_nv || '', 40).toUpperCase();
+      let allowed = false;
+      if (nvS) {
         const maNv = cleanStr(nvS.nv.ma, 40).toUpperCase();
-        const subRow = await db.prepare('SELECT ma_nv FROM ext_kpi_form_sub WHERE files_json LIKE ? LIMIT 1').bind('%' + key + '%').first();
-        if (subRow && cleanStr(subRow.ma_nv, 40).toUpperCase() !== maNv) {
-          return bad('Không có quyền xem tệp này.', 403);
-        }
-        if (!subRow) {
-          const adjRow = await db.prepare('SELECT ma_nv FROM ext_kpi_form_adj WHERE files_json LIKE ? LIMIT 1').bind('%' + key + '%').first();
-          if (adjRow && cleanStr(adjRow.ma_nv, 40).toUpperCase() !== maNv) {
-            return bad('Không có quyền xem tệp này.', 403);
+        if (fMa && fMa === maNv) allowed = true;
+      }
+      if (!allowed && qtU) {
+        const QS = await helpers.qtScope(db, qtU);
+        if (QS.sys) {
+          allowed = true;
+        } else if (fMa) {
+          const found = kpiFindEmployeeUnit ? await kpiFindEmployeeUnit(db, fMa, fRow.uid || '', helpers) : null;
+          if (found && QS.unitOk(found.uid)) {
+            const allowPb = kpiLoadAllowedPb ? await kpiLoadAllowedPb(db, found.uid, QS, helpers) : null;
+            if (!allowPb) {
+              allowed = true;
+            } else {
+              const pb = cleanStr(found.emp && found.emp['Phòng ban'] || '', 100).toLowerCase();
+              allowed = !!(pb && allowPb.has(pb));
+            }
           }
+        } else if (fRow.owner && cleanStr(fRow.owner, 80).toUpperCase() === 'QT:' + cleanStr(qtU.ma || 'sys', 40).toUpperCase()) {
+          allowed = true;
         }
       }
+      if (!allowed) return bad('Không có quyền xem tệp này.', 403);
     }
     const obj = await env.R2.get(key);
     if (!obj) return bad('Không tìm thấy tệp.', 404);
@@ -866,11 +963,30 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     let formCode = String(fd.get('form_code') || '').trim().replace(/[^a-zA-Z0-9_-]/g, '') || 'general';
     if (!qtU && formCode.toLowerCase() === 'guides') formCode = 'general';
     const fieldKey = cleanStr(fd.get('field_key') || '', 60).replace(/[^a-zA-Z0-9_-]/g, '');
+    const maNv = nvS ? cleanStr(nvS.nv.ma, 40).toUpperCase() : '';
+    const owner = maNv ? maNv : ('qt:' + cleanStr((qtU && (qtU.ma || qtU.user)) || 'sys', 40).toUpperCase());
+    const now = Date.now();
+    const qRow = await db.prepare(
+      'SELECT COUNT(*) AS cnt, COALESCE(SUM(size), 0) AS sz FROM ext_kpi_form_file WHERE owner = ? AND tao > ?'
+    ).bind(owner, now - 86400000).first();
+    if (qRow && (Number(qRow.cnt) >= 100 || Number(qRow.sz) >= 200 * 1024 * 1024)) {
+      return bad('Bạn đã tải lên quá nhiều tệp trong 24 giờ. Vui lòng thử lại sau.', 429);
+    }
+    let uploaderUid = '';
+    if (maNv) {
+      const HS = await helpers.hoSoOf(db, maNv).catch(() => null);
+      uploaderUid = HS && HS.uid ? String(HS.uid) : '';
+    }
     const prefix = ct.startsWith('image/') ? 'img' : 'file';
+    const ownerSeg = maNv || 'qt';
     const key = fieldKey
-      ? `kpi-form/${formCode}/${monthNowVn(Date.now())}/${fieldKey}/${makeId(prefix)}.${ext}`
-      : `kpi-form/${formCode}/${monthNowVn(Date.now())}/${makeId(prefix)}.${ext}`;
+      ? `kpi-form/${formCode}/${monthNowVn(now)}/${ownerSeg}/${fieldKey}/${makeId(prefix)}.${ext}`
+      : `kpi-form/${formCode}/${monthNowVn(now)}/${ownerSeg}/${makeId(prefix)}.${ext}`;
     await env.R2.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: ct } });
+    await db.prepare(
+      `INSERT OR REPLACE INTO ext_kpi_form_file (r2_key, uid, ma_nv, form_id, field_key, owner, size, tao)
+       VALUES (?, ?, ?, '', ?, ?, ?, ?)`
+    ).bind(key, uploaderUid, maNv, fieldKey, owner, Number(file.size) || 0, now).run();
     return json({ ok: true, key, ten: cleanStr(file.name || ('tep.' + ext), 100), mime: ct, size: file.size, field_key: fieldKey });
   }
 
@@ -969,6 +1085,7 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     const wkFromDate = formSc.week_date_field ? isoWeekFromYmd(dataObj[formSc.week_date_field]) : '';
     const tuan = wkFromDate || (/^\d{4}-W\d{2}$/.test(cleanStr(body.tuan, 10)) ? cleanStr(body.tuan, 10) : isoWeekNow(now));
     const filesArr = Array.isArray(body.files) ? body.files.slice(0, 20) : [];
+    await kpiLinkFormFiles(db, filesArr, { uid, form_id: form.id, ma_nv: ma, allowClaim: false });
 
     // Duplicate guard for teaching session reports (same ngay_day + ten_lop in same month)
     const ngayDay = cleanStr(dataObj.ngay_day || '', 30);
@@ -1043,6 +1160,7 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     const wkFromDate = formSc.week_date_field ? isoWeekFromYmd(dataObj[formSc.week_date_field]) : '';
     const nextTuan = wkFromDate || (/^\d{4}-W\d{2}$/.test(cleanStr(body.tuan, 10)) ? cleanStr(body.tuan, 10) : sub.tuan);
     const filesArr = Array.isArray(body.files) ? body.files.slice(0, 20) : parseJsonSafe(sub.files_json, []);
+    await kpiLinkFormFiles(db, filesArr, { uid, form_id: sub.form_id, ma_nv: ma, allowClaim: false });
     const diemGoc = kpiComputeFormRecordScore(form, dataObj, filesArr);
     const alertRes = kpiEvaluateFormAlert(form, dataObj, filesArr);
     const diemCuoi = round2(diemGoc + (Number(sub.diem_dieu_chinh) || 0));
@@ -1356,6 +1474,7 @@ export async function kpiFormFetch(req, env, url, helpers, ctxHelpers) {
     const vaiTro = canCham ? (body.vai_tro === 'hcns' ? 'hcns' : 'ql') : 'hcns';
     const lyDo = cleanStr(body.ly_do, 500);
     const filesArr = Array.isArray(body.files) ? body.files.slice(0, 6) : [];
+    await kpiLinkFormFiles(db, filesArr, { uid, form_id: cleanStr(body.review_form_id, 60), ma_nv: maNv, allowClaim: true });
     const now = Date.now();
     const adjId = makeId('kfadj');
 

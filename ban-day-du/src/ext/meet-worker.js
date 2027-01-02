@@ -1,3 +1,5 @@
+import { EXT_REV } from './ext-common.js';
+
 export async function meetEnsureSchema(db) {
   try {
     const vRow = await db.prepare("SELECT v FROM cfg WHERE k = 'ext_meet_schema_v'").first();
@@ -140,7 +142,7 @@ export async function meetFetch(req, env, url, helpers) {
 <style>:root{--mbg:#F4F2EA;--mcard:#FFFFFF;--mline:#EAE6DA;--mtx:#1F2A1C;--mmut:#5F6B5A;--m:#3F6B35;--m2:#5C8A4A;--mws:#E3EFD9;--mwt:#2F6B2A;--mwarns:#FCEFD9;--mwarnt:#A35F0F;--merr:#FDE7E7;--merrt:#B42318;--moff:#F1EFE8;--r-lg:14px;--r:10px}
 @media(prefers-color-scheme:dark){:root{--mbg:#121410;--mcard:#1C1F19;--mline:#2C3027;--mtx:#E8EBE2;--mmut:#A3AC9C;--m:#8BC17A;--m2:#4E7A40;--mws:#21321B;--mwt:#9BD38A;--mwarns:#3A2C1C;--mwarnt:#E8B06A;--merr:#3A1F1A;--merrt:#E58B7C;--moff:#22251F}}
 body{margin:0;background:var(--mbg);color:var(--mtx);font-family:"Be Vietnam Pro","Segoe UI",system-ui,sans-serif;font-size:15px;line-height:1.45}</style>
-</head><body><div id="ext-meet-page"></div><script src="/ext/app.js"></script></body></html>`;
+</head><body><div id="ext-meet-page"></div><script src="/ext/app.js?v=${EXT_REV}"></script></body></html>`;
     return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
   }
   if (p === '/quan-ly/cuoc-hop' && req.method === 'GET') {
@@ -148,7 +150,7 @@ body{margin:0;background:var(--mbg);color:var(--mtx);font-family:"Be Vietnam Pro
 <style>:root{--paper:#F1F4F2;--surface:#FFFFFF;--surface-2:#E7EDE9;--line:#D8E1DB;--line-2:#B4C3BA;--ink:#16241D;--ink-2:#2A3C33;--muted:#4A5C52;--pri:#3A6B56;--pri-soft:#DFEBE4;--pri-ink:#2B5444;--warn:#8F4F00;--warn-soft:#F8DFB5;--danger:#B3261A;--danger-soft:#F6D3CC;--r-lg:14px;--r:10px}
 @media(prefers-color-scheme:dark){:root{--paper:#0C1310;--surface:#131C17;--surface-2:#18241E;--line:#23332B;--line-2:#33493E;--ink:#E4EEE8;--ink-2:#C2D2C9;--muted:#97AAA0;--pri:#7DB39A;--pri-soft:#173126;--pri-ink:#A6CDB9;--warn:#E9B160;--warn-soft:#382A14;--danger:#EE8E7F;--danger-soft:#3A1E1A}}
 body{margin:0;background:var(--paper);color:var(--ink);font-family:"Lexend","Segoe UI",system-ui,sans-serif;font-size:14px;line-height:1.5}</style>
-</head><body><div id="ext-meet-admin-page"></div><script src="/ext/admin.js"></script></body></html>`;
+</head><body><div id="ext-meet-admin-page"></div><script src="/ext/admin.js?v=${EXT_REV}"></script></body></html>`;
     return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
   }
   if (!p.startsWith('/api/ext/meet')) return null;
